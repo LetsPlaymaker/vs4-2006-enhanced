@@ -1,0 +1,480 @@
+# Third-party notices
+
+**VS4 v.2006 Enhanced** is free software under the GNU General Public License, version 3 or (at
+your option) any later version (`LICENSE`). Its engine (`engine/` in the source; in the package, the
+runtime in `sdk/`, the installer and the in-game menu) is based on OpenGP, Copyright (C) 2026 the
+OpenGP contributors, GPL-3.0-or-later, modified for this project: see `licenses/ENGINE-NOTICE.md`.
+
+The program, its package and the game it builds contain the third-party work below. Each keeps its
+own licence. The full text of each licence is below, or in the `licenses/` folder of the package.
+
+| Work | Licence | Where |
+|------|---------|-------|
+| OpenGP (the engine this project's is based on) | GPL-3.0-or-later (`LICENSE`) | the engine; see `licenses/ENGINE-NOTICE.md` |
+| [Dolphin](https://github.com/dolphin-emu/dolphin) (ported parts) | GPL-2.0-or-later | the runtime; each file says what it is based on |
+| [SDL 3](https://github.com/libsdl-org/SDL), with its HIDAPI, yuv2rgb and libm code | zlib; BSD-3-Clause; BSD-3-Clause; Sun's free licence (`licenses/SDL3-*.txt`) | the launcher and the game |
+| [Dear ImGui](https://github.com/ocornut/imgui), with stb and the Proggy fonts | MIT; MIT or public domain; MIT (`licenses/imgui-LICENSE.txt`) | the launcher's window and the in-game menu |
+| [toml++](https://github.com/marzer/tomlplusplus) | MIT (`licenses/tomlplusplus-LICENSE.txt`) | the launcher and the game (settings files) |
+| Replacement GameCube IPL fonts, based on Droid Sans | Apache-2.0 (`licenses/gc-fonts-*`) | the game |
+| Dolphin's software clipper, with portions by Markus Trenkwalder | BSD-3-Clause (below) | the runtime (the backface test) |
+| [xxHash](https://github.com/Cyan4973/xxHash)'s XXH64 algorithm | BSD-2-Clause (below) | the runtime (texture hashing) |
+| M PLUS Rounded 1c | OFL-1.1 (`licenses/MPLUSRounded1c-OFL.txt`) | the typeface of the launcher and the in-game menu |
+| [doctest](https://github.com/doctest/doctest) | MIT | the test suite only (not in the package) |
+
+The build also uses [glslang](https://github.com/KhronosGroup/glslang) to compile the shaders; it
+is not part of the package. The first time the game is built, the launcher downloads
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (Apache-2.0 with LLVM exceptions, and the
+licences of the MinGW-w64 runtime it contains) from its own releases into `toolchain/`, to compile
+the game on your computer. It is not part of the package; its licences come with it in that folder.
+
+Virtua Striker 4 is not part of the package: the game is built from your own disc image. See
+`NOTICE.md`.
+
+## Dolphin
+
+Parts of the runtime are ported from, or based on, the Dolphin GameCube and Wii emulator,
+Copyright Dolphin Emulator Project, licensed under the GNU General Public License, version 2 or (at
+your option) any later version. The engine uses them under version 3, as that licence allows. Each such
+file names the Dolphin files it is based on.
+
+Dolphin's `Clipper.cpp`, which the engine's backface test (in `engine/runtime/gx/frontend.cpp`) is based on,
+says that portions of it are based on work by Markus Trenkwalder, under this licence:
+
+```
+Copyright (c) 2007, 2008 Markus Trenkwalder
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the library's copyright owner nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## SDL 3
+
+```
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+```
+
+SDL includes HIDAPI, used here under its BSD licence:
+
+```
+Copyright (c) 2010, Alan Ott, Signal 11 Software
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of Signal 11 Software nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+SDL includes yuv2rgb:
+
+```
+Copyright (c) 2016, Adrien Descamps
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of yuv2rgb nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+SDL includes maths functions from Sun's fdlibm:
+
+```
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+```
+
+On Linux, SDL also includes the code below, for its X11 and Wayland video drivers.
+
+The X11 keysym table (`src/events/imKStoUCS.c`):
+
+```
+Copyright (C) 2003-2006,2008 Jamey Sharp, Josh Triplett
+Copyright © 2009 Red Hat, Inc.
+Copyright 1990-1992,1999,2000,2004,2009,2010 Oracle and/or its affiliates.
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+The EDID parser (`src/video/x11/edid-parse.c`):
+
+```
+Copyright 2007 Red Hat, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+on the rights to use, copy, modify, merge, publish, distribute, sub
+license, and/or sell copies of the Software, and to permit persons to whom
+the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+The XSETTINGS client (`src/video/x11/xsettings-client.c`):
+
+```
+Copyright © 2001, 2007 Red Hat, Inc.
+Copyright 2024 Igalia S.L.
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation, and that the name of Red Hat not be used in advertising or
+publicity pertaining to distribution of the software without specific,
+written prior permission.  Red Hat makes no representations about the
+suitability of this software for any purpose.  It is provided "as is"
+without express or implied warranty.
+
+RED HAT DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING ALL
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL RED HAT
+BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+SDL's Wayland code is generated from the protocol files in its `wayland-protocols` folder.
+These are their copyright notices (`pointer-gestures-unstable-v1.xml` names no holder):
+
+```
+alpha-modifier-v1.xml:
+  Copyright © 2024 Xaver Hugl
+color-management-v1.xml:
+  Copyright 2019 Sebastian Wick
+  Copyright 2019 Erwin Burema
+  Copyright 2020 AMD
+  Copyright 2020-2024 Collabora, Ltd.
+  Copyright 2024 Xaver Hugl
+  Copyright 2022-2025 Red Hat, Inc.
+cursor-shape-v1.xml:
+  Copyright 2018 The Chromium Authors
+  Copyright 2023 Simon Ser
+fractional-scale-v1.xml:
+  Copyright © 2022 Kenny Levinsen
+frog-color-management-v1.xml:
+  Copyright © 2023 Joshua Ashton for Valve Software
+  Copyright © 2023 Xaver Hugl
+idle-inhibit-unstable-v1.xml:
+  Copyright © 2015 Samsung Electronics Co., Ltd
+input-timestamps-unstable-v1.xml:
+  Copyright © 2017 Collabora, Ltd.
+keyboard-shortcuts-inhibit-unstable-v1.xml:
+  Copyright © 2017 Red Hat Inc.
+pointer-constraints-unstable-v1.xml:
+  Copyright © 2014      Jonas Ådahl
+  Copyright © 2015      Red Hat Inc.
+pointer-warp-v1.xml:
+  Copyright © 2024 Neal Gompa
+  Copyright © 2024 Xaver Hugl
+  Copyright © 2024 Matthias Klumpp
+  Copyright © 2024 Vlad Zahorodnii
+primary-selection-unstable-v1.xml:
+  Copyright © 2015, 2016 Red Hat
+relative-pointer-unstable-v1.xml:
+  Copyright © 2014      Jonas Ådahl
+  Copyright © 2015      Red Hat Inc.
+tablet-v2.xml:
+  Copyright 2014 © Stephen "Lyude" Chandler Paul
+  Copyright 2015-2016 © Red Hat, Inc.
+viewporter.xml:
+  Copyright © 2013-2016 Collabora, Ltd.
+wayland.xml:
+  Copyright © 2008-2011 Kristian Høgsberg
+  Copyright © 2010-2011 Intel Corporation
+  Copyright © 2012-2013 Collabora, Ltd.
+xdg-activation-v1.xml:
+  Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>
+  Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
+xdg-decoration-unstable-v1.xml:
+  Copyright © 2018 Simon Ser
+xdg-dialog-v1.xml:
+  Copyright © 2023 Carlos Garnacho
+xdg-foreign-unstable-v2.xml:
+  Copyright © 2015-2016 Red Hat Inc.
+xdg-output-unstable-v1.xml:
+  Copyright © 2017 Red Hat Inc.
+xdg-shell.xml:
+  Copyright © 2008-2013 Kristian Høgsberg
+  Copyright © 2013      Rafael Antognolli
+  Copyright © 2013      Jasper St. Pierre
+  Copyright © 2010-2013 Intel Corporation
+  Copyright © 2015-2017 Samsung Electronics Co., Ltd
+  Copyright © 2015-2017 Red Hat Inc.
+xdg-toplevel-icon-v1.xml:
+  Copyright © 2023-2024 Matthias Klumpp
+  Copyright ©      2024 David Edmundson
+```
+
+They are under this licence:
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+except `text-input-unstable-v3.xml`, which is under this one:
+
+```
+Copyright © 2012, 2013 Intel Corporation
+Copyright © 2015, 2016 Jan Arne Petersen
+Copyright © 2017, 2018 Red Hat, Inc.
+Copyright © 2018       Purism SPC
+
+Permission to use, copy, modify, distribute, and sell this
+software and its documentation for any purpose is hereby granted
+without fee, provided that the above copyright notice appear in
+all copies and that both that copyright notice and this permission
+notice appear in supporting documentation, and that the name of
+the copyright holders not be used in advertising or publicity
+pertaining to distribution of the software without specific,
+written prior permission.  The copyright holders make no
+representations about the suitability of this software for any
+purpose.  It is provided "as is" without express or implied
+warranty.
+
+THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
+
+## Dear ImGui
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2014-2026 Omar Cornut
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Dear ImGui includes stb_truetype, stb_rect_pack and stb_textedit by Sean Barrett (public
+domain, or MIT, Copyright (c) 2017 Sean Barrett), and the fonts ProggyClean (MIT, Copyright (c)
+2004, 2005 Tristan Grimmer) and ProggyForever (MIT, Copyright (c) 2026 Disco Hello, Copyright (c)
+2019, 2023 Tristan Grimmer), under the same MIT terms as above.
+
+## toml++
+
+```
+MIT License
+
+Copyright (c) Mark Gillard <mark.gillard@outlook.com.au>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Replacement GameCube IPL fonts
+
+`engine/thirdparty/gc-fonts/font_western.bin` and `font_japanese.bin` were generated by the Dolphin project
+with its gc-font-tool and are taken unchanged from Dolphin. They are based on Droid Sans, Copyright
+Google, licensed under the Apache License, Version 2.0. The full licence is in
+`engine/thirdparty/gc-fonts/LICENSE` in the source (`licenses/gc-fonts-LICENSE.txt` in the
+package).
+
+## xxHash (XXH64)
+
+The engine's texture hash (`hash_bytes` in `engine/runtime/gx/frontend.cpp`) is an implementation of the
+XXH64 algorithm by Yann Collet. xxHash is distributed under this licence:
+
+```
+xxHash Library
+Copyright (c) 2012-2021 Yann Collet
+All rights reserved.
+
+BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## M PLUS Rounded 1c
+
+The typeface of the in-game menu and of the launcher, M PLUS Rounded 1c (Regular and ExtraBold), is
+Copyright 2016 The Rounded M+ Project Authors, and is licensed under the SIL Open Font License,
+version 1.1. The copies in `engine/thirdparty/fonts/mplus-rounded-1c` are cut down to Latin letters; they
+are embedded in the game (`engine/runtime/app/menu_theme.cpp`) and in the launcher. The licence
+is `engine/thirdparty/fonts/mplus-rounded-1c/OFL.txt`, and `licenses/MPLUSRounded1c-OFL.txt` in the
+package.
+
+## doctest
+
+The test suite uses doctest (MIT, Copyright (c) 2016-2023 Viktor Kirilov); its licence is in
+`engine/thirdparty/doctest/LICENSE` in the source. It is not part of the package.

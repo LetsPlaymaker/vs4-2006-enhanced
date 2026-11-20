@@ -1,0 +1,1957 @@
+# Virtua Striker 4 Ver.2006 - Edited data: the squads around the 2006 World Cup.
+#
+# VS4 v.2006 Enhanced copies this file into your user folder as
+# names_edited.toml the first time (if there is none yet); edit that copy.
+# "Players' names: Edited data" (Game page, on in the Recommended preset)
+# uses it from the next team selection. names_edited.example.toml says how to
+# write a names file.
+#
+# Spelling: initial + surname, without accents. shirt = the short name for the
+# back of the shirt. Lines marked '# check' were filled in from memory and are
+# not verified. Indexes left out: no name there, the game's name stays.
+
+[team.0]  # Japan
+0 = { name = "Y. Kawaguchi", shirt = "KAWAGUCHI" }
+1 = { name = "A. Santos", shirt = "SANTOS" }
+2 = { name = "K. Tsuboi", shirt = "TSUBOI" }
+3 = { name = "Y. Komano", shirt = "KOMANO" }
+4 = { name = "T. Moniwa", shirt = "MONIWA" }
+5 = { name = "H. Nakata", shirt = "NAKATA" }
+6 = { name = "S. Nakamura", shirt = "NAKAMURA" }
+7 = { name = "K. Nakata", shirt = "NAKATA" }
+8 = { name = "J. Inamoto", shirt = "INAMOTO" }
+9 = { name = "A. Yanagisawa", shirt = "YANAGISAWA" }
+10 = { name = "N. Takahara", shirt = "TAKAHARA" }
+11 = { name = "Y. Doi", shirt = "DOI" }
+12 = { name = "M. Tanaka", shirt = "TANAKA" }
+13 = { name = "M. Ogasawara", shirt = "OGASAWARA" }
+14 = { name = "K. Tamada", shirt = "TAMADA" }
+15 = { name = "M. Oguro", shirt = "OGURO" }
+
+[team.1]  # Italy
+0 = { name = "G. Buffon", shirt = "BUFFON" }
+1 = { name = "F. Cannavaro", shirt = "CANNAVARO" }
+2 = { name = "A. Nesta", shirt = "NESTA" }
+3 = { name = "G. Zambrotta", shirt = "ZAMBROTTA" }
+4 = { name = "C. Zaccardo", shirt = "ZACCARDO" }
+5 = { name = "A. Pirlo", shirt = "PIRLO" }
+6 = { name = "D. De Rossi", shirt = "DE ROSSI" }
+7 = { name = "G. Gattuso", shirt = "GATTUSO" }
+8 = { name = "F. Totti", shirt = "TOTTI" }
+9 = { name = "C. Vieri", shirt = "VIERI" }
+10 = { name = "A. Gilardino", shirt = "GILARDINO" }
+11 = { name = "F. Roma", shirt = "ROMA" }
+12 = { name = "M. Materazzi", shirt = "MATERAZZI" }
+13 = { name = "M. Camoranesi", shirt = "CAMORANESI" }
+14 = { name = "F. Grosso", shirt = "GROSSO" }
+15 = { name = "L. Toni", shirt = "TONI" }
+16 = { name = "G. Mesto", shirt = "MESTO" }
+17 = { name = "A. Barzagli", shirt = "BARZAGLI" }
+18 = { name = "D. Bonera", shirt = "BONERA" }
+19 = { name = "G. Chiellini", shirt = "CHIELLINI" }
+20 = { name = "D. Dainelli", shirt = "DAINELLI" }
+21 = { name = "S. Barone", shirt = "BARONE" }
+22 = { name = "M. Blasi", shirt = "BLASI" }
+23 = { name = "M. Cassetti", shirt = "CASSETTI" }
+24 = { name = "A. Cassano", shirt = "CASSANO" }
+25 = { name = "M. Esposito", shirt = "ESPOSITO" }
+26 = { name = "V. Iaquinta", shirt = "IAQUINTA" }
+27 = { name = "A. Del Piero", shirt = "DEL PIERO" }
+28 = { name = "A. Diana", shirt = "DIANA" }
+
+[team.2]  # Brazil
+0 = { name = "Dida", shirt = "DIDA" }
+1 = { name = "Cafu", shirt = "CAFU" }
+2 = { name = "Roque Junior", shirt = "ROQUE JUNIOR" }
+3 = { name = "Lucio", shirt = "LUCIO" }
+4 = { name = "Roberto Carlos", shirt = "ROBERTO CARLOS" }
+5 = { name = "Ze Roberto", shirt = "ZE ROBERTO" }
+6 = { name = "Emerson", shirt = "EMERSON" }
+7 = { name = "Ronaldinho", shirt = "RONALDINHO" }
+8 = { name = "Kaka", shirt = "KAKA" }
+9 = { name = "Robinho", shirt = "ROBINHO" }
+10 = { name = "Adriano", shirt = "ADRIANO" }
+11 = { name = "Julio Cesar", shirt = "JULIO CESAR" }
+12 = { name = "Belletti", shirt = "BELLETTI" }
+13 = { name = "J. Pernambucano", shirt = "JUNINHO" }
+14 = { name = "Gilberto Silva", shirt = "GILBERTO SILVA" }
+15 = { name = "Ronaldo", shirt = "RONALDO" }
+16 = { name = "Diego", shirt = "DIEGO" }
+17 = { name = "Juan", shirt = "JUAN" }
+18 = { name = "Luisao", shirt = "LUISAO" }
+19 = { name = "Cicinho", shirt = "CICINHO" }
+20 = { name = "Gilberto", shirt = "GILBERTO" }
+21 = { name = "Gustavo Nery", shirt = "GUSTAVO NERY" }
+22 = { name = "Cris", shirt = "CRIS" }
+23 = { name = "Ricardinho", shirt = "RICARDINHO" }
+24 = { name = "Renato", shirt = "RENATO" }
+25 = { name = "Julio Baptista", shirt = "JULIO BAPTISTA" }
+26 = { name = "Alex", shirt = "ALEX" }
+27 = { name = "Edu", shirt = "EDU" }
+28 = { name = "Ricardo Oliveira", shirt = "RICARDO OLIVEIRA" }
+
+[team.3]  # Argentina
+0 = { name = "R. Abbondanzieri", shirt = "ABBONDANZIERI" }
+1 = { name = "R. Ayala", shirt = "AYALA" }
+2 = { name = "G. Heinze", shirt = "HEINZE" }
+3 = { name = "F. Coloccini", shirt = "COLOCCINI" }
+4 = { name = "E. Cambiasso", shirt = "CAMBIASSO" }
+5 = { name = "J. Mascherano", shirt = "MASCHERANO" }
+6 = { name = "J. P. Sorin", shirt = "SORIN" }
+7 = { name = "J. Zanetti", shirt = "ZANETTI" }
+8 = { name = "J. R. Riquelme", shirt = "RIQUELME" }
+9 = { name = "H. Crespo", shirt = "CRESPO" }
+10 = { name = "C. Tevez", shirt = "TEVEZ" }
+11 = { name = "L. Franco", shirt = "FRANCO" }
+12 = { name = "W. Samuel", shirt = "SAMUEL" }
+13 = { name = "P. Aimar", shirt = "AIMAR" }
+14 = { name = "J. Saviola", shirt = "SAVIOLA" }
+15 = { name = "L. Messi", shirt = "MESSI" }
+16 = { name = "G. Milito", shirt = "MILITO" }
+17 = { name = "G. Rodriguez", shirt = "RODRIGUEZ" }
+18 = { name = "D. Placente", shirt = "PLACENTE" }
+19 = { name = "L. Bernardi", shirt = "BERNARDI" }
+20 = { name = "L. Gonzalez", shirt = "GONZALEZ" }
+21 = { name = "M. Santana", shirt = "SANTANA" }
+22 = { name = "A. D'Alessandro", shirt = "D'ALESSANDRO" }
+23 = { name = "M. Rodriguez", shirt = "RODRIGUEZ" }
+24 = { name = "K. Gonzalez", shirt = "KILY GONZALEZ" }
+25 = { name = "S. Solari", shirt = "SOLARI" }
+26 = { name = "L. Galletti", shirt = "GALLETTI" }
+27 = { name = "C. Delgado", shirt = "DELGADO" }
+28 = { name = "L. Figueroa", shirt = "FIGUEROA" }
+
+[team.4]  # Germany
+0 = { name = "J. Lehmann", shirt = "LEHMANN" }
+1 = { name = "A. Friedrich", shirt = "FRIEDRICH" }
+2 = { name = "P. Mertesacker", shirt = "MERTESACKER" }
+3 = { name = "P. Lahm", shirt = "LAHM" }
+4 = { name = "C. Metzelder", shirt = "METZELDER" }
+5 = { name = "T. Frings", shirt = "FRINGS" }
+6 = { name = "B. Schneider", shirt = "SCHNEIDER" }
+7 = { name = "B. Schweinsteiger", shirt = "SCHWEINSTEIGER" }
+8 = { name = "M. Ballack", shirt = "BALLACK" }
+9 = { name = "L. Podolski", shirt = "PODOLSKI" }
+10 = { name = "M. Klose", shirt = "KLOSE" }
+11 = { name = "O. Kahn", shirt = "KAHN" }
+12 = { name = "R. Huth", shirt = "HUTH" }
+13 = { name = "T. Borowski", shirt = "BOROWSKI" }
+14 = { name = "S. Kehl", shirt = "KEHL" }
+15 = { name = "G. Asamoah", shirt = "ASAMOAH" }
+16 = { name = "T. Hildebrand", shirt = "HILDEBRAND" }
+17 = { name = "M. Jansen", shirt = "JANSEN" }
+18 = { name = "J. Nowotny", shirt = "NOWOTNY" }
+19 = { name = "C. Woerns", shirt = "WOERNS" }  # check
+20 = { name = "D. Odonkor", shirt = "ODONKOR" }
+21 = { name = "T. Hitzlsperger", shirt = "HITZLSPERGER" }
+22 = { name = "S. Deisler", shirt = "DEISLER" }  # check
+23 = { name = "O. Neuville", shirt = "NEUVILLE" }
+24 = { name = "F. Ernst", shirt = "ERNST" }  # check
+25 = { name = "M. Hanke", shirt = "HANKE" }
+26 = { name = "K. Kuranyi", shirt = "KURANYI" }  # check
+27 = { name = "T. Brdaric", shirt = "BRDARIC" }  # check
+28 = { name = "B. Lauth", shirt = "LAUTH" }  # check
+
+[team.5]  # England
+0 = { name = "P. Robinson", shirt = "ROBINSON" }
+1 = { name = "G. Neville", shirt = "NEVILLE" }
+2 = { name = "A. Cole", shirt = "COLE" }
+3 = { name = "R. Ferdinand", shirt = "FERDINAND" }
+4 = { name = "J. Terry", shirt = "TERRY" }
+5 = { name = "J. Cole", shirt = "COLE" }
+6 = { name = "S. Gerrard", shirt = "GERRARD" }
+7 = { name = "D. Beckham", shirt = "BECKHAM" }
+8 = { name = "F. Lampard", shirt = "LAMPARD" }
+9 = { name = "W. Rooney", shirt = "ROONEY" }
+10 = { name = "M. Owen", shirt = "OWEN" }
+11 = { name = "R. Green", shirt = "GREEN" }
+12 = { name = "S. Campbell", shirt = "CAMPBELL" }
+13 = { name = "O. Hargreaves", shirt = "HARGREAVES" }
+14 = { name = "S. Wright-Phillips", shirt = "WRIGHT-PHILLIPS" }
+15 = { name = "J. Defoe", shirt = "DEFOE" }
+16 = { name = "J. Carragher", shirt = "CARRAGHER" }
+17 = { name = "L. King", shirt = "KING" }
+18 = { name = "W. Bridge", shirt = "BRIDGE" }
+19 = { name = "P. Neville", shirt = "NEVILLE" }
+20 = { name = "L. Young", shirt = "YOUNG" }
+21 = { name = "J. Jenas", shirt = "JENAS" }
+22 = { name = "M. Carrick", shirt = "CARRICK" }
+23 = { name = "S. Downing", shirt = "DOWNING" }
+24 = { name = "K. Richardson", shirt = "RICHARDSON" }
+25 = { name = "A. Smith", shirt = "SMITH" }
+26 = { name = "P. Crouch", shirt = "CROUCH" }
+27 = { name = "A. Johnson", shirt = "JOHNSON" }
+28 = { name = "D. Bent", shirt = "BENT" }
+
+[team.6]  # Netherlands
+0 = { name = "E. van der Sar", shirt = "VAN DER SAR" }
+1 = { name = "A. Ooijer", shirt = "OOIJER" }
+2 = { name = "G. van Bronckhorst", shirt = "VAN BRONCKHORST" }
+3 = { name = "J. Heitinga", shirt = "HEITINGA" }
+4 = { name = "J. Mathijsen", shirt = "MATHIJSEN" }
+5 = { name = "P. Cocu", shirt = "COCU" }
+6 = { name = "M. van Bommel", shirt = "VAN BOMMEL" }
+7 = { name = "W. Sneijder", shirt = "SNEIJDER" }
+8 = { name = "R. van Persie", shirt = "VAN PERSIE" }
+9 = { name = "R. van Nistelrooy", shirt = "VAN NISTELROOY" }
+10 = { name = "A. Robben", shirt = "ROBBEN" }
+11 = { name = "M. Stekelenburg", shirt = "STEKELENBURG" }
+12 = { name = "K. Boulahrouz", shirt = "BOULAHROUZ" }
+13 = { name = "R. van der Vaart", shirt = "VAN DER VAART" }
+14 = { name = "D. Kuyt", shirt = "KUYT" }
+15 = { name = "R. Babel", shirt = "BABEL" }
+16 = { name = "J. Kromkamp", shirt = "KROMKAMP" }
+17 = { name = "K. Jaliens", shirt = "JALIENS" }
+18 = { name = "T. de Cler", shirt = "DE CLER" }
+19 = { name = "W. Bouma", shirt = "BOUMA" }  # check
+20 = { name = "B. Opdam", shirt = "OPDAM" }  # check
+21 = { name = "T. Lucius", shirt = "LUCIUS" }  # check
+22 = { name = "R. Vlaar", shirt = "VLAAR" }  # check
+23 = { name = "D. Landzaat", shirt = "LANDZAAT" }
+24 = { name = "H. Maduro", shirt = "MADURO" }
+25 = { name = "J. Vennegoor", shirt = "VENNEGOOR" }
+26 = { name = "R. Makaay", shirt = "MAKAAY" }  # check
+27 = { name = "C. Seedorf", shirt = "SEEDORF" }  # check
+28 = { name = "R. Castelen", shirt = "CASTELEN" }  # check
+
+[team.7]  # France
+0 = { name = "G. Coupet", shirt = "COUPET" }
+1 = { name = "J. Boumsong", shirt = "BOUMSONG" }
+2 = { name = "W. Gallas", shirt = "GALLAS" }
+3 = { name = "L. Thuram", shirt = "THURAM" }
+4 = { name = "W. Sagnol", shirt = "SAGNOL" }
+5 = { name = "P. Vieira", shirt = "VIEIRA" }
+6 = { name = "C. Makelele", shirt = "MAKELELE" }
+7 = { name = "F. Malouda", shirt = "MALOUDA" }
+8 = { name = "Z. Zidane", shirt = "ZIDANE" }
+9 = { name = "T. Henry", shirt = "HENRY" }
+10 = { name = "D. Trezeguet", shirt = "TREZEGUET" }
+11 = { name = "M. Landreau", shirt = "LANDREAU" }
+12 = { name = "G. Givet", shirt = "GIVET" }
+13 = { name = "L. Giuly", shirt = "GIULY" }
+14 = { name = "D. Cisse", shirt = "CISSE" }
+15 = { name = "S. Wiltord", shirt = "WILTORD" }
+16 = { name = "S. Squillaci", shirt = "SQUILLACI" }
+17 = { name = "J. Zebina", shirt = "ZEBINA" }
+18 = { name = "P. Evra", shirt = "EVRA" }
+19 = { name = "B. Mendy", shirt = "MENDY" }
+20 = { name = "V. Dhorasoo", shirt = "DHORASOO" }
+21 = { name = "A. Diarra", shirt = "DIARRA" }
+22 = { name = "C. Meriem", shirt = "MERIEM" }
+23 = { name = "B. Pedretti", shirt = "PEDRETTI" }
+24 = { name = "J. Rothen", shirt = "ROTHEN" }
+25 = { name = "R. Mavuba", shirt = "MAVUBA" }
+26 = { name = "S. Govou", shirt = "GOVOU" }
+27 = { name = "L. Saha", shirt = "SAHA" }
+28 = { name = "P. Luyindula", shirt = "LUYINDULA" }
+
+[team.8]  # Spain
+0 = { name = "I. Casillas", shirt = "CASILLAS" }
+1 = { name = "Juanito", shirt = "JUANITO" }
+2 = { name = "C. Puyol", shirt = "PUYOL" }
+3 = { name = "A. Lopez", shirt = "ANTONIO LOPEZ" }
+4 = { name = "M. Salgado", shirt = "SALGADO" }
+5 = { name = "D. Albelda", shirt = "ALBELDA" }
+6 = { name = "Xavi", shirt = "XAVI" }
+7 = { name = "Vicente", shirt = "VICENTE" }
+8 = { name = "R. Baraja", shirt = "BARAJA" }
+9 = { name = "Raul", shirt = "RAUL" }
+10 = { name = "F. Torres", shirt = "TORRES" }
+11 = { name = "P. Reina", shirt = "REINA" }
+12 = { name = "S. Ramos", shirt = "SERGIO RAMOS" }
+13 = { name = "X. Alonso", shirt = "XABI ALONSO" }
+14 = { name = "L. Garcia", shirt = "LUIS GARCIA" }
+15 = { name = "J. A. Reyes", shirt = "REYES" }
+16 = { name = "Pablo", shirt = "PABLO" }
+17 = { name = "A. del Horno", shirt = "DEL HORNO" }
+18 = { name = "P. Orbaiz", shirt = "ORBAIZ" }
+19 = { name = "I. de la Pena", shirt = "DE LA PENA" }
+20 = { name = "Guti", shirt = "GUTI" }
+21 = { name = "Joaquin", shirt = "JOAQUIN" }
+22 = { name = "C. Marchena", shirt = "MARCHENA" }
+23 = { name = "A. Iniesta", shirt = "INIESTA" }
+24 = { name = "Sergio", shirt = "SERGIO" }
+25 = { name = "A. Luque", shirt = "LUQUE" }
+26 = { name = "D. Villa", shirt = "VILLA" }
+27 = { name = "R. Tamudo", shirt = "TAMUDO" }
+28 = { name = "F. Morientes", shirt = "MORIENTES" }
+
+[team.9]  # Czech Republic
+0 = { name = "P. Cech", shirt = "CECH" }
+1 = { name = "T. Ujfalusi", shirt = "UJFALUSI" }
+2 = { name = "D. Rozehnal", shirt = "ROZEHNAL" }
+3 = { name = "Z. Grygera", shirt = "GRYGERA" }
+4 = { name = "M. Jankulovski", shirt = "JANKULOVSKI" }
+5 = { name = "K. Poborsky", shirt = "POBORSKY" }
+6 = { name = "T. Galasek", shirt = "GALASEK" }
+7 = { name = "P. Nedved", shirt = "NEDVED" }
+8 = { name = "T. Rosicky", shirt = "ROSICKY" }
+9 = { name = "J. Koller", shirt = "KOLLER" }
+10 = { name = "M. Baros", shirt = "BAROS" }
+11 = { name = "J. Blazek", shirt = "BLAZEK" }
+12 = { name = "M. Jiranek", shirt = "JIRANEK" }
+13 = { name = "J. Plasil", shirt = "PLASIL" }
+14 = { name = "L. Sionko", shirt = "SIONKO" }
+15 = { name = "M. Heinz", shirt = "HEINZ" }
+16 = { name = "A. Kinsky", shirt = "KINSKY" }
+17 = { name = "R. Kovac", shirt = "KOVAC" }
+18 = { name = "P. Mares", shirt = "MARES" }
+19 = { name = "R. Bolf", shirt = "BOLF" }  # check
+20 = { name = "J. Polak", shirt = "POLAK" }
+21 = { name = "D. Jarolim", shirt = "JAROLIM" }
+22 = { name = "V. Smicer", shirt = "SMICER" }  # check
+23 = { name = "S. Vachousek", shirt = "VACHOUSEK" }  # check
+24 = { name = "T. Hubschman", shirt = "HUBSCHMAN" }  # check
+25 = { name = "V. Lokvenc", shirt = "LOKVENC" }
+26 = { name = "J. Stajner", shirt = "STAJNER" }
+27 = { name = "T. Jun", shirt = "JUN" }  # check
+28 = { name = "S. Vlcek", shirt = "VLCEK" }  # check
+
+[team.10]  # Portugal
+0 = { name = "Ricardo", shirt = "RICARDO" }
+1 = { name = "J. Andrade", shirt = "ANDRADE" }
+2 = { name = "R. Carvalho", shirt = "RICARDO CARVALHO" }
+3 = { name = "N. Valente", shirt = "NUNO VALENTE" }
+4 = { name = "P. Ferreira", shirt = "PAULO FERREIRA" }
+5 = { name = "Costinha", shirt = "COSTINHA" }
+6 = { name = "Tiago", shirt = "TIAGO" }
+7 = { name = "L. Figo", shirt = "FIGO" }
+8 = { name = "C. Ronaldo", shirt = "RONALDO" }
+9 = { name = "Deco", shirt = "DECO" }
+10 = { name = "Pauleta", shirt = "PAULETA" }
+11 = { name = "Quim", shirt = "QUIM" }
+12 = { name = "F. Meira", shirt = "MEIRA" }
+13 = { name = "Petit", shirt = "PETIT" }
+14 = { name = "H. Viana", shirt = "VIANA" }
+15 = { name = "N. Gomes", shirt = "NUNO GOMES" }
+16 = { name = "Miguel", shirt = "MIGUEL" }
+17 = { name = "Maniche", shirt = "MANICHE" }
+18 = { name = "M. Caneira", shirt = "CANEIRA" }
+19 = { name = "J. Ribeiro", shirt = "JORGE RIBEIRO" }
+20 = { name = "Alex", shirt = "ALEX" }
+21 = { name = "M. Fernandes", shirt = "MANUEL FERNANDES" }
+22 = { name = "R. Quaresma", shirt = "QUARESMA" }
+23 = { name = "J. Moutinho", shirt = "MOUTINHO" }
+24 = { name = "L. Boa Morte", shirt = "BOA MORTE" }
+25 = { name = "H. Postiga", shirt = "POSTIGA" }
+26 = { name = "Simao", shirt = "SIMAO" }
+27 = { name = "H. Almeida", shirt = "HUGO ALMEIDA" }
+28 = { name = "Custodio", shirt = "CUSTODIO" }
+
+[team.11]  # Ukraine
+0 = { name = "A. Shovkovsky", shirt = "SHOVKOVSKY" }
+1 = { name = "A. Rusol", shirt = "RUSOL" }
+2 = { name = "S. Fyodorov", shirt = "FYODOROV" }
+3 = { name = "A. Nesmachny", shirt = "NESMACHNY" }
+4 = { name = "O. Gusev", shirt = "GUSEV" }
+5 = { name = "O. Shelayev", shirt = "SHELAYEV" }
+6 = { name = "A. Tymoshchyuk", shirt = "TYMOSHCHYUK" }
+7 = { name = "R. Rotan", shirt = "ROTAN" }
+8 = { name = "S. Nazarenko", shirt = "NAZARENKO" }
+9 = { name = "A. Voronin", shirt = "VORONIN" }
+10 = { name = "A. Shevchenko", shirt = "SHEVCHENKO" }
+11 = { name = "M. Startsev", shirt = "STARTSEV" }
+12 = { name = "V. Yezersky", shirt = "YEZERSKY" }
+13 = { name = "A. Husin", shirt = "HUSIN" }
+14 = { name = "S. Rebrov", shirt = "REBROV" }
+15 = { name = "A. Vorobei", shirt = "VOROBEI" }
+16 = { name = "V. Vashchyuk", shirt = "VASHCHYUK" }
+17 = { name = "V. Svidersky", shirt = "SVIDERSKY" }
+18 = { name = "A. Radchenko", shirt = "RADCHENKO" }
+19 = { name = "S. Matyukhin", shirt = "MATYUKHIN" }
+20 = { name = "V. Shevchuk", shirt = "SHEVCHUK" }
+21 = { name = "A. Rykun", shirt = "RYKUN" }
+22 = { name = "M. Beletsky", shirt = "BELETSKY" }
+23 = { name = "R. Bidnenko", shirt = "BIDNENKO" }
+24 = { name = "S. Shishchenko", shirt = "SHISHCHENKO" }
+25 = { name = "A. Belik", shirt = "BELIK" }
+26 = { name = "O. Venglinsky", shirt = "VENGLINSKY" }
+27 = { name = "V. Checher", shirt = "CHECHER" }
+28 = { name = "A. Kosyrin", shirt = "KOSYRIN" }
+
+[team.12]  # Serbia and Montenegro
+0 = { name = "D. Jevric", shirt = "JEVRIC" }
+1 = { name = "I. Dragutinovic", shirt = "DRAGUTINOVIC" }
+2 = { name = "N. Vidic", shirt = "VIDIC" }
+3 = { name = "G. Gavrancic", shirt = "GAVRANCIC" }
+4 = { name = "M. Krstajic", shirt = "KRSTAJIC" }
+5 = { name = "I. Duljaj", shirt = "DULJAJ" }
+6 = { name = "A. Nadj", shirt = "NADJ" }
+7 = { name = "O. Koroman", shirt = "KOROMAN" }
+8 = { name = "D. Stankovic", shirt = "STANKOVIC" }
+9 = { name = "S. Milosevic", shirt = "MILOSEVIC" }
+10 = { name = "M. Kezman", shirt = "KEZMAN" }
+11 = { name = "V. Stojkovic", shirt = "STOJKOVIC" }
+12 = { name = "N. Djordjevic", shirt = "DJORDJEVIC" }
+13 = { name = "P. Djordjevic", shirt = "DJORDJEVIC" }
+14 = { name = "S. Ilic", shirt = "ILIC" }
+15 = { name = "N. Zigic", shirt = "ZIGIC" }
+16 = { name = "O. Kovacevic", shirt = "KOVACEVIC" }
+17 = { name = "M. Dudic", shirt = "DUDIC" }
+18 = { name = "D. Basta", shirt = "BASTA" }
+19 = { name = "D. Petkovic", shirt = "PETKOVIC" }
+20 = { name = "Z. Vukic", shirt = "VUKIC" }
+21 = { name = "I. Ergic", shirt = "ERGIC" }
+22 = { name = "S. Vukcevic", shirt = "VUKCEVIC" }  # check
+23 = { name = "D. Mladenovic", shirt = "MLADENOVIC" }  # check
+24 = { name = "B. Boskovic", shirt = "BOSKOVIC" }  # check
+25 = { name = "D. Ljuboja", shirt = "LJUBOJA" }
+26 = { name = "M. Vucinic", shirt = "VUCINIC" }  # check
+27 = { name = "M. Pantelic", shirt = "PANTELIC" }  # check
+28 = { name = "D. Lazovic", shirt = "LAZOVIC" }  # check
+
+[team.13]  # Sweden
+0 = { name = "A. Isaksson", shirt = "ISAKSSON" }
+1 = { name = "O. Melberg", shirt = "MELBERG" }
+2 = { name = "T. Lucic", shirt = "LUCIC" }
+3 = { name = "E. Edman", shirt = "EDMAN" }
+4 = { name = "A. Ostlund", shirt = "OSTLUND" }
+5 = { name = "A. Svensson", shirt = "SVENSSON" }
+6 = { name = "T. Linderoth", shirt = "LINDEROTH" }
+7 = { name = "F. Ljungberg", shirt = "LJUNGBERG" }
+8 = { name = "C. Wilhelmsson", shirt = "WILHELMSSON" }
+9 = { name = "H. Larsson", shirt = "LARSSON" }
+10 = { name = "Z. Ibrahimovic", shirt = "IBRAHIMOVIC" }
+11 = { name = "E. Gustafsson", shirt = "GUSTAFSSON" }
+12 = { name = "P. Hansson", shirt = "HANSSON" }
+13 = { name = "K. Kallstrom", shirt = "KALLSTROM" }
+14 = { name = "N. Alexandersson", shirt = "ALEXANDERSSON" }
+15 = { name = "M. Allback", shirt = "ALLBACK" }
+16 = { name = "M. Nilsson", shirt = "NILSSON" }
+17 = { name = "C. Andersson", shirt = "ANDERSSON" }
+18 = { name = "M. Dorsin", shirt = "DORSIN" }
+19 = { name = "F. Lundqvist", shirt = "LUNDQVIST" }
+20 = { name = "D. Majstorovic", shirt = "MAJSTOROVIC" }
+21 = { name = "D. Andersson", shirt = "ANDERSSON" }
+22 = { name = "A. Farnerud", shirt = "FARNERUD" }
+23 = { name = "P. Farnerud", shirt = "FARNERUD" }
+24 = { name = "S. Ishizaki", shirt = "ISHIZAKI" }
+25 = { name = "F. Berglund", shirt = "BERGLUND" }
+26 = { name = "J. Elmander", shirt = "ELMANDER" }
+27 = { name = "M. Rosenberg", shirt = "ROSENBERG" }
+28 = { name = "M. Jonson", shirt = "JONSON" }
+
+[team.14]  # Russia
+0 = { name = "I. Akinfeev", shirt = "AKINFEEV" }
+1 = { name = "A. Berezutsky", shirt = "BEREZUTSKY" }
+2 = { name = "D. Sennikov", shirt = "SENNIKOV" }
+3 = { name = "S. Ignashevich", shirt = "IGNASHEVICH" }
+4 = { name = "A. Smertin", shirt = "SMERTIN" }
+5 = { name = "M. Izmailov", shirt = "IZMAILOV" }
+6 = { name = "D. Loskov", shirt = "LOSKOV" }
+7 = { name = "S. Semak", shirt = "SEMAK" }
+8 = { name = "A. Arshavin", shirt = "ARSHAVIN" }
+9 = { name = "D. Kirichenko", shirt = "KIRICHENKO" }
+10 = { name = "R. Pavlyuchenko", shirt = "PAVLYUCHENKO" }
+11 = { name = "S. Ovchinnikov", shirt = "OVCHINNIKOV" }
+12 = { name = "A. Anyukov", shirt = "ANYUKOV" }
+13 = { name = "D. Kolodin", shirt = "KOLODIN" }
+14 = { name = "R. Gusev", shirt = "GUSEV" }
+15 = { name = "A. Kerzhakov", shirt = "KERZHAKOV" }
+16 = { name = "A. Bugayev", shirt = "BUGAYEV" }
+17 = { name = "V. Yevseyev", shirt = "YEVSEYEV" }
+18 = { name = "R. Sharonov", shirt = "SHARONOV" }
+19 = { name = "D. Khokhlov", shirt = "KHOKHLOV" }
+20 = { name = "Y. Aldonin", shirt = "ALDONIN" }
+21 = { name = "Y. Titov", shirt = "TITOV" }
+22 = { name = "A. Karyaka", shirt = "KARYAKA" }
+23 = { name = "V. Radimov", shirt = "RADIMOV" }
+24 = { name = "V. Bystrov", shirt = "BYSTROV" }
+25 = { name = "D. Boyarintsev", shirt = "BOYARINTSEV" }
+26 = { name = "P. Pogrebnyak", shirt = "POGREBNYAK" }
+27 = { name = "D. Sichev", shirt = "SICHEV" }
+28 = { name = "D. Bulykin", shirt = "BULYKIN" }
+
+[team.15]  # Nigeria
+0 = { name = "V. Enyeama", shirt = "ENYEAMA" }
+1 = { name = "J. Yobo", shirt = "YOBO" }
+2 = { name = "T. Taiwo", shirt = "TAIWO" }
+3 = { name = "C. Odiah", shirt = "ODIAH" }
+4 = { name = "O. Nwaneri", shirt = "NWANERI" }
+5 = { name = "S. Olofinjana", shirt = "OLOFINJANA" }
+6 = { name = "W. Oruma", shirt = "ORUMA" }
+7 = { name = "C. Obodo", shirt = "OBODO" }
+8 = { name = "J. Okocha", shirt = "OKOCHA" }
+9 = { name = "N. Kanu", shirt = "KANU" }
+10 = { name = "J. Aghahowa", shirt = "AGHAHOWA" }
+11 = { name = "A. Ejide", shirt = "EJIDE" }
+12 = { name = "J. Enakahire", shirt = "ENAKAHIRE" }
+13 = { name = "G. Lawal", shirt = "LAWAL" }
+14 = { name = "O. Martins", shirt = "MARTINS" }
+15 = { name = "A. Makinwa", shirt = "MAKINWA" }
+16 = { name = "I. Udeze", shirt = "UDEZE" }
+17 = { name = "C. Babayaro", shirt = "BABAYARO" }
+18 = { name = "G. Abbey", shirt = "ABBEY" }
+19 = { name = "D. Shittu", shirt = "SHITTU" }
+20 = { name = "Y. Ayinla", shirt = "AYINLA" }
+21 = { name = "B. Kaku", shirt = "KAKU" }
+22 = { name = "J. O. Mikel", shirt = "MIKEL" }
+23 = { name = "S. Kaita", shirt = "KAITA" }
+24 = { name = "Y. Aiyegbeni", shirt = "AIYEGBENI" }
+25 = { name = "J. Utaka", shirt = "UTAKA" }
+26 = { name = "O. Odemwingie", shirt = "ODEMWINGIE" }
+27 = { name = "I. Ekwueme", shirt = "EKWUEME" }
+28 = { name = "B. Ogbeche", shirt = "OGBECHE" }
+
+[team.16]  # South Africa
+0 = { name = "H. Vonk", shirt = "VONK" }
+1 = { name = "L. Lekgwati", shirt = "LEKGWATI" }
+2 = { name = "A. Mokoena", shirt = "MOKOENA" }
+3 = { name = "M. Mabizela", shirt = "MABIZELA" }
+4 = { name = "R. Katza", shirt = "KATZA" }
+5 = { name = "S. Pienaar", shirt = "PIENAAR" }
+6 = { name = "E. van Heerden", shirt = "VAN HEERDEN" }
+7 = { name = "B. Mhlongo", shirt = "MHLONGO" }
+8 = { name = "S. Zuma", shirt = "ZUMA" }
+9 = { name = "S. Bartlett", shirt = "BARTLETT" }
+10 = { name = "B. McCarthy", shirt = "MCCARTHY" }
+11 = { name = "R. Fernandez", shirt = "FERNANDEZ" }
+12 = { name = "N. Morris", shirt = "MORRIS" }
+13 = { name = "S. Nkosi", shirt = "NKOSI" }
+14 = { name = "L. Chabangu", shirt = "CHABANGU" }
+15 = { name = "S. Nomvete", shirt = "NOMVETE" }
+16 = { name = "T. Rammile", shirt = "RAMMILE" }
+17 = { name = "B. Carnell", shirt = "CARNELL" }
+18 = { name = "S. Gaxa", shirt = "GAXA" }
+19 = { name = "J. Tau", shirt = "TAU" }
+20 = { name = "B. Vilakazi", shirt = "VILAKAZI" }
+21 = { name = "D. Buckley", shirt = "BUCKLEY" }
+22 = { name = "Q. Fortune", shirt = "FORTUNE" }
+23 = { name = "P. Evans", shirt = "EVANS" }
+24 = { name = "A. Zwane", shirt = "ZWANE" }
+25 = { name = "A. Phiri", shirt = "PHIRI" }
+26 = { name = "L. Ndlela", shirt = "NDLELA" }
+27 = { name = "K. Mphela", shirt = "MPHELA" }
+28 = { name = "T. Arendse", shirt = "ARENDSE" }
+
+[team.17]  # Cameroon
+0 = { name = "S. Hamidou", shirt = "HAMIDOU" }
+1 = { name = "R. Song", shirt = "SONG" }
+2 = { name = "T. Atouba", shirt = "ATOUBA" }
+3 = { name = "P. Wome", shirt = "WOME" }
+4 = { name = "D. Ngom Kome", shirt = "NGOM KOME" }
+5 = { name = "G. Feutchine", shirt = "FEUTCHINE" }
+6 = { name = "A. Saidou", shirt = "SAIDOU" }
+7 = { name = "S. Olembe", shirt = "OLEMBE" }
+8 = { name = "S. Eto'o", shirt = "ETO'O" }
+9 = { name = "P. Ndiefi", shirt = "NDIEFI" }
+10 = { name = "A. Webo", shirt = "WEBO" }
+11 = { name = "C. Kameni", shirt = "KAMENI" }
+12 = { name = "B. Angbwa", shirt = "ANGBWA" }
+13 = { name = "A. Deumi", shirt = "DEUMI" }
+14 = { name = "E. Djemba-Djemba", shirt = "DJEMBA-DJEMBA" }
+15 = { name = "R. Douala", shirt = "DOUALA" }
+16 = { name = "E. Matoukou", shirt = "MATOUKOU" }
+17 = { name = "B. Tchato", shirt = "TCHATO" }
+18 = { name = "L. Mettomo", shirt = "METTOMO" }
+19 = { name = "B. Assou-Ekotto", shirt = "ASSOU-EKOTTO" }
+20 = { name = "J. Perrier Doumbe", shirt = "PERRIER DOUMBE" }
+21 = { name = "Lauren", shirt = "LAUREN" }
+22 = { name = "Geremi", shirt = "GEREMI" }
+23 = { name = "J. Makoun", shirt = "MAKOUN" }
+24 = { name = "A. Emana", shirt = "EMANA" }
+25 = { name = "V. Mezague", shirt = "MEZAGUE" }
+26 = { name = "M. Mbami", shirt = "MBAMI" }
+27 = { name = "J.-D. Job", shirt = "JOB" }
+28 = { name = "A. Meyong Ze", shirt = "MEYONG ZE" }
+
+[team.18]  # Angola
+0 = { name = "Joao Ricardo", shirt = "JOAO RICARDO" }
+1 = { name = "Jamba", shirt = "JAMBA" }
+2 = { name = "Kali", shirt = "KALI" }
+3 = { name = "Loco", shirt = "LOCO" }
+4 = { name = "Delgado", shirt = "DELGADO" }
+5 = { name = "A. Macanga", shirt = "MACANGA" }
+6 = { name = "Miloy", shirt = "MILOY" }
+7 = { name = "P. Figueiredo", shirt = "FIGUEIREDO" }
+8 = { name = "Mendonca", shirt = "MENDONCA" }
+9 = { name = "Akwa", shirt = "AKWA" }
+10 = { name = "Mateus", shirt = "MATEUS" }
+11 = { name = "Lama", shirt = "LAMA" }
+12 = { name = "R. Marques", shirt = "MARQUES" }
+13 = { name = "Ze Kalanga", shirt = "ZE KALANGA" }
+14 = { name = "E. Nobre", shirt = "NOBRE" }
+15 = { name = "Flavio", shirt = "FLAVIO" }
+16 = { name = "M. Hipolito", shirt = "HIPOLITO" }
+17 = { name = "Lebo Lebo", shirt = "LEBO LEBO" }
+18 = { name = "M. Airosa", shirt = "AIROSA" }
+19 = { name = "M. Abreu", shirt = "ABREU" }
+20 = { name = "Jacinto", shirt = "JACINTO" }
+21 = { name = "J. Macaba", shirt = "MACABA" }
+22 = { name = "Gilberto", shirt = "GILBERTO" }  # check
+23 = { name = "Yamba Asha", shirt = "YAMBA ASHA" }  # check
+24 = { name = "Freddy", shirt = "FREDDY" }  # check
+25 = { name = "Mantorras", shirt = "MANTORRAS" }
+26 = { name = "Love", shirt = "LOVE" }
+27 = { name = "Titi Buengo", shirt = "TITI BUENGO" }
+28 = { name = "Maurito", shirt = "MAURITO" }
+
+[team.19]  # Tunisia
+0 = { name = "A. Boumnijel", shirt = "BOUMNIJEL" }
+1 = { name = "K. Haggui", shirt = "HAGGUI" }
+2 = { name = "R. Jaidi", shirt = "JAIDI" }
+3 = { name = "H. Trabelsi", shirt = "TRABELSI" }
+4 = { name = "A. Ayari", shirt = "AYARI" }
+5 = { name = "M. Nafti", shirt = "NAFTI" }
+6 = { name = "R. Bouazizi", shirt = "BOUAZIZI" }
+7 = { name = "H. Namouchi", shirt = "NAMOUCHI" }
+8 = { name = "K. Ghodhbane", shirt = "GHODHBANE" }
+9 = { name = "Z. Jaziri", shirt = "JAZIRI" }
+10 = { name = "F. Santos", shirt = "SANTOS" }
+11 = { name = "H. Kasraoui", shirt = "KASRAOUI" }
+12 = { name = "D. Jemmali", shirt = "JEMMALI" }
+13 = { name = "A. Yahia", shirt = "YAHIA" }
+14 = { name = "J. Mnari", shirt = "MNARI" }
+15 = { name = "C. Ben Saada", shirt = "BEN SAADA" }
+16 = { name = "K. Saidi", shirt = "SAIDI" }
+17 = { name = "J. Clayton", shirt = "CLAYTON" }
+18 = { name = "I. Merdassi", shirt = "MERDASSI" }
+19 = { name = "A. Chedli", shirt = "CHEDLI" }
+20 = { name = "Y. Chikhaoui", shirt = "CHIKHAOUI" }
+21 = { name = "S. Benachour", shirt = "BENACHOUR" }
+22 = { name = "K. Essediri", shirt = "ESSEDIRI" }
+23 = { name = "S. Melliti", shirt = "MELLITI" }
+24 = { name = "H. Guemamdia", shirt = "GUEMAMDIA" }
+25 = { name = "I. Jemaa", shirt = "JEMAA" }
+26 = { name = "A. Ltaief", shirt = "LTAIEF" }
+27 = { name = "A. Zitouni", shirt = "ZITOUNI" }  # check
+28 = { name = "N. Braham", shirt = "BRAHAM" }  # check
+
+[team.20]  # Korea Republic
+0 = { name = "W. J. Lee", shirt = "LEE" }
+1 = { name = "D. J. Kim", shirt = "KIM" }
+2 = { name = "J. C. Choi", shirt = "CHOI" }
+3 = { name = "Y. P. Lee", shirt = "LEE" }
+4 = { name = "N. I. Kim", shirt = "KIM" }
+5 = { name = "E. Y. Lee", shirt = "LEE" }
+6 = { name = "H. Lee", shirt = "LEE" }
+7 = { name = "J. S. Park", shirt = "PARK" }
+8 = { name = "C. Y. Park", shirt = "PARK" }
+9 = { name = "J. H. Ahn", shirt = "AHN" }
+10 = { name = "K. H. Seol", shirt = "SEOL" }
+11 = { name = "Y. D. Kim", shirt = "KIM" }
+12 = { name = "C. G. Song", shirt = "SONG" }
+13 = { name = "D. H. Kim", shirt = "KIM" }
+14 = { name = "S. S. Kim", shirt = "KIM" }
+15 = { name = "C. S. Lee", shirt = "LEE" }
+16 = { name = "Y. K. Kim", shirt = "KIM" }
+17 = { name = "Y. C. Kim", shirt = "KIM" }
+18 = { name = "J. K. Kim", shirt = "KIM" }
+19 = { name = "W. H. Cho", shirt = "CHO" }
+20 = { name = "J. H. Baek", shirt = "BAEK" }
+21 = { name = "J. W. Kim", shirt = "KIM" }  # check
+22 = { name = "S. C. Yoo", shirt = "YOO" }  # check
+23 = { name = "Y. M. Hyun", shirt = "HYUN" }
+24 = { name = "T. Y. Kim", shirt = "KIM" }
+25 = { name = "J. J. Cho", shirt = "CHO" }
+26 = { name = "K. H. Chung", shirt = "CHUNG" }
+27 = { name = "D. G. Lee", shirt = "LEE" }
+28 = { name = "D. R. Cha", shirt = "CHA" }
+
+[team.21]  # Iran
+0 = { name = "E. Mirzapour", shirt = "MIRZAPOUR" }
+1 = { name = "S. Bakhtiarizadeh", shirt = "BAKHTIARIZADEH" }
+2 = { name = "R. Rezaei", shirt = "REZAEI" }
+3 = { name = "H. Kaebi", shirt = "KAEBI" }
+4 = { name = "Y. Golmohammadi", shirt = "GOLMOHAMMADI" }
+5 = { name = "A. Karimi", shirt = "KARIMI" }
+6 = { name = "J. Nekounam", shirt = "NEKOUNAM" }
+7 = { name = "F. Zandi", shirt = "ZANDI" }
+8 = { name = "M. Mahdavikia", shirt = "MAHDAVIKIA" }
+9 = { name = "V. Hashemian", shirt = "HASHEMIAN" }
+10 = { name = "A. Daei", shirt = "DAEI" }
+11 = { name = "H. Roudbarian", shirt = "ROUDBARIAN" }
+12 = { name = "M. Nosrati", shirt = "NOSRATI" }
+13 = { name = "A. Teymourian", shirt = "TEYMOURIAN" }
+14 = { name = "R. Khatibi", shirt = "KHATIBI" }
+15 = { name = "A. Borhani", shirt = "BORHANI" }
+16 = { name = "V. Talebloo", shirt = "TALEBLOO" }
+17 = { name = "A. H. Sadeghi", shirt = "SADEGHI" }
+18 = { name = "M. Amirabadi", shirt = "AMIRABADI" }
+19 = { name = "S. Zare", shirt = "ZARE" }
+20 = { name = "E. Taghipour", shirt = "TAGHIPOUR" }
+21 = { name = "A. Badavi", shirt = "BADAVI" }
+22 = { name = "M. Navidkia", shirt = "NAVIDKIA" }
+23 = { name = "M. Madanchi", shirt = "MADANCHI" }
+24 = { name = "M. Shojaei", shirt = "SHOJAEI" }
+25 = { name = "H. Kavianpour", shirt = "KAVIANPOUR" }
+26 = { name = "I. Mobali", shirt = "MOBALI" }
+27 = { name = "R. Enayati", shirt = "ENAYATI" }
+28 = { name = "J. Kazemian", shirt = "KAZEMIAN" }
+
+[team.22]  # Mexico
+0 = { name = "O. Sanchez", shirt = "SANCHEZ" }
+1 = { name = "R. Marquez", shirt = "MARQUEZ" }
+2 = { name = "G. Pineda", shirt = "PINEDA" }
+3 = { name = "C. Salcido", shirt = "SALCIDO" }
+4 = { name = "P. Pardo", shirt = "PARDO" }
+5 = { name = "R. Morales", shirt = "MORALES" }
+6 = { name = "F. Rodriguez", shirt = "RODRIGUEZ" }
+7 = { name = "Zinha", shirt = "ZINHA" }
+8 = { name = "L. E. Perez", shirt = "PEREZ" }
+9 = { name = "J. Borgetti", shirt = "BORGETTI" }
+10 = { name = "F. Fonseca", shirt = "FONSECA" }
+11 = { name = "M. Munoz", shirt = "MUNOZ" }
+12 = { name = "R. Osorio", shirt = "OSORIO" }
+13 = { name = "G. Torrado", shirt = "TORRADO" }
+14 = { name = "M. Mendez", shirt = "MENDEZ" }
+15 = { name = "A. Medina", shirt = "MEDINA" }
+16 = { name = "O. Rojas", shirt = "ROJAS" }
+17 = { name = "G. Galindo", shirt = "GALINDO" }
+18 = { name = "J. Lozano", shirt = "LOZANO" }
+19 = { name = "O. Bravo", shirt = "BRAVO" }
+20 = { name = "D. Davino", shirt = "DAVINO" }
+21 = { name = "H. Sanchez", shirt = "SANCHEZ" }
+22 = { name = "H. Altamirano", shirt = "ALTAMIRANO" }
+23 = { name = "R. Garcia", shirt = "CHIQUIS" }
+24 = { name = "I. Lopez", shirt = "LOPEZ" }
+25 = { name = "J. P. Rodriguez", shirt = "RODRIGUEZ" }
+26 = { name = "J. Arellano", shirt = "ARELLANO" }
+27 = { name = "R. Marquez Lugo", shirt = "MARQUEZ LUGO" }
+28 = { name = "S. Santana", shirt = "SANTANA" }
+
+[team.23]  # USA
+0 = { name = "K. Keller", shirt = "KELLER" }
+1 = { name = "C. Bocanegra", shirt = "BOCANEGRA" }
+2 = { name = "O. Onyewu", shirt = "ONYEWU" }
+3 = { name = "S. Cherundolo", shirt = "CHERUNDOLO" }
+4 = { name = "E. Pope", shirt = "POPE" }
+5 = { name = "C. Dempsey", shirt = "DEMPSEY" }
+6 = { name = "P. Mastroeni", shirt = "MASTROENI" }
+7 = { name = "E. Lewis", shirt = "LEWIS" }
+8 = { name = "C. Reyna", shirt = "REYNA" }
+9 = { name = "L. Donovan", shirt = "DONOVAN" }
+10 = { name = "B. McBride", shirt = "MCBRIDE" }
+11 = { name = "T. Howard", shirt = "HOWARD" }
+12 = { name = "J. Conrad", shirt = "CONRAD" }
+13 = { name = "D. Beasley", shirt = "BEASLEY" }
+14 = { name = "B. Convey", shirt = "CONVEY" }
+15 = { name = "E. Johnson", shirt = "JOHNSON" }
+16 = { name = "M. Hahnemann", shirt = "HAHNEMANN" }
+17 = { name = "G. Berhalter", shirt = "BERHALTER" }
+18 = { name = "C. Albright", shirt = "ALBRIGHT" }
+19 = { name = "C. Gibbs", shirt = "GIBBS" }  # check
+20 = { name = "F. Hejduk", shirt = "HEJDUK" }  # check
+21 = { name = "J. Spector", shirt = "SPECTOR" }  # check
+22 = { name = "J. O'Brien", shirt = "O'BRIEN" }
+23 = { name = "B. Olsen", shirt = "OLSEN" }
+24 = { name = "S. Ralston", shirt = "RALSTON" }  # check
+25 = { name = "B. Ching", shirt = "CHING" }
+26 = { name = "J. Wolff", shirt = "WOLFF" }
+27 = { name = "T. Twellman", shirt = "TWELLMAN" }  # check
+28 = { name = "P. Noonan", shirt = "NOONAN" }  # check
+
+[team.24]  # Jamaica
+0 = { name = "D. Ricketts", shirt = "RICKETTS" }
+1 = { name = "D. Stewart", shirt = "STEWART" }
+2 = { name = "C. Davis", shirt = "DAVIS" }
+3 = { name = "T. Marshall", shirt = "MARSHALL" }
+4 = { name = "J. Taylor", shirt = "TAYLOR" }
+5 = { name = "A. Williams", shirt = "WILLIAMS" }
+6 = { name = "J. Johnson", shirt = "JOHNSON" }
+7 = { name = "O. Daley", shirt = "DALEY" }
+8 = { name = "J. Hue", shirt = "HUE" }
+9 = { name = "R. Fuller", shirt = "FULLER" }
+10 = { name = "L. Shelton", shirt = "SHELTON" }
+11 = { name = "S. Sawyers", shirt = "SAWYERS" }
+12 = { name = "G. Reid", shirt = "REID" }
+13 = { name = "K. Stephenson", shirt = "STEPHENSON" }
+14 = { name = "L. Palmer", shirt = "PALMER" }
+15 = { name = "D. Ralph", shirt = "RALPH" }
+16 = { name = "L. Murray", shirt = "MURRAY" }
+17 = { name = "T. Sawyers", shirt = "SAWYERS" }
+18 = { name = "R. Scarlett", shirt = "SCARLETT" }
+19 = { name = "N. Finlayson", shirt = "FINLAYSON" }
+20 = { name = "R. Gardner", shirt = "GARDNER" }  # check
+21 = { name = "T. Whitmore", shirt = "WHITMORE" }  # check
+22 = { name = "M. Hyde", shirt = "HYDE" }  # check
+23 = { name = "J. Euell", shirt = "EUELL" }  # check
+24 = { name = "F. Davis", shirt = "DAVIS" }  # check
+25 = { name = "T. Bennett", shirt = "BENNETT" }
+26 = { name = "R. Dean", shirt = "DEAN" }
+27 = { name = "M. King", shirt = "KING" }  # check
+28 = { name = "D. Burton", shirt = "BURTON" }  # check
+
+[team.25]  # Paraguay
+0 = { name = "J. Villar", shirt = "VILLAR" }
+1 = { name = "J. C. Caceres", shirt = "CACERES" }
+2 = { name = "D. Caniza", shirt = "CANIZA" }
+3 = { name = "J. Nunez", shirt = "NUNEZ" }
+4 = { name = "P. da Silva", shirt = "DA SILVA" }
+5 = { name = "J. Manzur", shirt = "MANZUR" }
+6 = { name = "J. D. Caceres", shirt = "CACERES" }
+7 = { name = "D. Gavilan", shirt = "GAVILAN" }
+8 = { name = "C. Paredes", shirt = "PAREDES" }
+9 = { name = "J. Cardozo", shirt = "CARDOZO" }
+10 = { name = "N. Cuevas", shirt = "CUEVAS" }
+11 = { name = "A. Bobadilla", shirt = "BOBADILLA" }
+12 = { name = "C. Gamarra", shirt = "GAMARRA" }
+13 = { name = "J. dos Santos", shirt = "DOS SANTOS" }
+14 = { name = "R. Santacruz", shirt = "SANTACRUZ" }
+15 = { name = "S. Cabanas", shirt = "CABANAS" }
+16 = { name = "C. Esquivel", shirt = "ESQUIVEL" }
+17 = { name = "D. Villalba", shirt = "VILLALBA" }
+18 = { name = "P. Sarabia", shirt = "SARABIA" }
+19 = { name = "F. Escobar", shirt = "ESCOBAR" }
+20 = { name = "S. Salcedo", shirt = "SALCEDO" }
+21 = { name = "A. Ortiz", shirt = "ORTIZ" }
+22 = { name = "E. Barreto", shirt = "BARRETO" }
+23 = { name = "D. Figueredo", shirt = "FIGUEREDO" }
+24 = { name = "J. Enciso", shirt = "ENCISO" }
+25 = { name = "A. Torres", shirt = "TORRES" }
+26 = { name = "C. Ramirez", shirt = "RAMIREZ" }
+27 = { name = "N. Haedo Valdez", shirt = "HAEDO VALDEZ" }
+28 = { name = "F. Bareiro", shirt = "BAREIRO" }
+
+[team.26]  # Uruguay
+0 = { name = "F. Carini", shirt = "CARINI" }
+1 = { name = "P. Montero", shirt = "MONTERO" }
+2 = { name = "D. Lugano", shirt = "LUGANO" }
+3 = { name = "D. Rodriguez", shirt = "RODRIGUEZ" }
+4 = { name = "D. Lopez", shirt = "LOPEZ" }
+5 = { name = "P. Garcia", shirt = "GARCIA" }
+6 = { name = "G. Varela", shirt = "VARELA" }
+7 = { name = "A. Recoba", shirt = "RECOBA" }
+8 = { name = "M. Zalayeta", shirt = "ZALAYETA" }
+9 = { name = "D. Forlan", shirt = "FORLAN" }
+10 = { name = "R. Morales", shirt = "MORALES" }
+11 = { name = "S. Viera", shirt = "VIERA" }
+12 = { name = "C. Diogo", shirt = "DIOGO" }
+13 = { name = "D. Perez", shirt = "PEREZ" }
+14 = { name = "D. Silva", shirt = "DARIO SILVA" }
+15 = { name = "J. Chevanton", shirt = "CHEVANTON" }
+16 = { name = "G. Sorondo", shirt = "SORONDO" }
+17 = { name = "A. Lago", shirt = "LAGO" }
+18 = { name = "A. Lembo", shirt = "LEMBO" }
+19 = { name = "J. Delgado", shirt = "DELGADO" }
+20 = { name = "M. Sosa", shirt = "SOSA" }
+21 = { name = "M. Liguera", shirt = "LIGUERA" }
+22 = { name = "R. Nunez", shirt = "NUNEZ" }
+23 = { name = "R. Olivera", shirt = "OLIVERA" }
+24 = { name = "M. Regueiro", shirt = "REGUEIRO" }
+25 = { name = "F. Estoyanoff", shirt = "ESTOYANOFF" }
+26 = { name = "G. de los Santos", shirt = "DE LOS SANTOS" }
+27 = { name = "O. Morales", shirt = "MORALES" }
+28 = { name = "V. Sanchez", shirt = "SANCHEZ" }
+
+[team.27]  # Denmark
+0 = { name = "J. Christiansen", shirt = "CHRISTIANSEN" }
+1 = { name = "M. Gravgaard", shirt = "GRAVGAARD" }
+2 = { name = "P. Nielsen", shirt = "NIELSEN" }
+3 = { name = "B. Priske", shirt = "PRISKE" }
+4 = { name = "T. Helveg", shirt = "HELVEG" }
+5 = { name = "C. Poulsen", shirt = "POULSEN" }
+6 = { name = "D. Jensen", shirt = "JENSEN" }
+7 = { name = "T. Kahlenberg", shirt = "KAHLENBERG" }
+8 = { name = "M. Jorgensen", shirt = "JORGENSEN" }
+9 = { name = "S. Larsen", shirt = "LARSEN" }
+10 = { name = "J. D. Tomasson", shirt = "TOMASSON" }
+11 = { name = "T. Sorensen", shirt = "SORENSEN" }
+12 = { name = "N. Jensen", shirt = "JENSEN" }
+13 = { name = "T. Gravesen", shirt = "GRAVESEN" }
+14 = { name = "J. Gronkjaer", shirt = "GRONKJAER" }
+15 = { name = "D. Rommedahl", shirt = "ROMMEDAHL" }
+16 = { name = "P. Kroldrup", shirt = "KROLDRUP" }
+17 = { name = "M. Laursen", shirt = "LAURSEN" }
+18 = { name = "D. Agger", shirt = "AGGER" }
+19 = { name = "K. Boegelund", shirt = "BOEGELUND" }
+20 = { name = "L. Jacobsen", shirt = "JACOBSEN" }
+21 = { name = "C. Jensen", shirt = "JENSEN" }
+22 = { name = "M. Silberbauer", shirt = "SILBERBAUER" }
+23 = { name = "A. Jepsen", shirt = "JEPSEN" }
+24 = { name = "R. Wurtz", shirt = "WURTZ" }
+25 = { name = "P. Madsen", shirt = "MADSEN" }
+26 = { name = "K. Perez", shirt = "PEREZ" }
+27 = { name = "M. Skoubo", shirt = "SKOUBO" }
+28 = { name = "P. Lovenkrands", shirt = "LOVENKRANDS" }
+
+[team.28]  # Croatia
+0 = { name = "S. Pletikosa", shirt = "PLETIKOSA" }
+1 = { name = "J. Simunic", shirt = "SIMUNIC" }
+2 = { name = "R. Kovac", shirt = "KOVAC" }
+3 = { name = "D. Simic", shirt = "SIMIC" }
+4 = { name = "D. Srna", shirt = "SRNA" }
+5 = { name = "M. Babic", shirt = "BABIC" }
+6 = { name = "J. Vranjes", shirt = "VRANJES" }
+7 = { name = "N. Kranjcar", shirt = "KRANJCAR" }
+8 = { name = "N. Kovac", shirt = "KOVAC" }
+9 = { name = "D. Prso", shirt = "PRSO" }
+10 = { name = "I. Klasnic", shirt = "KLASNIC" }
+11 = { name = "T. Butina", shirt = "BUTINA" }
+12 = { name = "I. Tudor", shirt = "TUDOR" }
+13 = { name = "L. Modric", shirt = "MODRIC" }
+14 = { name = "J. Leko", shirt = "LEKO" }
+15 = { name = "I. Olic", shirt = "OLIC" }
+16 = { name = "J. Didulica", shirt = "DIDULICA" }
+17 = { name = "S. Tomas", shirt = "TOMAS" }
+18 = { name = "M. Tokic", shirt = "TOKIC" }
+19 = { name = "A. Seric", shirt = "SERIC" }
+20 = { name = "I. Leko", shirt = "LEKO" }
+21 = { name = "M. Rapaic", shirt = "RAPAIC" }  # check
+22 = { name = "D. Pranjic", shirt = "PRANJIC" }  # check
+23 = { name = "G. Rosso", shirt = "ROSSO" }  # check
+24 = { name = "N. Bjelica", shirt = "BJELICA" }  # check
+25 = { name = "B. Balaban", shirt = "BALABAN" }
+26 = { name = "I. Bosnjak", shirt = "BOSNJAK" }
+27 = { name = "M. Petric", shirt = "PETRIC" }  # check
+28 = { name = "Eduardo", shirt = "EDUARDO" }  # check
+
+[team.29]  # Belgium
+0 = { name = "S. Proto", shirt = "PROTO" }
+1 = { name = "E. Deflandre", shirt = "DEFLANDRE" }
+2 = { name = "O. Deschacht", shirt = "DESCHACHT" }
+3 = { name = "B. Maertens", shirt = "MAERTENS" }
+4 = { name = "A. Vanden Borre", shirt = "VANDEN BORRE" }
+5 = { name = "T. Simons", shirt = "SIMONS" }
+6 = { name = "Y. Vanderhaeghe", shirt = "VANDERHAEGHE" }
+7 = { name = "B. Goor", shirt = "GOOR" }
+8 = { name = "M. Mpenza", shirt = "MPENZA" }
+9 = { name = "J. Walasiak", shirt = "WALASIAK" }
+10 = { name = "E. Mpenza", shirt = "MPENZA" }
+11 = { name = "F. Herpoel", shirt = "HERPOEL" }
+12 = { name = "C. Hoefkens", shirt = "HOEFKENS" }
+13 = { name = "K. Geraerts", shirt = "GERAERTS" }
+14 = { name = "L. Pieroni", shirt = "PIERONI" }
+15 = { name = "K. Vandenbergh", shirt = "VANDENBERGH" }
+16 = { name = "V. Kompany", shirt = "KOMPANY" }
+17 = { name = "D. Van Buyten", shirt = "VAN BUYTEN" }
+18 = { name = "K. Daerden", shirt = "DAERDEN" }
+19 = { name = "J. Van Damme", shirt = "VAN DAMME" }
+20 = { name = "P. Leonard", shirt = "LEONARD" }
+21 = { name = "R. Bisconti", shirt = "BISCONTI" }
+22 = { name = "T. Soetaers", shirt = "SOETAERS" }
+23 = { name = "P. Clement", shirt = "CLEMENT" }
+24 = { name = "W. Baseggio", shirt = "BASEGGIO" }
+25 = { name = "T. Buffel", shirt = "BUFFEL" }
+26 = { name = "W. Sonck", shirt = "SONCK" }
+27 = { name = "S. Huysegems", shirt = "HUYSEGEMS" }
+28 = { name = "T. De Mul", shirt = "DE MUL" }
+
+[team.30]  # Saudi Arabia
+0 = { name = "M. Zaid", shirt = "ZAID" }
+1 = { name = "R. Tukar", shirt = "TUKAR" }
+2 = { name = "N. Al-Qadi", shirt = "AL-QADI" }
+3 = { name = "A. Al-Dokhi", shirt = "AL-DOKHI" }
+4 = { name = "H. Al-Montashari", shirt = "AL-MONTASHARI" }
+5 = { name = "M. Noor", shirt = "NOOR" }
+6 = { name = "O. Al-Ghamdi", shirt = "AL-GHAMDI" }
+7 = { name = "M. Ameen", shirt = "AMEEN" }
+8 = { name = "M. Al-Shalhoub", shirt = "AL-SHALHOUB" }
+9 = { name = "S. Al-Jaber", shirt = "AL-JABER" }
+10 = { name = "S. Al-Harthi", shirt = "AL-HARTHI" }
+11 = { name = "M. Al-Deayea", shirt = "AL-DEAYEA" }
+12 = { name = "H. Abdulghani", shirt = "ABDULGHANI" }
+13 = { name = "S. Kariri", shirt = "KARIRI" }
+14 = { name = "K. Aziz", shirt = "AZIZ" }
+15 = { name = "Y. Al-Qahtani", shirt = "AL-QAHTANI" }
+16 = { name = "M. Khouja", shirt = "KHOUJA" }
+17 = { name = "A. Al-Khathran", shirt = "AL-KHATHRAN" }
+18 = { name = "A. Al-Bahri", shirt = "AL-BAHRI" }
+19 = { name = "M. Massad", shirt = "MASSAD" }
+20 = { name = "M. Eid", shirt = "EID" }
+21 = { name = "N. Al-Temyat", shirt = "AL-TEMYAT" }
+22 = { name = "S. Al-Dosari", shirt = "AL-DOSARI" }
+23 = { name = "K. Al-Owairan", shirt = "AL-OWAIRAN" }
+24 = { name = "S. Al-Abdulla", shirt = "AL-ABDULLA" }
+25 = { name = "M. Mouath", shirt = "MOUATH" }
+26 = { name = "T. Al-Meshal", shirt = "AL-MESHAL" }
+27 = { name = "M. Al-Otaibi", shirt = "AL-OTAIBI" }
+28 = { name = "I. Sowed", shirt = "SOWED" }
+
+[team.31]  # Colombia
+0 = { name = "O. Cordoba", shirt = "CORDOBA" }
+1 = { name = "M. Yepes", shirt = "YEPES" }
+2 = { name = "A. Orozco", shirt = "OROZCO" }
+3 = { name = "I. Cordoba", shirt = "CORDOBA" }
+4 = { name = "H. Palacio", shirt = "PALACIO" }
+5 = { name = "D. Ferreira", shirt = "FERREIRA" }
+6 = { name = "O. Diaz", shirt = "DIAZ" }
+7 = { name = "J. Patino", shirt = "PATINO" }
+8 = { name = "G. Hernandez", shirt = "HERNANDEZ" }
+9 = { name = "J. Viafara", shirt = "VIAFARA" }
+10 = { name = "J. P. Angel", shirt = "ANGEL" }  # check
+11 = { name = "F. Mondragon", shirt = "MONDRAGON" }
+12 = { name = "G. Martinez", shirt = "MARTINEZ" }
+13 = { name = "G. Bedoya", shirt = "BEDOYA" }
+14 = { name = "T. Moreno", shirt = "MORENO" }
+15 = { name = "E. Perea", shirt = "PEREA" }
+16 = { name = "J. C. Henao", shirt = "HENAO" }
+17 = { name = "A. Gonzalez", shirt = "GONZALEZ" }
+18 = { name = "G. Vallejo", shirt = "VALLEJO" }
+19 = { name = "J. Mera", shirt = "MERA" }
+20 = { name = "J. Benitez", shirt = "BENITEZ" }
+21 = { name = "J. Castrillon", shirt = "CASTRILLON" }
+22 = { name = "N. Morantes", shirt = "MORANTES" }
+23 = { name = "A. Aguilar", shirt = "AGUILAR" }
+24 = { name = "E. Murillo", shirt = "MURILLO" }
+25 = { name = "M. Torres", shirt = "TORRES" }
+26 = { name = "F. Guarin", shirt = "GUARIN" }
+27 = { name = "V. Aristizabal", shirt = "ARISTIZABAL" }
+28 = { name = "W. Renteria", shirt = "RENTERIA" }
+
+[team.32]  # Hong Kong
+0 = { name = "C. Y. Fan", shirt = "FAN" }  # check
+1 = { name = "W. L. Lee", shirt = "LEE" }  # check
+2 = { name = "Y. C. Poon", shirt = "POON" }  # check
+3 = { name = "P. T. Man", shirt = "MAN" }  # check
+4 = { name = "M. C. Szeto", shirt = "SZETO" }  # check
+5 = { name = "K. W. Lee", shirt = "LEE" }  # check
+6 = { name = "W. L. Au", shirt = "AU" }  # check
+7 = { name = "S. K. Chu", shirt = "CHU" }  # check
+8 = { name = "C. B. Law", shirt = "LAW" }  # check
+9 = { name = "S. K. Chan", shirt = "CHAN" }  # check
+10 = { name = "S. M. Lee", shirt = "LEE" }  # check
+11 = { name = "C. Zhang", shirt = "ZHANG" }  # check
+12 = { name = "C. Cordeiro", shirt = "CORDEIRO" }  # check
+13 = { name = "K. K. Sham", shirt = "SHAM" }  # check
+14 = { name = "M. T. Poon", shirt = "POON" }  # check
+15 = { name = "L. Akandu", shirt = "AKANDU" }  # check
+16 = { name = "K. C. Ho", shirt = "HO" }  # check
+17 = { name = "W. C. Ng", shirt = "NG" }  # check
+18 = { name = "K. P. Luk", shirt = "LUK" }  # check
+19 = { name = "K. C. Lai", shirt = "LAI" }  # check
+20 = { name = "C. P. Leung", shirt = "LEUNG" }  # check
+21 = { name = "C. K. Lo", shirt = "LO" }  # check
+22 = { name = "G. Ambassa Guy", shirt = "AMBASSA GUY" }  # check
+23 = { name = "H. M. Chan", shirt = "CHAN" }  # check
+24 = { name = "S. W. Cheng", shirt = "CHENG" }  # check
+25 = { name = "C. Y. Wong", shirt = "WONG" }  # check
+26 = { name = "J. Feng", shirt = "FENG" }  # check
+27 = { name = "Y. L. Chan", shirt = "CHAN" }  # check
+28 = { name = "S. H. Cheung", shirt = "CHEUNG" }  # check
+
+[team.33]  # Bahrain
+0 = { name = "S. M. Jaffer", shirt = "JAFFER" }
+1 = { name = "S. M. Adnan", shirt = "ADNAN" }
+2 = { name = "H. Al Mosawi", shirt = "AL MOSAWI" }
+3 = { name = "M. Husain", shirt = "HUSAIN" }
+4 = { name = "H. Baba", shirt = "BABA" }
+5 = { name = "R. Al-Dosari", shirt = "AL-DOSARI" }
+6 = { name = "T. Yousef", shirt = "YOUSEF" }
+7 = { name = "S. M. Jalal", shirt = "JALAL" }
+8 = { name = "M. Salmeen", shirt = "SALMEEN" }
+9 = { name = "S. Isa", shirt = "ISA" }
+10 = { name = "A. Hubail", shirt = "HUBAIL" }
+11 = { name = "A. S. Abdulla", shirt = "ABDULLA" }
+12 = { name = "F. Abdulaziz", shirt = "ABDULAZIZ" }
+13 = { name = "M. Hubail", shirt = "HUBAIL" }
+14 = { name = "S. Farhan", shirt = "FARHAN" }
+15 = { name = "H. Ali", shirt = "ALI" }
+16 = { name = "A. Abdulkarim", shirt = "ABDULKARIM" }
+17 = { name = "G. Al Kuwari", shirt = "AL KUWARI" }
+18 = { name = "M. Juma", shirt = "JUMA" }
+19 = { name = "A. Abbas", shirt = "ABBAS" }
+20 = { name = "M. Abdulrahman", shirt = "ABDULRAHMAN" }  # check
+25 = { name = "D. Naser", shirt = "NASER" }
+26 = { name = "M. Jaffar", shirt = "JAFFAR" }
+27 = { name = "I. Abdullatif", shirt = "ABDULLATIF" }  # check
+
+[team.34]  # China PR
+0 = { name = "Y. Liu", shirt = "LIU" }
+1 = { name = "X. Sun", shirt = "SUN" }
+2 = { name = "W. Li", shirt = "LI" }
+3 = { name = "J. Sun", shirt = "SUN" }
+4 = { name = "Y. Zhang", shirt = "ZHANG" }
+5 = { name = "Z. Zheng", shirt = "ZHENG" }
+6 = { name = "J. Shao", shirt = "SHAO" }
+7 = { name = "X. Li", shirt = "LI" }
+8 = { name = "J. Zhao", shirt = "ZHAO" }
+9 = { name = "H. Hao", shirt = "HAO" }
+10 = { name = "Y. Li", shirt = "LI" }
+11 = { name = "Jian Li", shirt = "JIAN LI" }
+12 = { name = "Y. Xu", shirt = "XU" }
+13 = { name = "M. Li", shirt = "LI" }
+14 = { name = "B. Zheng", shirt = "ZHENG" }
+15 = { name = "Jinyu Li", shirt = "JINYU LI" }
+16 = { name = "L. Li", shirt = "LI" }  # check
+17 = { name = "X. Wei", shirt = "WEI" }
+18 = { name = "M. Ji", shirt = "JI" }
+19 = { name = "T. Zhou", shirt = "ZHOU" }
+20 = { name = "W. Du", shirt = "DU" }  # check
+21 = { name = "H. Zhou", shirt = "ZHOU" }
+22 = { name = "S. Yan", shirt = "YAN" }
+23 = { name = "T. Li", shirt = "LI" }  # check
+24 = { name = "T. Chen", shirt = "CHEN" }  # check
+25 = { name = "S. Zhang", shirt = "ZHANG" }
+26 = { name = "H. Xie", shirt = "XIE" }  # check
+27 = { name = "L. Gao", shirt = "GAO" }  # check
+28 = { name = "P. Han", shirt = "HAN" }  # check
+
+[team.35]  # Uzbekistan
+0 = { name = "I. Nesterov", shirt = "NESTEROV" }
+1 = { name = "A. Fyodorov", shirt = "FYODOROV" }
+2 = { name = "A. Aliqulov", shirt = "ALIQULOV" }
+3 = { name = "B. Ashurmatov", shirt = "ASHURMATOV" }
+4 = { name = "A. Nikolaev", shirt = "NIKOLAEV" }
+5 = { name = "S. Djeparov", shirt = "DJEPAROV" }
+6 = { name = "T. Kapadze", shirt = "KAPADZE" }
+7 = { name = "L. Koshelev", shirt = "KOSHELEV" }
+8 = { name = "M. Kasimov", shirt = "KASIMOV" }
+9 = { name = "M. Shatskikh", shirt = "SHATSKIKH" }  # check
+10 = { name = "A. Geynrikh", shirt = "GEYNRIKH" }
+11 = { name = "A. Poliakov", shirt = "POLIAKOV" }
+12 = { name = "N. Shirshov", shirt = "SHIRSHOV" }
+13 = { name = "I. Magdeev", shirt = "MAGDEEV" }
+14 = { name = "I. Zeytulayev", shirt = "ZEYTULAYEV" }
+15 = { name = "A. Soliev", shirt = "SOLIEV" }
+16 = { name = "Y. Safonov", shirt = "SAFONOV" }
+17 = { name = "S. Raimkulov", shirt = "RAIMKULOV" }
+18 = { name = "I. Inomov", shirt = "INOMOV" }
+19 = { name = "O. Pashinin", shirt = "PASHININ" }  # check
+21 = { name = "V. Maminov", shirt = "MAMINOV" }  # check
+25 = { name = "V. Shishelov", shirt = "SHISHELOV" }
+26 = { name = "M. Bikmoev", shirt = "BIKMOEV" }
+27 = { name = "Z. Kholmuradov", shirt = "KHOLMURADOV" }
+28 = { name = "A. Akopyants", shirt = "AKOPYANTS" }
+
+[team.36]  # Togo
+0 = { name = "K. Agassa", shirt = "AGASSA" }
+1 = { name = "J.-P. Abalo", shirt = "ABALO" }
+2 = { name = "M. Tchangai", shirt = "TCHANGAI" }
+3 = { name = "D. Nibombe", shirt = "NIBOMBE" }
+4 = { name = "L. Assemoassa", shirt = "ASSEMOASSA" }
+5 = { name = "K. Agboh", shirt = "AGBOH" }
+6 = { name = "Y. Aziawonou", shirt = "AZIAWONOU" }
+7 = { name = "M. Salifou", shirt = "SALIFOU" }
+8 = { name = "C. T. Mamam", shirt = "MAMAM" }
+9 = { name = "E. Adebayor", shirt = "ADEBAYOR" }
+10 = { name = "M. Kader", shirt = "KADER" }
+11 = { name = "O. Tchagnirou", shirt = "TCHAGNIROU" }
+12 = { name = "E. Akoto", shirt = "AKOTO" }
+13 = { name = "A. Romao", shirt = "ROMAO" }
+14 = { name = "J. Senaya", shirt = "SENAYA" }
+15 = { name = "R. Malm", shirt = "MALM" }
+16 = { name = "K. Obilale", shirt = "OBILALE" }
+17 = { name = "R. Forson", shirt = "FORSON" }
+18 = { name = "A. Toure", shirt = "TOURE" }
+19 = { name = "Z. Atte-Oudeyi", shirt = "ATTE-OUDEYI" }
+20 = { name = "T. Dossevi", shirt = "DOSSEVI" }
+21 = { name = "A. Olufade", shirt = "OLUFADE" }
+22 = { name = "F. Atsou", shirt = "ATSOU" }
+23 = { name = "A.-G. Mamah", shirt = "MAMAH" }
+24 = { name = "K. Guyazou", shirt = "GUYAZOU" }
+25 = { name = "A. Erassa", shirt = "ERASSA" }
+26 = { name = "M. Dogbe", shirt = "DOGBE" }
+27 = { name = "S. T. Coubageat", shirt = "COUBAGEAT" }
+28 = { name = "H. Alidu", shirt = "ALIDU" }
+
+[team.37]  # Cote d'Ivoire
+0 = { name = "J.-J. Tizie", shirt = "TIZIE" }
+1 = { name = "A. Boka", shirt = "BOKA" }
+2 = { name = "K. Toure", shirt = "TOURE" }
+3 = { name = "E. Eboue", shirt = "EBOUE" }
+4 = { name = "D. Zokora", shirt = "ZOKORA" }
+5 = { name = "B. Kalou", shirt = "KALOU" }
+6 = { name = "Y. Toure", shirt = "TOURE" }
+7 = { name = "K. Akale", shirt = "AKALE" }
+8 = { name = "G. Yapi Yapo", shirt = "YAPI YAPO" }
+9 = { name = "A. Kone", shirt = "KONE" }
+10 = { name = "D. Drogba", shirt = "DROGBA" }
+11 = { name = "B. Barry", shirt = "BARRY" }
+12 = { name = "A. Meite", shirt = "MEITE" }
+13 = { name = "K. Keita", shirt = "KEITA" }
+14 = { name = "E. Fae", shirt = "FAE" }
+15 = { name = "A. Dindane", shirt = "DINDANE" }
+16 = { name = "G. Gnanhouan", shirt = "GNANHOUAN" }
+17 = { name = "B. Kouassi", shirt = "KOUASSI" }
+18 = { name = "M. Zoro", shirt = "ZORO" }
+19 = { name = "C. Domoraud", shirt = "DOMORAUD" }
+20 = { name = "Romaric", shirt = "ROMARIC" }
+21 = { name = "G. Demel", shirt = "DEMEL" }
+22 = { name = "S. Tiene", shirt = "TIENE" }
+23 = { name = "T. Guel", shirt = "GUEL" }  # check
+24 = { name = "S. Die", shirt = "DIE" }  # check
+25 = { name = "B. Kone", shirt = "KONE" }
+26 = { name = "K. Traore", shirt = "TRAORE" }  # check
+27 = { name = "B. Sanogo", shirt = "SANOGO" }  # check
+28 = { name = "I. Bakayoko", shirt = "BAKAYOKO" }  # check
+
+[team.38]  # Australia
+0 = { name = "Z. Kalac", shirt = "KALAC" }
+1 = { name = "T. Popovic", shirt = "POPOVIC" }
+2 = { name = "C. Moore", shirt = "MOORE" }
+3 = { name = "T. Vidmar", shirt = "VIDMAR" }
+4 = { name = "L. Neill", shirt = "NEILL" }
+5 = { name = "J. Skoko", shirt = "SKOKO" }
+6 = { name = "T. Cahill", shirt = "CAHILL" }
+7 = { name = "M. Bresciano", shirt = "BRESCIANO" }
+8 = { name = "B. Emerton", shirt = "EMERTON" }
+9 = { name = "M. Viduka", shirt = "VIDUKA" }
+10 = { name = "J. Aloisi", shirt = "ALOISI" }
+11 = { name = "M. Schwarzer", shirt = "SCHWARZER" }
+12 = { name = "S. Lazaridis", shirt = "LAZARIDIS" }
+13 = { name = "H. Kewell", shirt = "KEWELL" }
+14 = { name = "S. Chipperfield", shirt = "CHIPPERFIELD" }
+15 = { name = "D. Zdrilic", shirt = "ZDRILIC" }
+16 = { name = "J. McKain", shirt = "MCKAIN" }
+17 = { name = "V. Grella", shirt = "GRELLA" }
+18 = { name = "J. Culina", shirt = "CULINA" }
+19 = { name = "A. Elrich", shirt = "ELRICH" }
+20 = { name = "L. Wilkshire", shirt = "WILKSHIRE" }
+21 = { name = "A. Thompson", shirt = "THOMPSON" }
+22 = { name = "S. Petrovski", shirt = "PETROVSKI" }
+23 = { name = "S. Laybutt", shirt = "LAYBUTT" }
+24 = { name = "K. Muscat", shirt = "MUSCAT" }
+25 = { name = "L. Milicevic", shirt = "MILICEVIC" }
+26 = { name = "J. North", shirt = "NORTH" }
+27 = { name = "M. Sterjovski", shirt = "STERJOVSKI" }
+28 = { name = "S. Colosimo", shirt = "COLOSIMO" }
+
+[team.39]  # New Zealand
+0 = { name = "M. Paston", shirt = "PASTON" }
+1 = { name = "D. Oughton", shirt = "OUGHTON" }
+2 = { name = "S. Old", shirt = "OLD" }
+3 = { name = "C. Bunce", shirt = "BUNCE" }
+4 = { name = "T. Lochhead", shirt = "LOCHHEAD" }
+5 = { name = "R. Nelsen", shirt = "NELSEN" }
+6 = { name = "I. Vicelich", shirt = "VICELICH" }
+7 = { name = "A. Lines", shirt = "LINES" }
+8 = { name = "L. Bertos", shirt = "BERTOS" }
+9 = { name = "V. Coveny", shirt = "COVENY" }
+10 = { name = "N. Jones", shirt = "JONES" }
+11 = { name = "T. Williams", shirt = "WILLIAMS" }
+12 = { name = "A. Boyens", shirt = "BOYENS" }
+13 = { name = "D. Mulligan", shirt = "MULLIGAN" }
+14 = { name = "T. Brown", shirt = "BROWN" }
+15 = { name = "S. Smeltz", shirt = "SMELTZ" }
+16 = { name = "G. Moss", shirt = "MOSS" }
+17 = { name = "R. Puna", shirt = "PUNA" }
+18 = { name = "S. Singh", shirt = "SINGH" }
+19 = { name = "J. Taylor", shirt = "TAYLOR" }
+20 = { name = "G. Uhlmann", shirt = "UHLMANN" }
+21 = { name = "S. Elliott", shirt = "ELLIOTT" }
+22 = { name = "M. Wilson", shirt = "WILSON" }
+23 = { name = "R. De Gregorio", shirt = "DE GREGORIO" }
+24 = { name = "N. Hickey", shirt = "HICKEY" }
+25 = { name = "J. Pritchett", shirt = "PRITCHETT" }
+26 = { name = "B. Fisher", shirt = "FISHER" }
+27 = { name = "A. Pearce", shirt = "PEARCE" }
+28 = { name = "C. Killen", shirt = "KILLEN" }
+
+[team.40]  # Greece
+0 = { name = "A. Nikopolidis", shirt = "NIKOPOLIDIS" }
+1 = { name = "A. Basinas", shirt = "BASINAS" }
+2 = { name = "S. Kyrgiakos", shirt = "KYRGIAKOS" }
+3 = { name = "G. Goumas", shirt = "GOUMAS" }
+4 = { name = "T. Zagorakis", shirt = "ZAGORAKIS" }
+5 = { name = "K. Katsouranis", shirt = "KATSOURANIS" }
+6 = { name = "S. Giannakopoulos", shirt = "GIANNAKOPOULOS" }
+7 = { name = "G. Seitaridis", shirt = "SEITARIDIS" }
+8 = { name = "G. Karagounis", shirt = "KARAGOUNIS" }
+9 = { name = "Z. Vryzas", shirt = "VRYZAS" }
+10 = { name = "A. Charisteas", shirt = "CHARISTEAS" }
+11 = { name = "M. Sifakis", shirt = "SIFAKIS" }
+12 = { name = "L. Vyntra", shirt = "VYNTRA" }
+13 = { name = "V. Lakis", shirt = "LAKIS" }
+14 = { name = "I. Amanatidis", shirt = "AMANATIDIS" }
+15 = { name = "D. Papadopoulos", shirt = "PAPADOPOULOS" }
+16 = { name = "M. Kapsis", shirt = "KAPSIS" }
+17 = { name = "G. Anatolakis", shirt = "ANATOLAKIS" }
+18 = { name = "P. Kafes", shirt = "KAFES" }
+19 = { name = "D. Salpingidis", shirt = "SALPINGIDIS" }
+20 = { name = "T. Dellas", shirt = "DELLAS" }
+21 = { name = "P. Fyssas", shirt = "FYSSAS" }
+22 = { name = "E. Tavalaridis", shirt = "TAVALARIDIS" }
+23 = { name = "S. Venetidis", shirt = "VENETIDIS" }
+24 = { name = "V. Tsartas", shirt = "TSARTAS" }
+25 = { name = "G. Georgiadis", shirt = "GEORGIADIS" }
+26 = { name = "N. Lyberopoulos", shirt = "LYBEROPOULOS" }
+27 = { name = "T. Gekas", shirt = "GEKAS" }
+28 = { name = "V. Mantzios", shirt = "MANTZIOS" }
+
+[team.41]  # Switzerland
+0 = { name = "P. Zuberbuehler", shirt = "ZUBERBUEHLER" }
+1 = { name = "P. Senderos", shirt = "SENDEROS" }
+2 = { name = "P. Mueller", shirt = "MUELLER" }
+3 = { name = "L. Magnin", shirt = "MAGNIN" }
+4 = { name = "P. Degen", shirt = "DEGEN" }
+5 = { name = "J. Vogel", shirt = "VOGEL" }
+6 = { name = "R. Wicky", shirt = "WICKY" }
+7 = { name = "D. Gygax", shirt = "GYGAX" }
+8 = { name = "R. Cabanas", shirt = "CABANAS" }
+9 = { name = "J. Vonlanthen", shirt = "VONLANTHEN" }
+10 = { name = "A. Frei", shirt = "FREI" }
+11 = { name = "S. Roth", shirt = "ROTH" }
+12 = { name = "B. Smiljanic", shirt = "SMILJANIC" }
+13 = { name = "B. Huggel", shirt = "HUGGEL" }
+14 = { name = "T. Barnetta", shirt = "BARNETTA" }
+15 = { name = "M. Streller", shirt = "STRELLER" }
+16 = { name = "V. Behrami", shirt = "BEHRAMI" }
+17 = { name = "C. Spycher", shirt = "SPYCHER" }
+18 = { name = "S. Henchoz", shirt = "HENCHOZ" }
+19 = { name = "S. Grichting", shirt = "GRICHTING" }
+20 = { name = "M. Yakin", shirt = "YAKIN" }
+21 = { name = "B. Haas", shirt = "HAAS" }
+22 = { name = "B. Berner", shirt = "BERNER" }
+23 = { name = "R. Meyer", shirt = "MEYER" }
+24 = { name = "J. Lonfat", shirt = "LONFAT" }
+25 = { name = "H. Yakin", shirt = "YAKIN" }
+26 = { name = "R. Ziegler", shirt = "ZIEGLER" }
+27 = { name = "D. Chiumiento", shirt = "CHIUMIENTO" }
+28 = { name = "M. Lustrinelli", shirt = "LUSTRINELLI" }
+
+[team.42]  # Fiji
+0 = { name = "S. Tamanisau", shirt = "TAMANISAU" }
+1 = { name = "N. Raoma", shirt = "RAOMA" }
+2 = { name = "E. Baleinuku", shirt = "BALEINUKU" }
+3 = { name = "L. Dau", shirt = "DAU" }
+4 = { name = "J. Vesikula", shirt = "VESIKULA" }
+5 = { name = "A. Avinesh", shirt = "AVINESH" }
+6 = { name = "S. Rokotakala", shirt = "ROKOTAKALA" }
+7 = { name = "S. Morrel", shirt = "MORREL" }
+8 = { name = "Veresa Toma", shirt = "VERESA TOMA" }
+9 = { name = "T. Vulivuli", shirt = "VULIVULI" }
+10 = { name = "P. Rabo", shirt = "RABO" }
+11 = { name = "W. Sabutu", shirt = "SABUTU" }
+12 = { name = "M. Kainihewe", shirt = "KAINIHEWE" }
+13 = { name = "S. Kumar", shirt = "KUMAR" }
+14 = { name = "L. Gataurua", shirt = "GATAURUA" }
+15 = { name = "E. Masi", shirt = "MASI" }
+16 = { name = "L. Tuba", shirt = "TUBA" }
+17 = { name = "T. Waqa", shirt = "WAQA" }
+18 = { name = "Viliame Toma", shirt = "VILIAME TOMA" }
+19 = { name = "P. Erenio", shirt = "ERENIO" }
+20 = { name = "O. Duguca", shirt = "DUGUCA" }
+25 = { name = "L. Dyer", shirt = "DYER" }
+26 = { name = "O. Vakatalesau", shirt = "VAKATALESAU" }  # check
+
+[team.43]  # Solomon Islands
+0 = { name = "F. Ray", shirt = "RAY" }
+1 = { name = "M. Houkarawa", shirt = "HOUKARAWA" }
+2 = { name = "P. Boe", shirt = "BOE" }
+3 = { name = "L. Leo", shirt = "LEO" }
+4 = { name = "M. Ruhasia", shirt = "RUHASIA" }
+5 = { name = "G. Aba", shirt = "ABA" }
+6 = { name = "G. Lui", shirt = "LUI" }
+7 = { name = "A. Maemae", shirt = "MAEMAE" }
+8 = { name = "J. Samani", shirt = "SAMANI" }
+9 = { name = "C. Menapi", shirt = "MENAPI" }
+10 = { name = "B. Suri", shirt = "SURI" }
+11 = { name = "S. Aefi", shirt = "AEFI" }
+12 = { name = "N. Kilifa", shirt = "KILIFA" }
+13 = { name = "F. Wasi", shirt = "WASI" }
+14 = { name = "M. Toata", shirt = "TOATA" }
+15 = { name = "H. Fa'arodo", shirt = "FA'ARODO" }
+16 = { name = "F. Aruwafu", shirt = "ARUWAFU" }
+17 = { name = "G. Omokirio", shirt = "OMOKIRIO" }
+18 = { name = "G. Suri", shirt = "SURI" }
+20 = { name = "S. Waita", shirt = "WAITA" }
+21 = { name = "P. Kakai", shirt = "KAKAI" }
+25 = { name = "J. Konofilia", shirt = "KONOFILIA" }
+
+[team.44]  # Ecuador
+0 = { name = "E. Villafuerte", shirt = "VILLAFUERTE" }
+1 = { name = "J. Guagua", shirt = "GUAGUA" }
+2 = { name = "U. de la Cruz", shirt = "DE LA CRUZ" }
+3 = { name = "P. Ambrossi", shirt = "AMBROSSI" }
+4 = { name = "G. Espinoza", shirt = "ESPINOZA" }
+5 = { name = "N. Reasco", shirt = "REASCO" }
+6 = { name = "S. Castillo", shirt = "CASTILLO" }
+7 = { name = "L. Saritama", shirt = "SARITAMA" }
+8 = { name = "E. Tenorio", shirt = "TENORIO" }
+9 = { name = "L. Caicedo", shirt = "CAICEDO" }
+10 = { name = "I. Kaviedes", shirt = "KAVIEDES" }
+11 = { name = "C. Mora", shirt = "MORA" }
+12 = { name = "M. Ayovi", shirt = "AYOVI" }
+13 = { name = "C. Lara", shirt = "LARA" }
+14 = { name = "A. Delgado", shirt = "DELGADO" }
+15 = { name = "F. Salas", shirt = "SALAS" }
+16 = { name = "I. Hurtado", shirt = "HURTADO" }
+17 = { name = "R. Guerron", shirt = "GUERRON" }
+18 = { name = "A. Poroso", shirt = "POROSO" }
+19 = { name = "W. Ayovi", shirt = "AYOVI" }
+20 = { name = "A. Valencia", shirt = "VALENCIA" }
+21 = { name = "E. Mendez", shirt = "MENDEZ" }
+22 = { name = "M. Quiroz", shirt = "QUIROZ" }
+23 = { name = "L. Soledispa", shirt = "SOLEDISPA" }
+24 = { name = "J. Baldeon", shirt = "BALDEON" }
+25 = { name = "W. Calderon", shirt = "CALDERON" }
+26 = { name = "C. Gomez", shirt = "GOMEZ" }
+27 = { name = "C. Tenorio", shirt = "TENORIO" }
+28 = { name = "F. Borja", shirt = "BORJA" }
+
+[team.45]  # Venezuela
+0 = { name = "G. Angelucci", shirt = "ANGELUCCI" }
+1 = { name = "J. M. Rey", shirt = "REY" }
+2 = { name = "A. Cichero", shirt = "CICHERO" }
+3 = { name = "L. Vallenilla", shirt = "VALLENILLA" }
+4 = { name = "J. Hernandez", shirt = "HERNANDEZ" }
+5 = { name = "M. Mea Vitali", shirt = "MEA VITALI" }
+6 = { name = "L. Jimenez", shirt = "JIMENEZ" }
+7 = { name = "R. Paez", shirt = "PAEZ" }
+8 = { name = "J. Arango", shirt = "ARANGO" }
+9 = { name = "A. Rondon", shirt = "RONDON" }
+10 = { name = "R. Moran", shirt = "MORAN" }
+11 = { name = "M. Sanhouse", shirt = "SANHOUSE" }
+12 = { name = "J. Rojas", shirt = "ROJAS" }
+13 = { name = "H. Gonzalez", shirt = "GONZALEZ" }
+14 = { name = "A. Gonzalez", shirt = "GONZALEZ" }
+15 = { name = "G. Maldonado", shirt = "MALDONADO" }  # check
+16 = { name = "R. Dudamel", shirt = "DUDAMEL" }  # check
+17 = { name = "L. Vielma", shirt = "VIELMA" }
+18 = { name = "A. Rouga", shirt = "ROUGA" }
+19 = { name = "O. Vizcarrondo", shirt = "VIZCARRONDO" }  # check
+20 = { name = "W. Alvarado", shirt = "ALVARADO" }  # check
+21 = { name = "P. Depablos", shirt = "DEPABLOS" }
+22 = { name = "L. Vera", shirt = "VERA" }  # check
+23 = { name = "G. Urdaneta", shirt = "URDANETA" }  # check
+25 = { name = "D. Noriega", shirt = "NORIEGA" }
+26 = { name = "M. Margiotta", shirt = "MARGIOTTA" }
+27 = { name = "C. Casseres", shirt = "CASSERES" }
+28 = { name = "W. Moreno", shirt = "MORENO" }
+
+[team.46]  # Norway
+0 = { name = "T. Myhre", shirt = "MYHRE" }
+1 = { name = "C. Lundekvam", shirt = "LUNDEKVAM" }
+2 = { name = "E. Hagen", shirt = "HAGEN" }
+3 = { name = "J. A. Riise", shirt = "RIISE" }
+4 = { name = "A. Bergdolmo", shirt = "BERGDOLMO" }
+5 = { name = "K. Haestad", shirt = "HAESTAD" }
+6 = { name = "M. Andresen", shirt = "ANDRESEN" }
+7 = { name = "M. G. Pedersen", shirt = "PEDERSEN" }
+8 = { name = "J. G. Solli", shirt = "SOLLI" }
+9 = { name = "C. Grindheim", shirt = "GRINDHEIM" }
+10 = { name = "J. Carew", shirt = "CAREW" }
+11 = { name = "E. Johnsen", shirt = "JOHNSEN" }
+12 = { name = "B. Hangeland", shirt = "HANGELAND" }
+13 = { name = "D. Braaten", shirt = "BRAATEN" }
+14 = { name = "O. M. Arst", shirt = "ARST" }
+15 = { name = "S. Iversen", shirt = "IVERSEN" }
+16 = { name = "A. Valencia", shirt = "VALENCIA" }
+17 = { name = "T. Helstad", shirt = "HELSTAD" }
+18 = { name = "J. I. Hoiland", shirt = "HOILAND" }
+19 = { name = "B. Borgersen", shirt = "BORGERSEN" }
+20 = { name = "T. Andersen", shirt = "ANDERSEN" }
+21 = { name = "M. Johnsen", shirt = "JOHNSEN" }
+22 = { name = "F. Kippe", shirt = "KIPPE" }
+23 = { name = "A. R. Haaland", shirt = "HAALAND" }
+24 = { name = "T. Larsen", shirt = "LARSEN" }
+25 = { name = "F. Stromstad", shirt = "STROMSTAD" }
+26 = { name = "R. Kvisvik", shirt = "KVISVIK" }
+27 = { name = "S. Rushfeldt", shirt = "RUSHFELDT" }
+28 = { name = "A. Karadas", shirt = "KARADAS" }
+
+[team.47]  # Bulgaria
+0 = { name = "D. Ivankov", shirt = "IVANKOV" }
+1 = { name = "R. Kirilov", shirt = "KIRILOV" }
+2 = { name = "Z. Zagorcic", shirt = "ZAGORCIC" }
+3 = { name = "V. Ivanov", shirt = "IVANOV" }
+4 = { name = "I. Petkov", shirt = "PETKOV" }
+5 = { name = "M. Petkov", shirt = "PETKOV" }
+6 = { name = "S. Petrov", shirt = "PETROV" }
+7 = { name = "D. Borimirov", shirt = "BORIMIROV" }
+8 = { name = "V. Dimitrov", shirt = "DIMITROV" }
+9 = { name = "M. Petrov", shirt = "PETROV" }
+10 = { name = "D. Berbatov", shirt = "BERBATOV" }
+11 = { name = "Z. Zdravkov", shirt = "ZDRAVKOV" }
+12 = { name = "I. Stoyanov", shirt = "STOYANOV" }
+13 = { name = "M. Hristov", shirt = "HRISTOV" }
+14 = { name = "C. Yankov", shirt = "YANKOV" }  # check
+15 = { name = "V. Bojinov", shirt = "BOJINOV" }
+16 = { name = "S. Kolev", shirt = "KOLEV" }
+17 = { name = "P. Pazin", shirt = "PAZIN" }
+18 = { name = "K. Kotev", shirt = "KOTEV" }
+19 = { name = "G. Peev", shirt = "PEEV" }
+20 = { name = "B. Georgiev", shirt = "GEORGIEV" }  # check
+21 = { name = "D. Telkiyski", shirt = "TELKIYSKI" }  # check
+22 = { name = "H. Yovov", shirt = "YOVOV" }  # check
+23 = { name = "R. Kishishev", shirt = "KISHISHEV" }  # check
+24 = { name = "S. Angelov", shirt = "ANGELOV" }  # check
+25 = { name = "Z. Lazarov", shirt = "LAZAROV" }
+26 = { name = "V. Manchev", shirt = "MANCHEV" }
+27 = { name = "G. Chilikov", shirt = "CHILIKOV" }
+28 = { name = "Z. Jankovic", shirt = "JANKOVIC" }
+
+[team.48]  # Chile
+0 = { name = "C. Bravo", shirt = "BRAVO" }
+1 = { name = "R. Perez", shirt = "PEREZ" }
+2 = { name = "R. Rojas", shirt = "ROJAS" }
+3 = { name = "L. Fuentes", shirt = "FUENTES" }
+4 = { name = "M. Fernandez", shirt = "FERNANDEZ" }
+5 = { name = "C. Maldonado", shirt = "MALDONADO" }
+6 = { name = "D. Pizarro", shirt = "PIZARRO" }
+7 = { name = "M. Mirosevic", shirt = "MIROSEVIC" }
+8 = { name = "R. Melendez", shirt = "MELENDEZ" }
+9 = { name = "L. Jimenez", shirt = "JIMENEZ" }
+10 = { name = "R. Navia", shirt = "NAVIA" }
+11 = { name = "N. Tapia", shirt = "TAPIA" }
+12 = { name = "M. Villarroel", shirt = "VILLARROEL" }
+13 = { name = "J. Ormeno", shirt = "ORMENO" }
+14 = { name = "M. Salas", shirt = "SALAS" }
+15 = { name = "P. Galaz", shirt = "GALAZ" }
+16 = { name = "R. Olarra", shirt = "OLARRA" }
+17 = { name = "P. Contreras", shirt = "CONTRERAS" }
+18 = { name = "R. Tello", shirt = "TELLO" }
+19 = { name = "C. Alvarez", shirt = "ALVAREZ" }
+20 = { name = "N. Pinto", shirt = "PINTO" }
+21 = { name = "J. Acuna", shirt = "ACUNA" }
+22 = { name = "J. Valdivia", shirt = "VALDIVIA" }
+23 = { name = "R. Valenzuela", shirt = "VALENZUELA" }
+24 = { name = "F. Martel", shirt = "MARTEL" }
+25 = { name = "M. Gonzalez", shirt = "GONZALEZ" }
+26 = { name = "M. Pinilla", shirt = "PINILLA" }
+27 = { name = "L. Quinteros", shirt = "QUINTEROS" }
+28 = { name = "E. Rubio", shirt = "RUBIO" }
+
+[team.49]  # Costa Rica
+0 = { name = "J. Porras", shirt = "PORRAS" }
+1 = { name = "L. Marin", shirt = "MARIN" }
+2 = { name = "G. Martinez", shirt = "MARTINEZ" }
+3 = { name = "J. Drummond", shirt = "DRUMMOND" }
+4 = { name = "D. Sequeira", shirt = "SEQUEIRA" }
+5 = { name = "M. Solis", shirt = "SOLIS" }
+6 = { name = "D. Fonseca", shirt = "FONSECA" }
+7 = { name = "C. Bolanos", shirt = "BOLANOS" }
+8 = { name = "W. Centeno", shirt = "CENTENO" }
+9 = { name = "P. Wanchope", shirt = "WANCHOPE" }
+10 = { name = "R. Gomez", shirt = "GOMEZ" }
+11 = { name = "A. Mesen", shirt = "MESEN" }
+12 = { name = "M. Umana", shirt = "UMANA" }
+13 = { name = "C. Hernandez", shirt = "HERNANDEZ" }
+14 = { name = "R. Azofeifa", shirt = "AZOFEIFA" }
+15 = { name = "A. Saborio", shirt = "SABORIO" }
+16 = { name = "W. Alfaro", shirt = "ALFARO" }
+17 = { name = "L. Gonzalez", shirt = "GONZALEZ" }
+18 = { name = "H. Wallace", shirt = "WALLACE" }
+19 = { name = "G. Badilla", shirt = "BADILLA" }
+20 = { name = "M. Rodriguez", shirt = "RODRIGUEZ" }
+21 = { name = "S. Bryce", shirt = "BRYCE" }  # check
+22 = { name = "A. Solis", shirt = "SOLIS" }  # check
+23 = { name = "J. Soto", shirt = "SOTO" }  # check
+24 = { name = "K. Bernard", shirt = "BERNARD" }
+25 = { name = "V. Nunez", shirt = "NUNEZ" }
+26 = { name = "W. Parks", shirt = "PARKS" }  # check
+27 = { name = "W. Sunsing", shirt = "SUNSING" }  # check
+28 = { name = "E. Scott", shirt = "SCOTT" }  # check
+
+[team.50]  # Guatemala
+0 = { name = "P. C. Motta", shirt = "MOTTA" }
+1 = { name = "P. Melgar", shirt = "MELGAR" }
+2 = { name = "V. Hernandez", shirt = "HERNANDEZ" }
+3 = { name = "N. Morales", shirt = "MORALES" }
+4 = { name = "D. Chen", shirt = "CHEN" }
+5 = { name = "G. Romero", shirt = "ROMERO" }
+6 = { name = "C. Figueroa", shirt = "FIGUEROA" }
+7 = { name = "F. Thompson", shirt = "THOMPSON" }
+8 = { name = "G. Ramirez", shirt = "RAMIREZ" }
+9 = { name = "C. Ruiz", shirt = "RUIZ" }
+10 = { name = "D. Pezzarossi", shirt = "PEZZAROSSI" }
+11 = { name = "M. A. Klee", shirt = "KLEE" }
+12 = { name = "G. Cabrera", shirt = "CABRERA" }
+13 = { name = "R. Gomez", shirt = "GOMEZ" }
+14 = { name = "M. Davila", shirt = "DAVILA" }
+15 = { name = "E. Villatoro", shirt = "VILLATORO" }
+16 = { name = "L. P. Molina", shirt = "MOLINA" }
+17 = { name = "N. Martinez", shirt = "MARTINEZ" }
+18 = { name = "E. Ponciano", shirt = "PONCIANO" }
+19 = { name = "A. Sanabria", shirt = "SANABRIA" }
+20 = { name = "J. Zacarias", shirt = "ZACARIAS" }
+21 = { name = "J. Giron", shirt = "GIRON" }  # check
+22 = { name = "C. Albizuris", shirt = "ALBIZURIS" }  # check
+23 = { name = "F. Garcia", shirt = "GARCIA" }  # check
+25 = { name = "H. Sandoval", shirt = "SANDOVAL" }
+26 = { name = "J. C. Plata", shirt = "PLATA" }  # check
+27 = { name = "M. Acevedo", shirt = "ACEVEDO" }  # check
+
+[team.51]  # Trinidad and Tobago
+0 = { name = "S. Hislop", shirt = "HISLOP" }
+1 = { name = "A. John", shirt = "JOHN" }
+2 = { name = "B. Sancho", shirt = "SANCHO" }
+3 = { name = "C. Gray", shirt = "GRAY" }
+4 = { name = "D. Lawrence", shirt = "LAWRENCE" }
+5 = { name = "C. Edwards", shirt = "EDWARDS" }
+6 = { name = "D. Yorke", shirt = "YORKE" }
+7 = { name = "C. Birchall", shirt = "BIRCHALL" }
+8 = { name = "A. Whitley", shirt = "WHITLEY" }
+9 = { name = "S. John", shirt = "JOHN" }
+10 = { name = "C. Glen", shirt = "GLEN" }
+11 = { name = "K. Jack", shirt = "JACK" }
+12 = { name = "M. Andrews", shirt = "ANDREWS" }
+13 = { name = "R. Latapy", shirt = "LATAPY" }
+14 = { name = "D. Theobald", shirt = "THEOBALD" }
+15 = { name = "C. Samuel", shirt = "SAMUEL" }
+16 = { name = "C. Ince", shirt = "INCE" }
+17 = { name = "I. Cox", shirt = "COX" }
+18 = { name = "A. Charles", shirt = "CHARLES" }
+19 = { name = "A. Elcock", shirt = "ELCOCK" }  # check
+20 = { name = "K. Thomas", shirt = "THOMAS" }  # check
+21 = { name = "E. Wise", shirt = "WISE" }
+22 = { name = "A. Wolfe", shirt = "WOLFE" }
+23 = { name = "S. Spann", shirt = "SPANN" }  # check
+24 = { name = "A. Rougier", shirt = "ROUGIER" }  # check
+25 = { name = "K. Jones", shirt = "JONES" }
+26 = { name = "J. Scotland", shirt = "SCOTLAND" }
+27 = { name = "H. Sam", shirt = "SAM" }  # check
+28 = { name = "S. Sealy", shirt = "SEALY" }  # check
+
+[team.52]  # Slovenia
+0 = { name = "S. Handanovic", shirt = "HANDANOVIC" }
+1 = { name = "B. Cesar", shirt = "CESAR" }
+2 = { name = "A. Knavs", shirt = "KNAVS" }
+3 = { name = "B. Ilic", shirt = "ILIC" }
+4 = { name = "M. Acimovic", shirt = "ACIMOVIC" }
+5 = { name = "R. Koren", shirt = "KOREN" }
+6 = { name = "N. Ceh", shirt = "CEH" }
+7 = { name = "A. Komac", shirt = "KOMAC" }
+8 = { name = "A. Zlogar", shirt = "ZLOGAR" }
+9 = { name = "E. Siljak", shirt = "SILJAK" }
+10 = { name = "S. Cimirotic", shirt = "CIMIROTIC" }
+11 = { name = "D. Nemec", shirt = "NEMEC" }
+12 = { name = "A. Pecnik", shirt = "PECNIK" }
+13 = { name = "S. Filekovic", shirt = "FILEKOVIC" }
+14 = { name = "J. Pokorn", shirt = "POKORN" }
+15 = { name = "A. Rodic", shirt = "RODIC" }
+16 = { name = "B. Mavric", shirt = "MAVRIC" }
+17 = { name = "M. Mavric", shirt = "MAVRIC" }
+18 = { name = "I. Lazic", shirt = "LAZIC" }
+19 = { name = "F. Cipot", shirt = "CIPOT" }
+20 = { name = "A. Tanjic", shirt = "TANJIC" }
+21 = { name = "S. Seslar", shirt = "SESLAR" }
+22 = { name = "M. Brecko", shirt = "BRECKO" }
+23 = { name = "S. Gobec", shirt = "GOBEC" }
+24 = { name = "M. Rakic", shirt = "RAKIC" }
+25 = { name = "K. Lavric", shirt = "LAVRIC" }
+26 = { name = "Z. Dedic", shirt = "DEDIC" }
+27 = { name = "L. Zinko", shirt = "ZINKO" }
+28 = { name = "B. Semler", shirt = "SEMLER" }
+
+[team.53]  # Finland
+0 = { name = "J. Jaaskelainen", shirt = "JAASKELAINEN" }
+1 = { name = "S. Hyypia", shirt = "HYYPIA" }
+2 = { name = "H. Tihinen", shirt = "TIHINEN" }
+3 = { name = "J. Saarinen", shirt = "SAARINEN" }
+4 = { name = "M. Nurmela", shirt = "NURMELA" }
+5 = { name = "M. Vayrynen", shirt = "VAYRYNEN" }
+6 = { name = "A. Riihilahti", shirt = "RIIHILAHTI" }
+7 = { name = "J. Litmanen", shirt = "LITMANEN" }
+8 = { name = "A. Eremenko Jr.", shirt = "EREMENKO" }
+9 = { name = "T. Tainio", shirt = "TAINIO" }
+10 = { name = "S. Kuqi", shirt = "KUQI" }
+11 = { name = "M. Kaven", shirt = "KAVEN" }
+12 = { name = "A. Nyman", shirt = "NYMAN" }
+13 = { name = "J. Kolkka", shirt = "KOLKKA" }
+14 = { name = "J. Johansson", shirt = "JOHANSSON" }
+15 = { name = "M. Forssell", shirt = "FORSSELL" }
+16 = { name = "T. Kuivasto", shirt = "KUIVASTO" }
+17 = { name = "T. Kallio", shirt = "KALLIO" }
+18 = { name = "M. Heikkinen", shirt = "HEIKKINEN" }
+19 = { name = "P. Kopteff", shirt = "KOPTEFF" }
+20 = { name = "J. Sauso", shirt = "SAUSO" }
+21 = { name = "J. Wiss", shirt = "WISS" }
+22 = { name = "P. Lagerblom", shirt = "LAGERBLOM" }
+23 = { name = "D. Sjolund", shirt = "SJOLUND" }
+24 = { name = "P. Pasanen", shirt = "PASANEN" }
+25 = { name = "H. Haarala", shirt = "HAARALA" }
+26 = { name = "J. Ilola", shirt = "ILOLA" }
+27 = { name = "P. Roiha", shirt = "ROIHA" }
+28 = { name = "A. Pohja", shirt = "POHJA" }
+
+[team.54]  # Senegal
+0 = { name = "T. Sylva", shirt = "SYLVA" }
+1 = { name = "L. Diatta", shirt = "DIATTA" }
+2 = { name = "S. Diawara", shirt = "DIAWARA" }
+3 = { name = "O. Daf", shirt = "DAF" }
+4 = { name = "P. Diakhate", shirt = "DIAKHATE" }
+5 = { name = "P. B. Diop", shirt = "DIOP" }
+6 = { name = "Amady Faye", shirt = "AMADY FAYE" }
+7 = { name = "F. Mendy", shirt = "MENDY" }
+8 = { name = "H. Camara", shirt = "CAMARA" }
+9 = { name = "M. Niang", shirt = "NIANG" }
+10 = { name = "E. H. Diouf", shirt = "DIOUF" }
+11 = { name = "P. M. Diouf", shirt = "DIOUF" }
+12 = { name = "F. Coly", shirt = "COLY" }
+13 = { name = "Abdoulaye Faye", shirt = "ABDOULAYE FAYE" }
+14 = { name = "I. Ba", shirt = "BA" }
+15 = { name = "D. Kamara", shirt = "KAMARA" }
+16 = { name = "C. N'Diaye", shirt = "N'DIAYE" }
+17 = { name = "H. Beye", shirt = "BEYE" }
+18 = { name = "B. Drame", shirt = "DRAME" }
+19 = { name = "P. M. Diop", shirt = "DIOP" }  # check
+20 = { name = "G. N'Daw", shirt = "N'DAW" }
+21 = { name = "R. Barry", shirt = "BARRY" }
+22 = { name = "D. Djiba", shirt = "DJIBA" }
+23 = { name = "A. Cisse", shirt = "CISSE" }  # check
+24 = { name = "S. Diao", shirt = "DIAO" }  # check
+25 = { name = "S. Camara", shirt = "CAMARA" }
+26 = { name = "K. Fadiga", shirt = "FADIGA" }  # check
+27 = { name = "M. N'Diaye", shirt = "N'DIAYE" }  # check
+28 = { name = "B. Gueye", shirt = "GUEYE" }  # check
+
+[team.55]  # Ghana
+0 = { name = "R. Kingson", shirt = "KINGSON" }
+1 = { name = "E. Pappoe", shirt = "PAPPOE" }
+2 = { name = "J. Mensah", shirt = "MENSAH" }
+3 = { name = "J. Paintsil", shirt = "PAINTSIL" }
+4 = { name = "S. Kuffour", shirt = "KUFFOUR" }
+5 = { name = "M. Essien", shirt = "ESSIEN" }
+6 = { name = "S. Muntari", shirt = "MUNTARI" }
+7 = { name = "H. Draman", shirt = "DRAMAN" }
+8 = { name = "S. Appiah", shirt = "APPIAH" }
+9 = { name = "A. Gyan", shirt = "GYAN" }
+10 = { name = "M. Amoah", shirt = "AMOAH" }
+11 = { name = "S. Adjei", shirt = "ADJEI" }
+12 = { name = "I. Shilla", shirt = "SHILLA" }
+13 = { name = "D. Boateng", shirt = "BOATENG" }
+14 = { name = "O. Addo", shirt = "ADDO" }
+15 = { name = "R. Pimpong", shirt = "PIMPONG" }
+16 = { name = "G. Owu", shirt = "OWU" }
+17 = { name = "H. Sarpei", shirt = "SARPEI" }
+18 = { name = "H. Mohamed", shirt = "MOHAMED" }
+19 = { name = "I. Ahmed", shirt = "AHMED" }
+20 = { name = "D. Quaye", shirt = "QUAYE" }
+21 = { name = "E. Addo", shirt = "ADDO" }
+22 = { name = "L. Kingston", shirt = "KINGSTON" }
+23 = { name = "A. Yakubu", shirt = "YAKUBU" }
+24 = { name = "A. Obodai", shirt = "OBODAI" }  # check
+25 = { name = "A. Tachie-Mensah", shirt = "TACHIE-MENSAH" }
+26 = { name = "P. Tagoe", shirt = "TAGOE" }
+27 = { name = "L. Agyemang", shirt = "AGYEMANG" }
+28 = { name = "J. Frimpong", shirt = "FRIMPONG" }
+
+[team.56]  # Poland
+0 = { name = "J. Dudek", shirt = "DUDEK" }
+1 = { name = "M. Jop", shirt = "JOP" }
+2 = { name = "J. Bak", shirt = "BAK" }
+3 = { name = "M. Zewlakow", shirt = "ZEWLAKOW" }
+4 = { name = "M. Baszczynski", shirt = "BASZCZYNSKI" }
+5 = { name = "M. Lewandowski", shirt = "LEWANDOWSKI" }
+6 = { name = "R. Sobolewski", shirt = "SOBOLEWSKI" }
+7 = { name = "K. Kosowski", shirt = "KOSOWSKI" }
+8 = { name = "E. Smolarek", shirt = "SMOLAREK" }
+9 = { name = "M. Zurawski", shirt = "ZURAWSKI" }
+10 = { name = "G. Rasiak", shirt = "RASIAK" }
+11 = { name = "A. Boruc", shirt = "BORUC" }
+12 = { name = "T. Rzasa", shirt = "RZASA" }
+13 = { name = "A. Radomski", shirt = "RADOMSKI" }
+14 = { name = "J. Krzynowek", shirt = "KRZYNOWEK" }
+15 = { name = "T. Frankowski", shirt = "FRANKOWSKI" }
+16 = { name = "S. Mila", shirt = "MILA" }
+17 = { name = "B. Bosacki", shirt = "BOSACKI" }
+18 = { name = "T. Klos", shirt = "KLOS" }
+19 = { name = "D. Zuraw", shirt = "ZURAW" }
+20 = { name = "P. Brozek", shirt = "BROZEK" }
+21 = { name = "D. Dudka", shirt = "DUDKA" }
+22 = { name = "R. Kaluzny", shirt = "KALUZNY" }
+23 = { name = "M. Szymkowiak", shirt = "SZYMKOWIAK" }
+24 = { name = "D. Gorawski", shirt = "GORAWSKI" }
+25 = { name = "T. Kielbowicz", shirt = "KIELBOWICZ" }
+26 = { name = "P. Giza", shirt = "GIZA" }
+27 = { name = "A. Niedzielan", shirt = "NIEDZIELAN" }
+28 = { name = "E. Olisadebe", shirt = "OLISADEBE" }
+
+[team.57]  # Turkey
+0 = { name = "R. Recber", shirt = "RECBER" }
+1 = { name = "E. Penbe", shirt = "PENBE" }
+2 = { name = "A. Ozalan", shirt = "OZALAN" }
+3 = { name = "I. Toraman", shirt = "TORAMAN" }
+4 = { name = "S. Cetin", shirt = "CETIN" }
+5 = { name = "E. Belozoglu", shirt = "BELOZOGLU" }  # check
+6 = { name = "S. Sahin", shirt = "SAHIN" }
+7 = { name = "Hamit Altintop", shirt = "HAMIT ALTINTOP" }  # check
+8 = { name = "Y. Basturk", shirt = "BASTURK" }
+9 = { name = "H. Sukur", shirt = "SUKUR" }  # check
+10 = { name = "N. Kahveci", shirt = "KAHVECI" }
+11 = { name = "V. Demirel", shirt = "DEMIREL" }  # check
+12 = { name = "U. Ozat", shirt = "OZAT" }  # check
+13 = { name = "G. Karadeniz", shirt = "KARADENIZ" }
+14 = { name = "O. Buruk", shirt = "BURUK" }  # check
+15 = { name = "T. Sanli", shirt = "SANLI" }
+16 = { name = "O. Catkic", shirt = "CATKIC" }
+17 = { name = "T. Seyhan", shirt = "SEYHAN" }  # check
+18 = { name = "I. Uzulmez", shirt = "UZULMEZ" }
+19 = { name = "B. Korkmaz", shirt = "KORKMAZ" }
+20 = { name = "T. Metin", shirt = "METIN" }  # check
+21 = { name = "S. Balci", shirt = "BALCI" }
+22 = { name = "H. Cimsir", shirt = "CIMSIR" }  # check
+23 = { name = "H. Sas", shirt = "SAS" }  # check
+24 = { name = "V. Arslan", shirt = "ARSLAN" }
+25 = { name = "F. Tekke", shirt = "TEKKE" }  # check
+26 = { name = "Halil Altintop", shirt = "HALIL ALTINTOP" }  # check
+27 = { name = "N. Ates", shirt = "ATES" }
+28 = { name = "O. Yilmaz", shirt = "YILMAZ" }
+
+[team.58]  # Slovakia
+0 = { name = "K. Contofalsky", shirt = "CONTOFALSKY" }  # check
+1 = { name = "M. Skrtel", shirt = "SKRTEL" }  # check
+2 = { name = "S. Varga", shirt = "VARGA" }  # check
+3 = { name = "R. Zabavnik", shirt = "ZABAVNIK" }  # check
+4 = { name = "J. Durica", shirt = "DURICA" }  # check
+5 = { name = "M. Karhan", shirt = "KARHAN" }  # check
+6 = { name = "P. Hlinka", shirt = "HLINKA" }  # check
+7 = { name = "I. Zofcak", shirt = "ZOFCAK" }  # check
+8 = { name = "V. Gresko", shirt = "GRESKO" }  # check
+9 = { name = "R. Vittek", shirt = "VITTEK" }  # check
+10 = { name = "M. Mintal", shirt = "MINTAL" }  # check
+11 = { name = "J. Bucek", shirt = "BUCEK" }  # check
+12 = { name = "R. Kratochvil", shirt = "KRATOCHVIL" }  # check
+13 = { name = "D. Hodur", shirt = "HODUR" }  # check
+14 = { name = "M. Krajcik", shirt = "KRAJCIK" }  # check
+15 = { name = "S. Nemeth", shirt = "NEMETH" }  # check
+16 = { name = "M. Konig", shirt = "KONIG" }  # check
+17 = { name = "M. Had", shirt = "HAD" }  # check
+18 = { name = "M. Petras", shirt = "PETRAS" }  # check
+19 = { name = "M. Cech", shirt = "CECH" }  # check
+20 = { name = "B. Borbely", shirt = "BORBELY" }  # check
+21 = { name = "M. Sapara", shirt = "SAPARA" }  # check
+22 = { name = "K. Kisel", shirt = "KISEL" }  # check
+23 = { name = "R. Michalik", shirt = "MICHALIK" }  # check
+24 = { name = "J. Kozak", shirt = "KOZAK" }  # check
+25 = { name = "F. Holosko", shirt = "HOLOSKO" }  # check
+26 = { name = "M. Jakubko", shirt = "JAKUBKO" }  # check
+27 = { name = "L. Reiter", shirt = "REITER" }  # check
+28 = { name = "S. Sestak", shirt = "SESTAK" }  # check
+
+[team.59]  # Romania
+0 = { name = "B. Lobont", shirt = "LOBONT" }
+1 = { name = "R. Rat", shirt = "RAT" }
+2 = { name = "G. Tamas", shirt = "TAMAS" }
+3 = { name = "A. Iencsi", shirt = "IENCSI" }
+4 = { name = "C. Chivu", shirt = "CHIVU" }
+5 = { name = "O. Petre", shirt = "PETRE" }
+6 = { name = "F. Petre", shirt = "PETRE" }
+7 = { name = "N. Dica", shirt = "DICA" }
+8 = { name = "D. Munteanu", shirt = "MUNTEANU" }
+9 = { name = "A. Mutu", shirt = "MUTU" }
+10 = { name = "D. Niculae", shirt = "NICULAE" }
+11 = { name = "G. Curca", shirt = "CURCA" }
+12 = { name = "C. Contra", shirt = "CONTRA" }
+13 = { name = "D. Oprita", shirt = "OPRITA" }
+14 = { name = "G. Bucur", shirt = "BUCUR" }
+15 = { name = "I. Mazilu", shirt = "MAZILU" }
+16 = { name = "C. Barcauan", shirt = "BARCAUAN" }
+17 = { name = "M. Pascovici", shirt = "PASCOVICI" }
+18 = { name = "F. Stoican", shirt = "STOICAN" }
+19 = { name = "S. Ghionea", shirt = "GHIONEA" }
+20 = { name = "F. Cernat", shirt = "CERNAT" }
+21 = { name = "P. Codrea", shirt = "CODREA" }
+22 = { name = "D. Pancu", shirt = "PANCU" }
+23 = { name = "M. Plesan", shirt = "PLESAN" }
+24 = { name = "C. Galca", shirt = "GALCA" }
+25 = { name = "R. Cocis", shirt = "COCIS" }
+26 = { name = "S. Grigorie", shirt = "GRIGORIE" }
+27 = { name = "N. Mitea", shirt = "MITEA" }
+28 = { name = "A. Ilie", shirt = "ILIE" }
+
+[team.60]  # Ireland Republic
+0 = { name = "S. Given", shirt = "GIVEN" }
+1 = { name = "K. Cunningham", shirt = "CUNNINGHAM" }
+2 = { name = "R. Dunne", shirt = "DUNNE" }
+3 = { name = "J. O'Shea", shirt = "O'SHEA" }
+4 = { name = "S. Finnan", shirt = "FINNAN" }
+5 = { name = "Roy Keane", shirt = "KEANE" }
+6 = { name = "K. Kilbane", shirt = "KILBANE" }
+7 = { name = "D. Duff", shirt = "DUFF" }
+8 = { name = "A. Reid", shirt = "REID" }
+9 = { name = "C. Morrison", shirt = "MORRISON" }
+10 = { name = "Robbie Keane", shirt = "KEANE" }
+11 = { name = "P. Kenny", shirt = "KENNY" }
+12 = { name = "S. Carr", shirt = "CARR" }
+13 = { name = "I. Harte", shirt = "HARTE" }
+14 = { name = "S. Reid", shirt = "REID" }
+15 = { name = "S. Elliott", shirt = "ELLIOTT" }
+16 = { name = "G. Doherty", shirt = "DOHERTY" }
+17 = { name = "A. O'Brien", shirt = "O'BRIEN" }
+18 = { name = "G. Breen", shirt = "BREEN" }
+19 = { name = "A. Maybury", shirt = "MAYBURY" }
+20 = { name = "M. Holland", shirt = "HOLLAND" }
+21 = { name = "G. Kavanagh", shirt = "KAVANAGH" }
+22 = { name = "L. Miller", shirt = "MILLER" }
+23 = { name = "A. Quinn", shirt = "QUINN" }
+24 = { name = "G. Barrett", shirt = "BARRETT" }
+25 = { name = "A. McGeady", shirt = "MCGEADY" }
+26 = { name = "A. Lee", shirt = "LEE" }
+27 = { name = "K. Doyle", shirt = "DOYLE" }
+28 = { name = "D. Connolly", shirt = "CONNOLLY" }
+
+[team.61]  # Scotland
+0 = { name = "C. Gordon", shirt = "GORDON" }
+1 = { name = "C. Dailly", shirt = "DAILLY" }
+2 = { name = "D. Weir", shirt = "WEIR" }
+3 = { name = "A. Webster", shirt = "WEBSTER" }
+4 = { name = "S. Caldwell", shirt = "CALDWELL" }
+5 = { name = "G. Caldwell", shirt = "CALDWELL" }
+6 = { name = "D. Fletcher", shirt = "FLETCHER" }
+7 = { name = "P. Hartley", shirt = "HARTLEY" }
+8 = { name = "N. Quashie", shirt = "QUASHIE" }
+9 = { name = "J. McFadden", shirt = "MCFADDEN" }
+10 = { name = "G. O'Connor", shirt = "O'CONNOR" }
+11 = { name = "D. Marshall", shirt = "MARSHALL" }
+12 = { name = "S. Pressley", shirt = "PRESSLEY" }
+13 = { name = "N. McCann", shirt = "MCCANN" }
+14 = { name = "C. Beattie", shirt = "BEATTIE" }
+15 = { name = "K. Miller", shirt = "MILLER" }
+16 = { name = "R. Anderson", shirt = "ANDERSON" }
+17 = { name = "J. McNamara", shirt = "MCNAMARA" }
+18 = { name = "G. Naysmith", shirt = "NAYSMITH" }
+19 = { name = "G. Alexander", shirt = "ALEXANDER" }
+20 = { name = "B. Ferguson", shirt = "FERGUSON" }
+21 = { name = "B. O'Neil", shirt = "O'NEIL" }
+22 = { name = "R. Hughes", shirt = "HUGHES" }
+23 = { name = "S. Pearson", shirt = "PEARSON" }
+24 = { name = "I. Murray", shirt = "MURRAY" }
+25 = { name = "L. McCulloch", shirt = "MCCULLOCH" }
+26 = { name = "S. Thompson", shirt = "THOMPSON" }
+27 = { name = "P. Dickov", shirt = "DICKOV" }
+28 = { name = "P. Gallagher", shirt = "GALLAGHER" }
+
+[team.62]  # Bosnia-Herzegovina
+0 = { name = "K. Hasagic", shirt = "HASAGIC" }  # check
+1 = { name = "S. Papac", shirt = "PAPAC" }  # check
+2 = { name = "E. Spahic", shirt = "SPAHIC" }  # check
+3 = { name = "D. Berberovic", shirt = "BERBEROVIC" }  # check
+4 = { name = "B. Bajic", shirt = "BAJIC" }  # check
+5 = { name = "V. Grujic", shirt = "GRUJIC" }  # check
+6 = { name = "Z. Bajramovic", shirt = "BAJRAMOVIC" }  # check
+7 = { name = "H. Salihamidzic", shirt = "SALIHAMIDZIC" }  # check
+8 = { name = "Z. Misimovic", shirt = "MISIMOVIC" }  # check
+9 = { name = "E. Bolic", shirt = "BOLIC" }  # check
+10 = { name = "S. Barbarez", shirt = "BARBAREZ" }  # check
+11 = { name = "A. Tolja", shirt = "TOLJA" }  # check
+12 = { name = "V. Music", shirt = "MUSIC" }  # check
+13 = { name = "M. Beslija", shirt = "BESLIJA" }  # check
+14 = { name = "I. Grlic", shirt = "GRLIC" }  # check
+15 = { name = "Z. Muslimovic", shirt = "MUSLIMOVIC" }  # check
+16 = { name = "A. Guso", shirt = "GUSO" }  # check
+17 = { name = "N. Milenkovic", shirt = "MILENKOVIC" }  # check
+18 = { name = "M. Konjic", shirt = "KONJIC" }  # check
+19 = { name = "V. Vidic", shirt = "VIDIC" }  # check
+20 = { name = "M. Hrgovic", shirt = "HRGOVIC" }  # check
+21 = { name = "D. Damjanovic", shirt = "DAMJANOVIC" }  # check
+22 = { name = "S. Jakirovic", shirt = "JAKIROVIC" }  # check
+23 = { name = "M. Bartolovic", shirt = "BARTOLOVIC" }  # check
+24 = { name = "D. Blatnjak", shirt = "BLATNJAK" }  # check
+25 = { name = "A. Custovic", shirt = "CUSTOVIC" }  # check
+26 = { name = "E. Baljic", shirt = "BALJIC" }  # check
+27 = { name = "M. Topic", shirt = "TOPIC" }  # check
+28 = { name = "A. Hota", shirt = "HOTA" }  # check
+
+[team.63]  # Latvia
+0 = { name = "A. Kolinko", shirt = "KOLINKO" }
+1 = { name = "O. Blagonadezdins", shirt = "BLAGONADEZDINS" }
+2 = { name = "I. Stepanovs", shirt = "STEPANOVS" }
+3 = { name = "A. Isakovs", shirt = "ISAKOVS" }
+4 = { name = "M. Zemlinskis", shirt = "ZEMLINSKIS" }
+5 = { name = "I. Bleidelis", shirt = "BLEIDELIS" }
+6 = { name = "V. Astafjevs", shirt = "ASTAFJEVS" }
+7 = { name = "J. Laizans", shirt = "LAIZANS" }
+8 = { name = "A. Rubins", shirt = "RUBINS" }
+9 = { name = "M. Verpakovskis", shirt = "VERPAKOVSKIS" }
+10 = { name = "A. Prohorenkovs", shirt = "PROHORENKOVS" }
+11 = { name = "A. Piedels", shirt = "PIEDELS" }
+12 = { name = "M. Smirnovs", shirt = "SMIRNOVS" }
+13 = { name = "A. Stolcers", shirt = "STOLCERS" }
+14 = { name = "V. Lobanovs", shirt = "LOBANOVS" }
+15 = { name = "M. Pahars", shirt = "PAHARS" }
+16 = { name = "A. Pavlovs", shirt = "PAVLOVS" }
+17 = { name = "D. Zirnis", shirt = "ZIRNIS" }
+18 = { name = "I. Korablovs", shirt = "KORABLOVS" }
+19 = { name = "A. Zakresevskis", shirt = "ZAKRESEVSKIS" }
+20 = { name = "O. Klava", shirt = "KLAVA" }  # check
+21 = { name = "J. Pucinskis", shirt = "PUCINSKIS" }
+22 = { name = "G. Solonicins", shirt = "SOLONICINS" }  # check
+23 = { name = "A. Visnakovs", shirt = "VISNAKOVS" }  # check
+24 = { name = "V. Morozs", shirt = "MOROZS" }  # check
+25 = { name = "V. Rimkus", shirt = "RIMKUS" }
+26 = { name = "M. Miholaps", shirt = "MIHOLAPS" }
+27 = { name = "G. Karlsons", shirt = "KARLSONS" }  # check
+28 = { name = "K. Grebis", shirt = "GREBIS" }  # check

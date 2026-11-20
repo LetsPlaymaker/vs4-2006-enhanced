@@ -1,0 +1,8 @@
+# Virtua Striker 4 Ver.2006 (Export): what the build and the installer need to
+# know about the game. The SHA-1 is of main.dol in the supported release's disc image.
+# The ID is the disc header's. Dolphin calls the game GLLP6E, an ID it builds
+# from boot.id (game code SBLL, region EXPORT, maker SEGA).
+id = "GVSJ8P"
+title = "Virtua Striker 4 Ver.2006"
+dol_sha1 = "e8cda0ec26c4dca37a8173462b3d33c81436059f"
+executable = "vs4e-game"

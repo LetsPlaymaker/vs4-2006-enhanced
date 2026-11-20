@@ -1,0 +1,29 @@
+# gekkorecomp config for Virtua Striker 4 Ver.2006 (Export, GVSJ8P).
+# main.dol SHA-1: e8cda0ec26c4dca37a8173462b3d33c81436059f
+#
+# The DOL is extracted from your own disc image into orig/ (gitignored);
+# see docs/building.md. The symbol list comes from decomp-toolkit
+# (config/config.yml) and contains addresses and names only.
+
+[input]
+dol = "../../orig/GVSJ8P/sys/main.dol"
+symbols = "config/symbols.txt"
+
+[output]
+directory = "generated"  # the build passes --out
+file_count = 64
+
+[analysis]
+# Small-data bases set by __init_registers (800032B0).
+sda_base = 0x80684B40   # r13, _SDA_BASE_
+sda2_base = 0x8068D020  # r2, _SDA2_BASE_
+interrupt_checks = true
+# The SDK's exception handlers have code after their (early-exit) calls to
+# OSLoadContext, which never returns on hardware: see os/threads.h.
+exception_return = ["OSLoadContext"]
+
+# SelectThread's idle loop ("while (RunQueueBits == 0) {}" with interrupts
+# enabled): wait for an interrupt instead of spinning a host core.
+[[hook]]
+address = 0x801C6270
+function = "OSIdleWait"

@@ -1,0 +1,39 @@
+# Virtua Striker 4 Ver.2006: your own names for the game's players ("Edited data").
+#
+# names_wm2006.toml (the squads around 2006) is copied to your user folder as
+# names_edited.toml the first time. To start your own instead, copy this file
+# there as names_edited.toml, add names, and set
+# "Players' names" to "Edited data" in the menu (Game page), or
+# edited_data = true under [game] in settings_vs4.toml. The names apply from the
+# next team selection; with "Original data" the game's own names are back.
+#
+# One section per team, [team.<number>], with the team's number as in the
+# game's tables (0 Japan, 1 Italy, 2 Brazil, ... 63 Latvia). In it, one line
+# per player: the player's index in the team (0-28, the order of the game's
+# table) = the name in quotes.
+#
+# A name has room for 19 characters: letters, digits, space, . ' - and
+# ! ? / ( ) & + , : ; # @ [ ] _ * % $ ~ = < >, and the accented letters of
+# Western Europe (Latin-1: e.g. umlauts, acute and grave accents, c with
+# cedilla, n with tilde). A name that is longer, or has other characters
+# (e.g. Polish or Czech letters), is not used: VS4 v.2006 Enhanced says so in its log and
+# the game's name stays.
+#
+# A player can also have a short name for the back of the shirt:
+#   0 = { name = "K.Navas", shirt = "NAVAS" }
+# "shirt" is optional and follows the same rules (19 characters, the same
+# letters). With "Names on shirts" on, it is the name on the back of the
+# shirt (else the surname).
+#
+# To check a file without starting the game:
+#   vs4-2006-enhanced.exe --check-names names_edited.toml
+#   (or Check the file on the launcher's Names page)
+# It reports names that are too long or have characters the game cannot
+# show, keys given twice (the whole file would be ignored), and the players
+# (0-28) each team in the file leaves out.
+#
+# Example (remove the # to use it):
+#
+# [team.49]
+# 0 = "K.Navas"
+# 9 = { name = "P.Wanchope", shirt = "WANCHOPE" }

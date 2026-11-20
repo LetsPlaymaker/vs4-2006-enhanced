@@ -1,0 +1,161 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Release with debug info (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (Ninja)",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "clang-cl",
+      "displayName": "Windows clang-cl (Ninja)",
+      "inherits": "default",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "package-windows",
+      "displayName": "Installer package, Windows (llvm-mingw from VS4E_LLVM_MINGW)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/out/VS4E-windows-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-clang.exe",
+        "CMAKE_CXX_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-clang++.exe",
+        "CMAKE_RC_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-windres.exe",
+        "VS4E_PACKAGE": "ON",
+        "VS4E_BUILD_GAMES": "OFF",
+        "CMAKE_EXE_LINKER_FLAGS": "-static"
+      }
+    },
+    {
+      "name": "package-linux",
+      "displayName": "Installer package, Linux",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/out/VS4E-linux-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VS4E_PACKAGE": "ON",
+        "VS4E_BUILD_GAMES": "OFF"
+      }
+    },
+    {
+      "name": "package-macos",
+      "displayName": "Installer package, macOS (Apple Silicon)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/out/VS4E-macos-arm64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "VS4E_PACKAGE": "ON",
+        "VS4E_BUILD_GAMES": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "clang-cl",
+      "configurePreset": "clang-cl"
+    },
+    {
+      "name": "package-windows",
+      "configurePreset": "package-windows"
+    },
+    {
+      "name": "package-linux",
+      "configurePreset": "package-linux"
+    },
+    {
+      "name": "package-macos",
+      "configurePreset": "package-macos"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    },
+    {
+      "name": "clang-cl",
+      "configurePreset": "clang-cl",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    },
+    {
+      "name": "package-windows",
+      "configurePreset": "package-windows",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    },
+    {
+      "name": "package-linux",
+      "configurePreset": "package-linux",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    },
+    {
+      "name": "package-macos",
+      "configurePreset": "package-macos",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "timeout": 300
+      }
+    }
+  ]
+}

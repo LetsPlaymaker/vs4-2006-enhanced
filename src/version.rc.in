@@ -1,0 +1,34 @@
+// The launcher's version information and manifest (configured by
+// src/CMakeLists.txt): what Windows, and virus scanners, see of the program.
+#include <winver.h>
+
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,0,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "LetsPlaymaker"
+      VALUE "FileDescription", "@VS4E_NAME@ launcher"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "@VS4E_EXECUTABLE@"
+      VALUE "LegalCopyright", "Copyright (C) 2026 LetsPlaymaker and others, GPL-3.0-or-later"
+      VALUE "OriginalFilename", "@VS4E_EXECUTABLE@.exe"
+      VALUE "ProductName", "@VS4E_NAME@"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+
+1 24 "@CMAKE_CURRENT_SOURCE_DIR@/app.manifest"

@@ -1,0 +1,35 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "clang-cl",
+      "displayName": "Development, Windows clang-cl (Ninja; start the launcher with --home <a package folder>)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "package-windows",
+      "displayName": "The package, Windows (llvm-mingw from VS4E_LLVM_MINGW, the version engine/cmake/package.cmake pins)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/out/VS4-2006-Enhanced-windows-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-clang.exe",
+        "CMAKE_CXX_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-clang++.exe",
+        "CMAKE_RC_COMPILER": "$env{VS4E_LLVM_MINGW}/bin/x86_64-w64-mingw32-windres.exe",
+        "VS4E_PACKAGE": "ON",
+        "CMAKE_EXE_LINKER_FLAGS": "-static"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "clang-cl", "configurePreset": "clang-cl" },
+    { "name": "package-windows", "configurePreset": "package-windows" }
+  ]
+}

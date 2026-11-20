@@ -1,0 +1,1606 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "app/launcher.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <exception>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "app/hang_watch.h"
+#include "app/paths.h"
+#include "app/presets.h"
+#include "app/refresh.h"
+#include "app/settings.h"
+#include "audio/wav.h"
+#include "disc/disc.h"
+#include "hw/dsp.h"
+#include "hw/vi.h"
+#include "input/script.h"
+#include "machine.h"
+#include "os/activity.h"
+#include "os/atomic_file.h"
+#include "os/crash.h"
+#include "os/display.h"
+#include "os/notice.h"
+#include "os/printf.h"
+#include "os/reboot.h"
+#include "os/thread_priority.h"
+#include "os/verbose.h"
+#include "ppc/hooks.h"
+#include "ppc/trace.h"
+
+#ifdef VS4E_VIDEO
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include "app/menu.h"
+#include "app/profiler.h"
+#include "audio/host.h"
+#include "input/host.h"
+#include "video/renderer.h"
+#endif
+
+namespace app {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+// The version and the commit it was built from: "1.0.4 (2cd29b2)" ("+" after
+// the commit: with changes not committed), or the version alone.
+std::string version_text() {
+  const std::string commit = VS4E_ENGINE_COMMIT;
+  return commit.empty() ? std::string(VS4E_ENGINE_VERSION) : std::string(VS4E_ENGINE_VERSION) + " (" + commit + ")";
+}
+
+constexpr const char* kUsage =
+    "usage: %s [--iso PATH] [--data-dir PATH] [--timeout SECONDS] [--status SECONDS]\n"
+    "          [--fullscreen | --windowed] [--window-mode borderless|fullscreen]\n"
+    "          [--aspect auto|4:3|16:9|16:10|21:9] [--resolution auto|1-8]\n"
+    "          [--preset recommended|original] [--set KEY=VALUE]...\n"
+    "          [--headless] [--no-video] [--screenshot FRAME]... [--screenshot-every N] [--efb-dump FRAME]...\n"
+    "          [--input SCRIPT] [--input-file PATH] [--free-play] [--test-menu]\n"
+    "          [--no-audio] [--volume PERCENT] [--audio-dump PATH] [--game-log]\n"
+    "          [--cabinet 1-4] [--lan] [--profile-overlay] [--verbose]\n"
+    "          [--version] [--help]\n";
+
+// --help: what the options do, and the exit codes (for a launcher of one's
+// own).
+constexpr const char* kHelp =
+    "\n"
+    "  --iso PATH           the disc image (else the one it was built from, or ISO/)\n"
+    "  --data-dir PATH      the folder for settings, controls, saves and logs (else user/;\n"
+    "                       --user-dir is the same)\n"
+    "  --fullscreen, --windowed, --window-mode borderless|fullscreen\n"
+    "                       full screen or a window; how full screen is shown\n"
+    "  --resolution auto|1-8  how sharply the game draws (times 640x528; --scale is the same)\n"
+    "  --preset recommended|original  that preset's settings\n"
+    "  --set KEY=VALUE      any setting of the settings file, e.g. --set camera_distance=1.25;\n"
+    "                       SECTION.KEY where a name is in two sections\n"
+    "  The settings given here are for this start only: the settings file keeps its own\n"
+    "  (changes made in the menu are saved). They apply after the file, in this order:\n"
+    "  --preset, --set, then the others.\n"
+    "  --version            the version, and the game's ID\n"
+    "\n"
+    "exit codes: 0 ended normally, 1 another problem (see the message), 2 a wrong command\n"
+    "line, 3 no disc image found, 4 the image is not this game or not its supported\n"
+    "release, 5 another copy of the game uses the data folder, 6 graphics could not start,\n"
+    "7 the game could not start from the image.\n";
+
+// Saves an EFB dump (--efb-dump) as three PNGs next to the screenshots, and
+// says how much of it is not black.
+void save_efb_dump(const fs::path& dir, u64 number, const video::EfbDump& dump) {
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  const std::string stem = "efb_" + std::to_string(number);
+  for (const auto& [img, part] : {std::pair{&dump.color, "color"}, {&dump.alpha, "alpha"}, {&dump.depth, "depth"}})
+    video::write_png(os::utf8(dir / (stem + "_" + part + ".png")), *img);
+  unsigned long long lit = 0;
+  unsigned max_rgb = 0;
+  for (std::size_t i = 0; i + 3 < dump.color.rgba.size(); i += 4) {
+    const unsigned m = std::max({dump.color.rgba[i], dump.color.rgba[i + 1], dump.color.rgba[i + 2]});
+    lit += m != 0;
+    max_rgb = std::max(max_rgb, m);
+  }
+  std::fprintf(stderr, "[vs4e] EFB dump %s (%s): %llu of %u pixels not black, brightest channel %u\n",
+               os::utf8(dir / stem).c_str(), dump.before_xfb_copy ? "before the XFB copy" : "end of frame", lit,
+               dump.color.width * dump.color.height, max_rgb);
+}
+
+struct Options {
+  std::vector<std::string> args;  // as given, for restarts (without --reboot and --frame-offset)
+  std::string reboot;             // file describing the reboot this run continues
+  u64 frame_offset = 0;           // frames shown by the runs before the reboot
+  bool test_menu = false;         // start in the game's test menu
+  std::string image;
+  std::string user_dir;  // UTF-8
+  int timeout_s = -1, status_s = -1;  // status: -1 is every 5 s with --verbose, else none
+  bool headless = false, use_video = true, use_audio = true;
+  bool profile_overlay = false;
+  bool game_log = false;  // print the game's debug messages
+  std::set<u64> screenshots;
+  u64 screenshot_every = 0;
+  std::set<u64> efb_dumps;  // frames whose EFB to save (video::EfbDump)
+  input::Script script;
+  std::string audio_dump;
+  // Settings for this run only.
+  std::optional<bool> fullscreen, free_play;
+  std::optional<WindowMode> window_mode;
+  std::optional<AspectRatio> aspect;
+  std::optional<u32> scale;  // 0: automatic
+  std::optional<Preset> preset;
+  std::vector<std::string> sets;  // --set KEY=VALUE, in order
+  std::optional<int> volume;
+  std::optional<int> cabinet;
+  std::optional<bool> lan;
+};
+
+// Returns 0 to go on, -1 to end at once (--help), or an exit code.
+int parse_options(const std::vector<std::string>& args, Options& o) {
+  std::string error;
+  const int argc = static_cast<int>(args.size());
+  std::vector<const char*> argv_storage;
+  for (const std::string& a : args) argv_storage.push_back(a.c_str());
+  const char* const* argv = argv_storage.data();
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if ((a == "--reboot" || a == "--frame-offset") && i + 1 < argc) ++i;
+    else if (a != "--test-menu") o.args.push_back(a);
+  }
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    const bool has_value = i + 1 < argc;
+    if (a == "--reboot" && has_value) {
+      o.reboot = argv[++i];
+      continue;
+    }
+    if (a == "--frame-offset" && has_value) {
+      o.frame_offset = std::strtoull(argv[++i], nullptr, 10);
+      continue;
+    }
+    if (a == "--help" || a == "-h") {
+      std::printf(kUsage, argc ? argv[0] : "vs4e");
+      std::printf("%s", kHelp);
+      return -1;
+    }
+    if (a == "--iso" && has_value) o.image = argv[++i];
+    else if ((a == "--user-dir" || a == "--data-dir") && has_value) o.user_dir = argv[++i];
+    else if (a == "--timeout" && has_value) o.timeout_s = std::atoi(argv[++i]);
+    else if (a == "--status" && has_value) o.status_s = std::atoi(argv[++i]);
+    else if ((a == "--resolution" || a == "--scale") && has_value) {
+      const std::string v = argv[++i];
+      const int n = std::atoi(v.c_str());
+      if (v != "auto" && (n < 1 || n > 8 || std::to_string(n) != v)) {
+        std::fprintf(stderr, "resolution %s: give auto or 1 to 8 (times 640x528)\n", v.c_str());
+        return 2;
+      }
+      o.scale = v == "auto" ? 0u : static_cast<u32>(n);
+    } else if (a == "--window-mode" && has_value) {
+      const std::string v = argv[++i];
+      if (v != "borderless" && v != "fullscreen") {
+        std::fprintf(stderr, "window mode %s: give borderless or fullscreen\n", v.c_str());
+        return 2;
+      }
+      o.window_mode = v == "fullscreen" ? WindowMode::Fullscreen : WindowMode::Borderless;
+    } else if (a == "--preset" && has_value) {
+      const std::string v = argv[++i];
+      if (v != "recommended" && v != "original") {
+        std::fprintf(stderr, "preset %s: give recommended or original\n", v.c_str());
+        return 2;
+      }
+      o.preset = v == "original" ? Preset::Original : Preset::Recommended;
+    } else if (a == "--set" && has_value) {
+      // Checked now (a wrong key ends the start at once); applied with the
+      // settings.
+      Settings check;
+      if (!set_setting(argv[++i], &check, &error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 2;
+      }
+      o.sets.push_back(argv[i]);
+    }
+    else if (a == "--screenshot" && has_value) o.screenshots.insert(std::strtoull(argv[++i], nullptr, 10));
+    else if (a == "--screenshot-every" && has_value) o.screenshot_every = std::strtoull(argv[++i], nullptr, 10);
+    else if (a == "--efb-dump" && has_value) o.efb_dumps.insert(std::strtoull(argv[++i], nullptr, 10));
+    else if (a == "--profile-overlay") o.profile_overlay = true;
+    else if (a == "--headless") o.headless = true;
+    else if (a == "--test-menu") o.test_menu = true;
+    else if (a == "--no-video") o.use_video = false;
+    else if (a == "--fullscreen") o.fullscreen = true;
+    else if (a == "--windowed") o.fullscreen = false;
+    else if (a == "--free-play") o.free_play = true;
+    else if (a == "--audio-dump" && has_value) o.audio_dump = argv[++i];
+    else if (a == "--no-audio") o.use_audio = false;
+    else if (a == "--game-log") o.game_log = true;
+    else if (a == "--verbose") os::g_verbose = true;
+    else if (a == "--volume" && has_value) o.volume = std::clamp(std::atoi(argv[++i]), 0, 100);
+    else if (a == "--lan") o.lan = true;
+    else if (a == "--cabinet" && has_value) {
+      const int n = std::atoi(argv[++i]);
+      if (n < 1 || n > 4) {
+        std::fprintf(stderr, "cabinet %s: give a number from 1 to 4\n", argv[i]);
+        return 2;
+      }
+      o.cabinet = n;
+    }
+    else if (a == "--aspect" && has_value) {
+      AspectRatio aspect;
+      if (!parse_aspect(argv[++i], &aspect)) {
+        std::fprintf(stderr, "unknown aspect ratio %s (auto, 4:3, 16:9, 16:10 or 21:9)\n", argv[i]);
+        return 2;
+      }
+      o.aspect = aspect;
+    } else if ((a == "--input" || a == "--input-file") && has_value) {
+      std::string text = argv[++i];
+      if (a == "--input-file") {
+        std::ifstream f(os::utf8_path(text), std::ios::binary);
+        if (!f) {
+          std::fprintf(stderr, "cannot read %s\n", text.c_str());
+          return 2;
+        }
+        text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+      }
+      if (!o.script.parse(text, &error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 2;
+      }
+    } else {
+      std::fprintf(stderr, kUsage, argc ? argv[0] : "vs4e");
+      return 2;
+    }
+  }
+  return 0;
+}
+
+void apply_options(const Options& o, Settings& s) {
+  if (o.preset) apply_preset(*o.preset, &s);
+  for (const std::string& set : o.sets) {
+    std::string error;
+    if (!set_setting(set, &s, &error)) std::fprintf(stderr, "[settings] %s\n", error.c_str());
+  }
+  if (o.preset || !o.sets.empty()) {
+    std::string what = o.preset ? std::string("preset ") + (*o.preset == Preset::Original ? "original" : "recommended") : "";
+    for (const std::string& set : o.sets) what += (what.empty() ? "" : ", ") + set;
+    std::fprintf(stderr, "[settings] for this start: %s\n", what.c_str());
+  }
+  if (o.fullscreen) s.fullscreen = *o.fullscreen;
+  if (o.window_mode) s.window_mode = *o.window_mode;
+  if (o.free_play) s.free_play = *o.free_play;
+  if (o.aspect) s.aspect = *o.aspect;
+  if (o.scale) s.internal_resolution = *o.scale;
+  if (o.volume) s.volume = *o.volume;
+  if (o.cabinet) s.cabinet = *o.cabinet;
+  if (o.lan) s.lan = *o.lan;
+}
+
+// The window's size in settings.toml is in units of the display's scale (as
+// Windows' display settings count it), so the default 1280 x 720 is the same
+// size on a 4K display at 200% as on a 1080p one at 100%. This is how many of
+// SDL's window units one of them is: the display's scale where SDL's window
+// sizes are pixels (Windows, X11), 1 where they are already scaled (macOS,
+// Wayland).
+float window_units(SDL_Window* window) {
+  const float display = SDL_GetWindowDisplayScale(window);
+  const float density = SDL_GetWindowPixelDensity(window);
+  if (!(display > 0.0f) || !(density > 0.0f)) return 1.0f;
+  return display / density;
+}
+
+// Sizes a new (hidden) window from the settings for its display, no larger
+// than the display's usable area, and centres it.
+void size_window(SDL_Window* window, int width, int height) {
+  const float units = window_units(window);
+  float w = std::round(static_cast<float>(width) * units), h = std::round(static_cast<float>(height) * units);
+  SDL_Rect usable;
+  if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &usable) && usable.w > 0 && usable.h > 0) {
+    // Room for the title bar and borders.
+    const float fit = std::min({1.0f, usable.w * 0.95f / w, usable.h * 0.9f / h});
+    w = std::round(w * fit);
+    h = std::round(h * fit);
+  }
+  SDL_SetWindowSize(window, static_cast<int>(w), static_cast<int>(h));
+  SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+}
+
+// The machine's clock rate for the window's display (Hardware::set_clock_rate):
+// the game's retraces come at 59.94 Hz, NTSC's rate. On a display whose
+// refresh is within half a percent of a multiple of it (60 Hz, 120 Hz), with
+// vsync on, the machine runs that much faster so that each of its frames
+// gets the same number of refreshes: at real time, one frame in 1000 is shown
+// twice on a 60 Hz display (a hitch every 16.7 seconds). The sound speeds up
+// the same 0.1%, which no one hears. Otherwise (other rates, variable
+// refresh, no vsync), and in a linked race, real time.
+double display_clock_rate(SDL_Window* window, bool vsync) {
+  if (!window || !vsync) return 1.0;
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+  if (!mode) return 1.0;
+  const double hz = mode->refresh_rate_numerator > 0 && mode->refresh_rate_denominator > 0
+                        ? static_cast<double>(mode->refresh_rate_numerator) / mode->refresh_rate_denominator
+                        : static_cast<double>(mode->refresh_rate);
+  constexpr double kGameHz = 2.0 * static_cast<double>(hw::kTimebaseHz) / static_cast<double>(hw::ViDevice::kTicksPerFrame);
+  for (int k = 1; k <= 4; ++k) {
+    const double rate = hz / (k * kGameHz);
+    if (std::fabs(rate - 1.0) <= 0.005) return rate;
+  }
+  return 1.0;
+}
+
+// The window's full screen mode: in window mode "fullscreen" the display's
+// own resolution at `hz` (0: the desktop's rate), the display to the game
+// (the OS sets the desktop back when the window leaves full screen or the
+// game ends, however it ends); else borderless, at the desktop's mode.
+void set_fullscreen_mode(SDL_Window* window, bool exclusive, u32 hz) {
+  const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+  const SDL_DisplayMode* desktop = exclusive ? SDL_GetDesktopDisplayMode(display) : nullptr;
+  SDL_DisplayMode mode{};
+  if (desktop && !SDL_GetClosestFullscreenDisplayMode(display, desktop->w, desktop->h,
+                                                      hz ? static_cast<float>(hz) : desktop->refresh_rate, true, &mode))
+    mode = *desktop;
+  if (!SDL_SetWindowFullscreenMode(window, desktop ? &mode : nullptr))
+    std::fprintf(stderr, "[video] full screen mode not set: %s\n", SDL_GetError());
+  else if (desktop && hz)
+    std::fprintf(stderr, "[video] full screen at %dx%d, %.2f Hz\n", mode.w, mode.h, mode.refresh_rate);
+}
+
+// What SDL and the OS tell of the display `window` is on, for choose_refresh.
+RefreshFacts refresh_facts(SDL_Window* window, void* native_window, MeasuredRefresh measured, double interval_ms,
+                           bool exclusive) {
+  RefreshFacts f;
+  f.measured = measured;
+  f.interval_ms = interval_ms;
+  f.exclusive = exclusive;
+  const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+  if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display))
+    f.hz = static_cast<u32>(std::lround(mode->refresh_rate));
+  // The rates offered at the desktop's resolution.
+  const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
+  int count = 0;
+  if (SDL_DisplayMode** modes = desktop ? SDL_GetFullscreenDisplayModes(display, &count) : nullptr) {
+    for (int k = 0; k < count; ++k) {
+      const u32 hz = static_cast<u32>(std::lround(modes[k]->refresh_rate));
+      if (modes[k]->w == desktop->w && modes[k]->h == desktop->h && hz &&
+          std::find(f.rates.begin(), f.rates.end(), hz) == f.rates.end())
+        f.rates.push_back(hz);
+    }
+    SDL_free(modes);
+  }
+  f.vrr_capable = native_window && os::display_supports_vrr(native_window);
+  return f;
+}
+
+// The hint a new player gets once, a few seconds after the game starts: how
+// to open the menu and put in a coin (by their own bindings).
+std::string first_run_hint(const input::HostInput* in, bool free_play) {
+  using Kind = input::HostInput::DeviceKind;
+  auto labels = [in](Kind kind, std::string_view control) -> std::vector<std::string> {
+    if (!in) return {};
+    for (std::size_t c = 0; c < in->control_count(); ++c)
+      if (control == in->control_name(c)) return in->binding_labels(kind, c);
+    return {};
+  };
+  auto first = [&](Kind kind, std::string_view control) -> std::string {
+    const std::vector<std::string> l = labels(kind, control);
+    return l.empty() ? "" : l.front();
+  };
+  // The coin key: C when it is bound (easier to find than 5), else the first.
+  const std::vector<std::string> coin_keys = labels(Kind::Keyboard, "coin");
+  std::string coin = coin_keys.empty() ? "" : coin_keys.front();
+  for (const std::string& k : coin_keys)
+    if (k == "C") coin = k;
+  // The gamepad's buttons, when they are still the defaults.
+  const bool pad_coin = first(Kind::Gamepad, "coin") == "back";
+  // (Player 1's start, on cabinets with a lever and buttons for each player.)
+  const char* const start = in && !in->steers() ? "p1_start" : "start";
+  const bool pad_menu = pad_coin && first(Kind::Gamepad, start) == "start";
+  std::string text = "Welcome to VS4 v.2006 Enhanced. Use Escape on keyboard";
+  text += pad_menu ? " or Back + Start on gamepad to open the menu." : " to open the menu.";
+  if (!free_play && !coin.empty()) text += " Use " + coin + (pad_coin ? " or Back" : "") + " to insert a coin.";
+  text += " Have fun!";
+  return text;
+}
+
+// What to save: the settings file's values, except those changed (in the
+// menu, or by resizing the window) since start-up. Command-line options stay
+// out of the file.
+Settings settings_to_save(const Settings& file, const Settings& start, const Settings& now) {
+  Settings s = file;
+#define VS4E_KEEP_CHANGE(field) \
+  if (now.field != start.field) s.field = now.field
+  VS4E_KEEP_CHANGE(fullscreen);
+  VS4E_KEEP_CHANGE(window_mode);
+  VS4E_KEEP_CHANGE(window_width);
+  VS4E_KEEP_CHANGE(window_height);
+  VS4E_KEEP_CHANGE(aspect);
+  VS4E_KEEP_CHANGE(internal_resolution);
+  VS4E_KEEP_CHANGE(auto_resolution_limit);
+  VS4E_KEEP_CHANGE(vsync);
+  VS4E_KEEP_CHANGE(even_pacing);
+  VS4E_KEEP_CHANGE(match_refresh_rate);
+  VS4E_KEEP_CHANGE(supersampling);
+  VS4E_KEEP_CHANGE(anisotropy);
+  VS4E_KEEP_CHANGE(volume);
+  VS4E_KEEP_CHANGE(free_play);
+  VS4E_KEEP_CHANGE(edited_data);
+  VS4E_KEEP_CHANGE(camera_distance);
+  VS4E_KEEP_CHANGE(ball);
+  VS4E_KEEP_CHANGE(time_limits);
+  VS4E_KEEP_CHANGE(match_length);
+  VS4E_KEEP_CHANGE(time_of_day);
+  VS4E_KEEP_CHANGE(marker_size);
+  VS4E_KEEP_CHANGE(best_replays);
+  VS4E_KEEP_CHANGE(ball_trail);
+  VS4E_KEEP_CHANGE(button_hints);
+  VS4E_KEEP_CHANGE(shirt_names);
+  VS4E_KEEP_CHANGE(pause_in_menu);
+  VS4E_KEEP_CHANGE(pause_in_background);
+  VS4E_KEEP_CHANGE(first_run_hint);
+  VS4E_KEEP_CHANGE(cabinet);
+  VS4E_KEEP_CHANGE(lan);
+  VS4E_KEEP_CHANGE(link_port);
+#undef VS4E_KEEP_CHANGE
+  return s;
+}
+
+// The machine's network, so that the other cabinets hear when this one stops:
+// the process ends with std::_Exit, without destructors.
+triforce::Network* g_network = nullptr;
+void stop_link() {
+  if (g_network) g_network->stop_link();
+}
+
+// The player's devices, so that a wheel's forces stop with the process (it
+// ends with std::_Exit, without destructors).
+#ifdef VS4E_VIDEO
+input::HostInput* g_host_input = nullptr;
+#endif
+// The display's refresh (app/refresh.h: Settings::even_pacing "auto",
+// match_refresh_rate, window_mode). A few seconds after the game first shows
+// a frame, a thread measures the display's refreshes: with a variable
+// refresh rate (FreeSync, G-Sync) they follow the game's 60 frames a second
+// instead of the display's own rate. What to do about it is decided once,
+// by choose_refresh. A desktop switched to another rate is set back at the
+// end; the mode to go back to is also kept in a file in the user folder, so
+// that after a game that died without setting it back the next start does.
+// (A full screen mode of the game's own, window mode "fullscreen", needs
+// none of that: see set_fullscreen_mode.)
+enum : int { kRefreshPending = -1, kRefreshFixed = 0, kRefreshVariable = 1, kRefreshUnknown = 2 };
+std::atomic<int> g_refresh{kRefreshPending};  // the last measurement that counted
+std::atomic<double> g_refresh_interval_ms{0};  // and its median time between refreshes
+std::mutex g_refresh_mutex;
+std::optional<os::DisplayMode> g_refresh_to_restore;
+fs::path g_refresh_file;  // where that mode is kept ("" before start-up)
+
+bool save_refresh_file(const os::DisplayMode& mode) {
+  std::ofstream f(g_refresh_file, std::ios::trunc);
+  f << mode.device << '\n' << mode.width << ' ' << mode.height << ' ' << mode.hz << '\n';
+  return static_cast<bool>(f);
+}
+
+// Sets the display back (at the end, or after a crash: so try_lock).
+void restore_refresh_rate() {
+  std::unique_lock lock(g_refresh_mutex, std::try_to_lock);
+  if (!lock.owns_lock() || !g_refresh_to_restore) return;
+  std::string error;
+  if (os::set_display_mode(*g_refresh_to_restore, &error)) {
+    std::fprintf(stderr, "[video] display back at %u Hz\n", g_refresh_to_restore->hz);
+    std::error_code ec;
+    fs::remove(g_refresh_file, ec);
+  } else {
+    std::fprintf(stderr, "[video] display not set back to %u Hz: %s\n", g_refresh_to_restore->hz, error.c_str());
+  }
+  g_refresh_to_restore.reset();
+}
+
+// At start-up: a mode left in the file by a game that ended without setting
+// the display back.
+void recover_refresh_rate(const fs::path& user_dir) {
+  g_refresh_file = user_dir / "refresh_rate_restore.txt";
+  std::ifstream f(g_refresh_file);
+  if (!f) return;
+  os::DisplayMode mode;
+  std::getline(f, mode.device);
+  f >> mode.width >> mode.height >> mode.hz;
+  f.close();
+  if (!mode.device.empty() && mode.hz) {
+    std::lock_guard lock(g_refresh_mutex);
+    g_refresh_to_restore = mode;
+  }
+  restore_refresh_rate();
+  std::error_code ec;
+  fs::remove(g_refresh_file, ec);
+}
+
+// Switches the desktop of the display `window` is on to `hz` (or the whole
+// Hz next to it that the display offers: 119 for 120) while the game runs,
+// unless it is at a multiple of 60 Hz already. False if it could not.
+bool switch_desktop_rate(void* window, u32 hz) {
+  os::DisplayMode mode;
+  if (!os::window_display_mode(window, &mode)) return false;
+  if (os::multiple_of_60(mode.hz)) return true;  // (switched already)
+  const std::vector<u32> rates = os::refresh_rates(mode);
+  os::DisplayMode wanted = mode;
+  wanted.hz = 0;
+  for (u32 r : {hz, hz - 1, hz + 1}) {
+    if (std::find(rates.begin(), rates.end(), r) != rates.end()) {
+      wanted.hz = r;
+      break;
+    }
+  }
+  std::lock_guard lock(g_refresh_mutex);
+  std::string error = "not offered";
+  if (!wanted.hz || !save_refresh_file(mode)) {  // never without a way back
+    if (wanted.hz) error = "the user folder cannot be written to";
+    std::fprintf(stderr, "[video] desktop not switched to %u Hz: %s\n", hz, error.c_str());
+    return false;
+  }
+  if (!os::set_display_mode(wanted, &error)) {
+    std::fprintf(stderr, "[video] desktop not switched to %u Hz: %s\n", wanted.hz, error.c_str());
+    std::error_code ec;
+    fs::remove(g_refresh_file, ec);
+    return false;
+  }
+  if (!g_refresh_to_restore) g_refresh_to_restore = mode;
+  std::fprintf(stderr, "[video] desktop switched from %u Hz to %u Hz while the game runs\n", mode.hz, wanted.hz);
+  return true;
+}
+
+// Measures whether the display refreshes at a variable rate (on a thread:
+// it takes two seconds), into g_refresh: at a fixed rate above 75 Hz its
+// refreshes come at that rate, with a variable one as often as the game's
+// frames. While the game shows no frames (loading), the desktop's own
+// refreshes come at the fixed rate even with a variable one: so a
+// measurement counts only if the game showed nearly 60 frames a second
+// (`shown` counts them) meanwhile and its window was in front (a driver may
+// give a window the variable rate only then, as NVIDIA's G-Sync set for full
+// screen only did here), else g_refresh stays as it was for another try:
+// better nothing decided than the wrong thing. Where it cannot be measured
+// (`window` null: only Windows can, for now), kRefreshUnknown.
+std::atomic<bool> g_refresh_measuring{false};
+std::atomic<bool> g_window_in_front{true};  // set each frame
+void measure_refresh(void* window, const std::atomic<unsigned long long>* shown) {
+  g_refresh_measuring = true;
+  std::thread([window, shown] {
+    const auto done = [](int refresh) {
+      if (refresh != kRefreshPending) g_refresh = refresh;
+      g_refresh_measuring = false;
+    };
+    os::DisplayMode mode;
+    if (!window || !os::window_display_mode(window, &mode)) return done(kRefreshUnknown);
+    if (mode.hz <= 75) return done(kRefreshFixed);  // at 60 Hz the two look alike, and need nothing
+    const auto start = std::chrono::steady_clock::now();
+    const unsigned long long shown_before = shown->load();
+    const bool in_front = g_window_in_front.load();
+    const double interval = os::measure_refresh_interval(window, 120);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double frame_rate = static_cast<double>(shown->load() - shown_before) / seconds;
+    if (interval <= 0) return done(kRefreshUnknown);
+    if (frame_rate < 54 || !in_front || !g_window_in_front.load()) {
+      if (os::verbose() && in_front)
+        std::fprintf(stderr, "[video] refresh not measured: the game showed %.1f frames a second meanwhile\n", frame_rate);
+      return done(kRefreshPending);
+    }
+    g_refresh_interval_ms = interval;
+    done(interval > 1.5 * 1000.0 / mode.hz ? kRefreshVariable : kRefreshFixed);
+  }).detach();
+}
+
+void stop_outputs() {
+#ifdef VS4E_VIDEO
+  if (g_host_input) g_host_input->stop_outputs();
+#endif
+  restore_refresh_rate();
+}
+
+// The reboot the game asked for (set on the guest thread; the main thread
+// restarts the process).
+std::mutex g_reboot_mutex;
+std::optional<os::Reboot> g_pending_reboot;
+std::atomic<bool> g_reboot_requested{false};
+
+// The reboot file (os/reboot.h): one per game, so that both games can run
+// from one folder at once.
+std::string g_reboot_file = "reboot.bin";
+
+// Restarts the process to continue with `reboot` (see os/reboot.h).
+// `frames` is how many frames have been shown since power-on.
+[[noreturn]] void restart(const Options& o, const fs::path& user_dir, const char* argv0, const os::Reboot& reboot,
+                          u64 frames) {
+  // Messages the window can no longer show (a save just before the restart
+  // failed): see quit().
+  for (const std::string& notice : os::take_player_notices()) std::fprintf(stderr, "[unseen] %s\n", notice.c_str());
+  const std::string path = os::utf8(user_dir / g_reboot_file);
+  if (!os::save_reboot(path, reboot)) {
+    std::fprintf(stderr, "[vs4e] cannot write %s\n", path.c_str());
+    std::_Exit(1);
+  }
+  stop_link();
+  stop_outputs();
+  std::vector<std::string> args = o.args;
+  args.push_back("--reboot");
+  args.push_back(path);
+  args.push_back("--frame-offset");
+  args.push_back(std::to_string(frames));
+  std::fprintf(stderr, "[vs4e] restarting\n");
+  os::restart_process(argv0, args);
+}
+
+// What a reboot the game asks for comes back up as. On a Triforce, games
+// reboot through SegaBoot's system menu, which starts either the game's test
+// menu or the game: a game may reboot with the same "test mode" memory
+// both to enter its test menu (the test button) and to leave it (EXIT). So a
+// reboot from a boot that kept memory (the test menu) boots afresh.
+os::Reboot next_boot(const os::Reboot& requested) {
+  if (os::g_previous_boot && !os::g_previous_boot->region.empty() && !requested.region.empty()) {
+    os::Reboot fresh;
+    fresh.restart = false;
+    return fresh;
+  }
+  return requested;
+}
+
+// Whether start-up failures also show a message box: for a game started for a
+// window, whose console (if any) may close with it. Not when the VS4 v.2006 Enhanced
+// launcher started it: the launcher shows the message from the log.
+bool g_error_box = false;
+
+// settings.toml could not be read nor set aside: it is never overwritten.
+bool g_keep_settings_file = false;
+
+// The exit codes of a start that fails (--help lists them).
+enum ExitCode : int {
+  kExitProblem = 1,
+  kExitNoImage = 3,
+  kExitWrongImage = 4,
+  kExitFolderInUse = 5,
+  kExitNoGraphics = 6,
+  kExitBootFailed = 7,
+};
+
+// Reports a problem that stops the game from starting; returns `code`.
+int start_failed(const std::string& message, int code = kExitProblem) {
+  // On one line in the log, whose last line the VS4 v.2006 Enhanced launcher shows; the
+  // box keeps the paragraphs.
+  std::string line;
+  for (const char c : message) {
+    if (c != '\n') line += c;
+    else if (!line.empty() && line.back() != ' ') line += ' ';
+  }
+  std::fprintf(stderr, "%s\n", line.c_str());
+#ifdef VS4E_VIDEO
+  if (g_error_box) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "VS4 v.2006 Enhanced", message.c_str(), nullptr);
+#endif
+  return code;
+}
+
+// The game's image: the one it was installed from (user/images.toml), else
+// the first in ISO/ or private/ with its ID, else one holding its main.dol
+// under another ID (a placeholder header).
+std::string find_image(const Game& game, const fs::path& user_dir) {
+  // The installer records it in the package's user/images.toml; another user
+  // folder (--user-dir, for a second cabinet) may have its own.
+  const fs::path dirs[] = {user_dir, home_dir() / "user"};
+  for (std::size_t i = 0; i < 2; ++i) {
+    if (i == 1 && dirs[1].lexically_normal() == dirs[0].lexically_normal()) break;  // the same folder
+    if (std::string image = remembered_image(dirs[i], game.id); !image.empty()) {
+      std::error_code ec;
+      if (fs::is_regular_file(os::utf8_path(image), ec)) return image;
+      std::fprintf(stderr, "[vs4e] %s's image is no longer at %s: looking in ISO/ and private/\n", game.title,
+                   image.c_str());
+    }
+  }
+  std::vector<std::string> others;
+  for (const char* folder : {"ISO", "private"}) {
+    const fs::path dir = home_dir() / folder;
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) continue;
+    // Never throws: an unreadable folder in there is skipped.
+    for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      std::string ext = os::utf8(it->path().extension());
+      std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+      if (ext != ".iso" && ext != ".gcm") continue;
+      const std::string path = os::utf8(it->path());
+      disc::Image img;
+      if (!img.open(path, nullptr)) continue;
+      if (img.game_id() == game.id) return path;
+      others.push_back(path);
+    }
+  }
+  if (game.dol_sha1) {
+    for (const std::string& path : others) {
+      disc::Image img;
+      if (img.open(path, nullptr) && disc::dol_sha1(img) == game.dol_sha1) return path;
+    }
+  }
+  return {};
+}
+
+// The build runs only with the release of the game it was recompiled from: the
+// image must hold the same executable. (The recompiled code needs the game's
+// data and everything else from the image, which is not part of VS4 v.2006 Enhanced.)
+bool check_image(const Game& game, const std::string& path) {
+  disc::Image img;
+  std::string error;
+  if (!img.open(path, &error)) {
+    start_failed(error);
+    return false;
+  }
+  const std::string actual = game.dol_sha1 ? disc::dol_sha1(img) : std::string();
+  if (game.dol_sha1 && actual == game.dol_sha1) {
+    if (img.game_id() != game.id)
+      std::fprintf(stderr, "[vs4e] %s says it is %s, but holds %s's main.dol: using it as %s\n", path.c_str(),
+                   img.game_id().c_str(), game.id, game.id);
+    return true;
+  }
+  if (img.game_id() != game.id) {
+    start_failed(path + " is " + img.game_id() + ", not " + game.title + " (" + game.id + ").");
+    return false;
+  }
+  if (!game.dol_sha1) return true;
+  start_failed(path + ": its main.dol (SHA-1 " + (actual.empty() ? std::string("unreadable") : actual) +
+               ") is not the release of " + game.title + " this build supports (SHA-1 " + game.dol_sha1 +
+               "). See docs/building.md.");
+  return false;
+}
+
+// Function names for backtraces, from the decomp-toolkit symbol file (UTF-8;
+// an installed game's is relative to its executable's folder).
+std::map<u32, std::string> load_function_names(const char* path) {
+  std::map<u32, std::string> names;
+  if (!path) return names;
+  fs::path file = os::utf8_path(path);
+  if (file.is_relative()) file = executable_dir() / file;
+  std::ifstream f(file);
+  if (!f) {
+    std::fprintf(stderr, "[vs4e] cannot read %s: reports show addresses without names\n", os::utf8(file).c_str());
+    return names;
+  }
+  std::string line;
+  while (std::getline(f, line)) {
+    if (line.find("type:function") == std::string::npos) continue;
+    const auto eq = line.find(" = ");
+    const auto colon = line.find(":0x", eq);
+    if (eq == std::string::npos || colon == std::string::npos) continue;
+    names[static_cast<u32>(std::strtoul(line.c_str() + colon + 3, nullptr, 16))] = line.substr(0, eq);
+  }
+  return names;
+}
+
+std::string describe(const std::map<u32, std::string>& names, u32 addr) {
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%08X", addr);
+  auto it = names.find(addr);
+  return it == names.end() ? std::string(buf) : std::string(buf) + " " + it->second;
+}
+
+#ifdef VS4E_VIDEO
+audio::HostOutput* g_audio_out = nullptr;
+#endif
+audio::WavWriter* g_audio_dump = nullptr;
+
+std::atomic<unsigned long long> g_rendered{0};
+std::atomic<unsigned long long> g_render_ns{0}, g_wait_ns{0};  // render thread: rendering, idle
+
+
+unsigned long long elapsed_ns(std::chrono::steady_clock::time_point since) {
+  return static_cast<unsigned long long>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - since).count());
+}
+
+}  // namespace
+
+u32 auto_limit(const Settings& settings, const Game& game) {
+  return settings.auto_resolution_limit ? std::min(settings.auto_resolution_limit, game.max_auto_scale)
+                                        : game.max_auto_scale;
+}
+
+SettingsParts settings_parts(const Game& game) {
+  SettingsParts parts;
+  parts.virtua_striker = static_cast<bool>(game.set_edited_data);
+  parts.link = static_cast<bool>(game.set_cabinet);
+  return parts;
+}
+
+int run(const Game& game, int argc, char** argv) {
+  const std::vector<std::string> args = os::utf8_args(argc, argv);
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == "--version") {
+      // "VS4 v.2006 Enhanced <version>:" first: the installer reads it (installer::is_installed).
+      std::printf("VS4 v.2006 Enhanced %s: %s (%s)%s%s\n", VS4E_ENGINE_VERSION, game.title, game.id, *VS4E_ENGINE_COMMIT ? ", commit " : "",
+                  VS4E_ENGINE_COMMIT);
+      return 0;
+    }
+  }
+  os::use_utf8_console();
+  Options o;
+  if (const int code = parse_options(args, o)) return code < 0 ? 0 : code;
+#ifndef VS4E_VIDEO
+  o.use_video = false;
+#endif
+  // With a window the game runs until it is closed; otherwise for 20 seconds.
+  const bool windowed = o.use_video && !o.headless;
+  if (o.timeout_s < 0) o.timeout_s = windowed ? 0 : 20;
+  // Started by the VS4 v.2006 Enhanced launcher (it sets VS4E_LAUNCHER): the player has
+  // no command line, so the messages point at the launcher instead.
+  const bool from_launcher = std::getenv("VS4E_LAUNCHER") != nullptr;
+  g_error_box = windowed && !from_launcher;
+  const fs::path user_dir = o.user_dir.empty() ? home_dir() / "user" : os::utf8_path(o.user_dir);
+  g_reboot_file = std::string("reboot-") + game.id + ".bin";
+  if (!lock_user_dir(user_dir, game.id)) {
+    if (from_launcher)
+      return start_failed(std::string(game.title) + " is already running from this VS4 v.2006 Enhanced folder (" +
+                              os::utf8(user_dir) + "). Close it before starting it again.",
+                          kExitFolderInUse);
+    return start_failed(std::string("Another copy of ") + game.title + " is using the folder " + os::utf8(user_dir) +
+                            ". Give each copy its own folder with --data-dir.",
+                        kExitFolderInUse);
+  }
+  keep_driver_cache_in(user_dir);
+  if (o.image.empty()) o.image = find_image(game, user_dir);
+  if (o.image.empty()) {
+    if (from_launcher)
+      return start_failed(std::string("No disc image of ") + game.title + " (" + game.id +
+                          ") found. In VS4 v.2006 Enhanced, choose the game and add its disc image (Add disc image), or put the "
+                              "image in the ISO folder next to VS4 v.2006 Enhanced.",
+                          kExitNoImage);
+    return start_failed(std::string("No disc image of ") + game.title + " (" + game.id +
+                        ") found. Put it in the ISO folder next to VS4 v.2006 Enhanced, or start the game with --iso PATH. If "
+                        "you moved it, add it again in VS4 v.2006 Enhanced (or give it to vs4e-cli) so the game knows "
+                            "where it is.",
+                        kExitNoImage);
+  }
+  if (!check_image(game, o.image)) return kExitWrongImage;
+
+  // Settings: the file, then this run's options.
+  std::string error;
+  const std::string settings_path = os::utf8(user_dir / game.settings_file);
+  static Settings file_settings;
+  static std::string settings_problem;
+  // A first start: the game's recommended settings, when it has presets.
+  if (game.presets && !fs::exists(os::utf8_path(settings_path))) apply_preset(Preset::Recommended, &file_settings);
+  if (!load_settings(settings_path, &file_settings, &error)) {
+    // Kept aside, not overwritten by the next save: the player can fix it.
+    std::error_code ec;
+    fs::rename(os::utf8_path(settings_path), os::utf8_path(settings_path + ".bad"), ec);
+    if (ec) {
+      g_keep_settings_file = true;  // never overwrite it
+      settings_problem = error + ". The default settings are used, and changes are not saved until it is fixed.";
+    } else {
+      settings_problem = error + ". It was kept as " + game.settings_file + ".bad; the default settings are used.";
+    }
+    file_settings = Settings{};
+  } else {
+    settings_problem = error;
+  }
+  if (!settings_problem.empty()) std::fprintf(stderr, "[settings] %s\n", settings_problem.c_str());
+  static Settings settings = file_settings;
+  apply_options(o, settings);
+  static const Settings start_settings = settings;
+
+  // A reboot to continue (the game restarted itself, see os/reboot.h).
+  static os::Reboot previous_boot;
+  if (!o.reboot.empty()) {
+    if (os::load_reboot(o.reboot, &previous_boot)) os::g_previous_boot = &previous_boot;
+    else std::fprintf(stderr, "[vs4e] cannot read %s; booting afresh\n", o.reboot.c_str());
+    std::error_code ec;
+    fs::remove(os::utf8_path(o.reboot), ec);
+  } else if (o.test_menu && game.test_menu) {
+    previous_boot = game.test_menu();
+    os::g_previous_boot = &previous_boot;
+  }
+  static vs4e::Machine machine;
+  machine.set_user_dir(os::utf8(user_dir));
+  machine.set_script(std::move(o.script));
+  machine.set_frame_offset(o.frame_offset);
+  // A reboot now: with a window, the main thread restarts (after saving the
+  // settings); without one, at once.
+  static const Options* options = &o;
+  static fs::path reboot_dir = user_dir;
+  static const char* argv0 = argc ? argv[0] : "vs4e";
+  static bool main_thread_restarts = false;
+  os::g_reboot_handler = [](const os::Reboot& r) {
+    if (!main_thread_restarts)
+      restart(*options, reboot_dir, argv0, next_boot(r), machine.frame_offset() + machine.gpu().frames());
+    std::lock_guard lock(g_reboot_mutex);
+    g_pending_reboot = r;
+    g_reboot_requested = true;
+  };
+
+  os::BootResult boot;
+  machine.set_game_id(game.id);
+  machine.set_spare_memory(game.spare_memory);
+  if (!machine.boot(o.image, &boot, &error)) return start_failed("The game could not start: " + error, kExitBootFailed);
+  machine.gpu().set_threaded(game.gx_thread);  // made by boot(); the game runs later
+  machine.install(*game.module);
+  if (game.set_free_play) game.set_free_play(machine.base(), settings.free_play);
+  if (game.set_edited_data) game.set_edited_data(machine.base(), os::utf8(user_dir), settings.edited_data);
+  if (game.set_camera_distance) game.set_camera_distance(machine.base(), settings.camera_distance);
+  if (game.set_ball) game.set_ball(machine.base(), settings.ball);
+  if (game.set_time_limits) game.set_time_limits(machine.base(), settings.time_limits);
+  if (game.set_match_length) game.set_match_length(machine.base(), settings.match_length);
+  if (game.set_time_of_day) game.set_time_of_day(machine.base(), settings.time_of_day);
+  if (game.set_marker_size) game.set_marker_size(machine.base(), settings.marker_size);
+  if (game.set_best_replays) game.set_best_replays(machine.base(), settings.best_replays);
+  if (game.set_ball_trail) game.set_ball_trail(machine.base(), settings.ball_trail);
+  if (game.set_button_hints) game.set_button_hints(machine.base(), settings.button_hints);
+  if (game.set_shirt_names) game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
+  if (game.set_game_log) game.set_game_log(o.game_log);
+  machine.network().enable_link({game.id, static_cast<u16>(settings.link_port), settings.lan, VS4E_ENGINE_VERSION});
+  if (game.set_cabinet) {
+    game.set_cabinet(settings.cabinet, [] {
+      const triforce::LinkStatus link = machine.network().link_status();
+      for (int n = 1; n <= 4; ++n)
+        if (link.found[n] && !link.linked[n]) return true;
+      return false;
+    });
+  }
+  g_network = &machine.network();
+  machine.gpu().frontend().set_widescreen(widescreen_side(settings.aspect, 0, 0));
+
+  static audio::WavWriter wav;
+  if (!o.audio_dump.empty()) {
+    if (!wav.open(o.audio_dump)) {
+      std::fprintf(stderr, "cannot write %s\n", o.audio_dump.c_str());
+      return 1;
+    }
+    g_audio_dump = &wav;
+  }
+  machine.hardware().device<hw::DspDevice>()->set_audio_sink([](const s16* samples, u32 frames, u32 rate) {
+#ifdef VS4E_VIDEO
+    if (g_audio_out) g_audio_out->push(samples, frames, rate);
+#endif
+    if (g_audio_dump) g_audio_dump->write(samples, frames, rate);
+  });
+  std::printf("VS4 v.2006 Enhanced %s: %s (%s)\n", version_text().c_str(), game.title, machine.disc().game_id().c_str());
+  std::printf("  image:  %s\n", o.image.c_str());
+  std::printf("  memory: %u MiB, entry %08X, FST %08X, arena %08X-%08X\n", machine.mem1_size() >> 20,
+              boot.entry_point, boot.fst_address, boot.arena_lo, boot.arena_hi);
+  std::fflush(stdout);
+
+  static const auto names = load_function_names(game.symbols);
+  auto print_status = [](const char* why, std::FILE* out = stderr) {
+    auto* vi = machine.hardware().device<hw::ViDevice>();
+    std::fprintf(out,
+                 "[vs4e] %s: %llu retraces, %llu frames (%llu rendered), %llu draws, %d guest threads, "
+                 "PI cause %05X mask %05X\n",
+                 why, static_cast<unsigned long long>(vi ? vi->retrace_count() : 0),
+                 static_cast<unsigned long long>(machine.gpu().frames()), g_rendered.load(),
+                 static_cast<unsigned long long>(machine.gpu().draws()), machine.thread_count(),
+                 machine.hardware().interrupt_cause(), machine.hardware().interrupt_mask());
+    const gx::Frontend::Stats& st = machine.gpu().frontend().stats();
+    auto sec = [](const std::atomic<u64>& ns) { return static_cast<double>(ns.load()) * 1e-9; };
+    std::fprintf(out,
+                 "  guest: draws %.1f s (state %.1f s, textures %.1f s, %llu vertices %.1f s), %llu EFB readbacks "
+                 "%.1f s; renderer: %.1f s, idle %.1f s; exceptions %llu (%llu unwound)\n",
+                 sec(st.draw_ns), sec(st.state_ns), sec(st.texture_ns), static_cast<unsigned long long>(st.vertices.load()),
+                 sec(st.transform_ns), static_cast<unsigned long long>(st.readbacks.load()), sec(st.readback_ns),
+                 static_cast<double>(g_render_ns.load()) * 1e-9, static_cast<double>(g_wait_ns.load()) * 1e-9,
+                 static_cast<unsigned long long>(machine.exceptions_delivered()),
+                 static_cast<unsigned long long>(machine.exception_returns()));
+#ifdef VS4E_VIDEO
+    if (g_audio_out)
+      std::fprintf(out, "  audio: queue %.0f ms (target %.0f), %llu underruns, %llu overflows, %llu resyncs\n",
+                   g_audio_out->queue_ms(), g_audio_out->target_ms(),
+                   static_cast<unsigned long long>(g_audio_out->underruns()),
+                   static_cast<unsigned long long>(g_audio_out->overflows()),
+                   static_cast<unsigned long long>(g_audio_out->resyncs()));
+#endif
+    for (ppc::TraceStack* s : ppc::trace_all_stacks()) {
+      const auto frames = ppc::trace_snapshot(*s);
+      if (frames.empty()) continue;
+      std::fprintf(out, "  stack:");
+      const std::size_t first = frames.size() > 12 ? frames.size() - 12 : 0;
+      for (std::size_t i = frames.size(); i-- > first;) std::fprintf(out, "\n    %s", describe(names, frames[i]).c_str());
+      std::fprintf(out, "\n");
+    }
+    std::fflush(out);
+  };
+  // Crashes, fatal errors and uncaught exceptions end in a crash report:
+  // user/crash-report.txt and the console, with the guest threads' stacks.
+  static const auto status_on_crash = print_status;
+  recover_refresh_rate(user_dir);
+  const std::string header = "VS4 v.2006 Enhanced " + version_text() + ", " + game.title + " (" + game.id + ")";
+  os::install_crash_handler(
+      machine.base(),
+      [](std::FILE* out) {
+        if (out == stderr) {
+          stop_link();
+          stop_outputs();
+        }
+        status_on_crash("crash", out);
+      },
+      os::utf8(user_dir / "crash-report.txt"), header);
+  ppc::g_hooks.fatal = [](const char* message) {
+    char reason[512];
+    std::snprintf(reason, sizeof(reason), "fatal: %s", message);
+    os::crash_now(reason);
+  };
+  // Hang reports, from when the game starts running: a message about a
+  // start-up failure can stay open for as long as the player likes.
+  auto watch_for_hangs = [&user_dir, &header] {
+    app::start_hang_watch(machine, names, user_dir / "hang-report.txt", header);
+  };
+
+  std::thread([timeout_s = o.timeout_s, status_s = o.status_s >= 0 ? o.status_s : os::verbose() ? 5 : 0, print_status] {
+    using clock = std::chrono::steady_clock;
+    const auto deadline = timeout_s > 0 ? clock::now() + std::chrono::seconds(timeout_s) : clock::time_point::max();
+    for (;;) {
+      auto wake = deadline;
+      if (status_s > 0) wake = std::min(wake, clock::now() + std::chrono::seconds(status_s));
+      std::this_thread::sleep_until(wake);
+      if (clock::now() >= deadline) {
+        print_status("timeout");
+        stop_link();
+        restore_refresh_rate();
+        std::fflush(stdout);
+        std::_Exit(0);
+      }
+      if (status_s > 0) print_status("status");
+    }
+  }).detach();
+
+#ifdef VS4E_VIDEO
+  if (o.use_video) {
+    main_thread_restarts = true;
+    SDL_SetMainReady();
+    if (!SDL_Init(SDL_INIT_VIDEO))
+      return start_failed(std::string("SDL_Init failed: ") + SDL_GetError(), kExitNoGraphics);
+    // Closing the console window quits as closing the game's window does:
+    // the settings are saved and the other cabinets told.
+    os::on_console_close([] {
+      SDL_Event quit_event{};
+      quit_event.type = SDL_EVENT_QUIT;
+      SDL_PushEvent(&quit_event);
+    });
+    SDL_Window* window = nullptr;
+    if (!o.headless) {
+      const std::string title = "VS4 v.2006 Enhanced";
+      window = SDL_CreateWindow(title.c_str(), settings.window_width, settings.window_height,
+                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN |
+                                    (settings.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+      if (!window) return start_failed(std::string("Could not create a window: ") + SDL_GetError(), kExitNoGraphics);
+      set_fullscreen_mode(window, settings.window_mode == WindowMode::Fullscreen, 0);
+      size_window(window, settings.window_width, settings.window_height);
+      SDL_ShowWindow(window);
+    }
+    static video::Renderer renderer;
+    if (!renderer.init(window, internal_scale(settings.internal_resolution, 0, settings.supersampling, auto_limit(settings, game)), &error)) {
+      return start_failed("The game cannot draw: " + error +
+                          "\n\nVS4 v.2006 Enhanced needs a graphics card and driver with Vulkan (Windows and Linux) or Metal "
+                          "(macOS). Updating the graphics driver often helps.",
+                          kExitNoGraphics);
+    }
+    std::printf("  video:  %s%s\n", renderer.driver(), o.headless ? ", headless" : "");
+    std::fflush(stdout);
+
+    // The player's controls, sound and menu (not when headless: scripted
+    // input only, no sound).
+    static input::HostInput host_input;
+    g_host_input = &host_input;
+    bool use_input = false;
+    static Menu menu;
+    bool use_menu = false;
+    if (!o.headless) {
+      const std::string controls_path = os::utf8(user_dir / game.controls_file);
+      error.clear();
+      host_input.set_control_set(game.player_controls ? input::HostInput::ControlSet::Players
+                                                      : input::HostInput::ControlSet::Wheel);
+      host_input.load(controls_path, &error);
+      if (!error.empty()) os::notify_player(error);
+      if (!settings_problem.empty()) os::notify_player(settings_problem);
+      use_input = host_input.init(&error);
+      if (!use_input) std::fprintf(stderr, "[input] controllers unavailable: %s\n", error.c_str());
+      std::printf("  input:  %s\n", controls_path.c_str());
+      use_menu = menu.init(window, renderer.device(), renderer.window_format(), &error);
+      if (use_menu) renderer.set_overlay(&menu);
+      else std::fprintf(stderr, "[menu] %s\n", error.c_str());
+    }
+    static audio::HostOutput audio_out;
+    if (!o.headless && o.use_audio) {
+      if (audio_out.init(static_cast<float>(settings.volume) / 100.0f, &error)) {
+        g_audio_out = &audio_out;
+        std::printf("  audio:  %s\n", audio_out.device_name());
+      } else {
+        std::fprintf(stderr, "[audio] no sound: %s\n", error.c_str());
+      }
+    }
+    std::fflush(stdout);
+
+    static video::FrameQueue queue;
+    machine.gpu().set_output(&queue);
+    watch_for_hangs();  // once: the loop below never ends, it quits or restarts
+    std::thread([] {
+      os::set_interactive_thread();
+      os::prepare_thread_for_crashes();  // as for the game's other threads
+      machine.run();
+      std::fprintf(stderr, "[vs4e] entry point returned\n");
+    }).detach();
+
+    auto save = [&settings_path, &use_input, &game] {
+      if (use_input) {
+        std::string why;
+        if (!host_input.save(&why)) os::notify_player("The controls could not be saved: " + why);
+      }
+      if (settings == start_settings || g_keep_settings_file) return;
+      const Settings s = settings_to_save(file_settings, start_settings, settings);
+      if (s == file_settings) return;
+      std::string why;
+      if (save_settings(settings_path, s, &why, settings_parts(game))) file_settings = s;
+      else os::notify_player("The settings could not be saved: " + why);
+    };
+    auto quit = [&save, &print_status](const char* why) {
+      save();
+      // What the player can no longer see in the window (a save that failed
+      // just now): for the console, and for the launcher, which shows lines
+      // that start "[unseen]" once the game has ended.
+      for (const std::string& notice : os::take_player_notices()) std::fprintf(stderr, "[unseen] %s\n", notice.c_str());
+      print_status(why);
+      stop_link();
+      stop_outputs();
+      std::fflush(stdout);
+      // Closed while the crash message was up (Windows): still a crash.
+      std::_Exit(os::crashing() ? 3 : 0);
+    };
+
+    // The display's refresh: measured once the game has shown frames for a
+    // few seconds (see measure_refresh), again every 5 seconds until a
+    // measurement counts, then every 10 (even pacing "auto" follows it). What
+    // to do is decided once, from the first measurement that counts: not
+    // back and forth when the window goes behind another and back. Its rate
+    // goes where apply_refresh_rate says, again when the window mode changes.
+    void* native_window = nullptr;
+#ifdef _WIN32
+    if (window) native_window = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#endif
+    std::optional<std::chrono::steady_clock::time_point> first_shown;
+    std::chrono::steady_clock::time_point next_refresh_measure;
+    std::optional<RefreshFacts> refresh_facts_seen;  // at the decision
+    int refresh_logged = kRefreshPending;
+    bool refresh_switch_failed = false;
+    auto exclusive_full_screen = [&] { return settings.fullscreen && settings.window_mode == WindowMode::Fullscreen; };
+    // The rate chosen goes to the full screen mode in window mode
+    // "fullscreen", else to the desktop; none (turned off): set back.
+    auto apply_refresh_rate = [&] {
+      if (!window) return;
+      const bool exclusive = exclusive_full_screen();
+      u32 to = 0;
+      if (refresh_facts_seen) {
+        RefreshFacts f = *refresh_facts_seen;
+        f.exclusive = exclusive;
+        to = choose_refresh(f, settings.even_pacing, settings.match_refresh_rate).switch_to;
+      }
+      set_fullscreen_mode(window, exclusive, to);
+      if (!to) restore_refresh_rate();
+      else if (!exclusive && !switch_desktop_rate(native_window, to) && !refresh_switch_failed) {
+        refresh_switch_failed = true;
+        os::notify_player("The display could not be switched to " + std::to_string(to) +
+                          " Hz for smooth motion. Full screen with the window mode Fullscreen may run it at that rate.");
+      }
+    };
+    // Applies settings that changed (in the menu, by resizing the window...).
+    Settings applied = settings;
+    int applied_width = -1, applied_height = -1;
+    auto apply_settings = [&] {
+      int pw = 0, ph = 0;
+      if (window) SDL_GetWindowSizeInPixels(window, &pw, &ph);
+      if (settings == applied && pw == applied_width && ph == applied_height) return;
+      const bool refresh_changed = settings.window_mode != applied.window_mode ||
+                                   settings.match_refresh_rate != applied.match_refresh_rate ||
+                                   settings.fullscreen != applied.fullscreen;
+      if (window && settings.fullscreen != applied.fullscreen) SDL_SetWindowFullscreen(window, settings.fullscreen);
+      if (refresh_changed) apply_refresh_rate();
+      if (settings.vsync != applied.vsync || applied_width < 0) renderer.set_vsync(settings.vsync);
+      if (g_audio_out && settings.volume != applied.volume) g_audio_out->set_volume(static_cast<float>(settings.volume) / 100.0f);
+      if (game.set_free_play && settings.free_play != applied.free_play) game.set_free_play(machine.base(), settings.free_play);
+      if (game.set_edited_data && settings.edited_data != applied.edited_data)
+        game.set_edited_data(machine.base(), os::utf8(user_dir), settings.edited_data);
+      if (game.set_camera_distance && settings.camera_distance != applied.camera_distance)
+        game.set_camera_distance(machine.base(), settings.camera_distance);
+      if (game.set_ball && settings.ball != applied.ball) game.set_ball(machine.base(), settings.ball);
+      if (game.set_time_limits && settings.time_limits != applied.time_limits)
+        game.set_time_limits(machine.base(), settings.time_limits);
+      if (game.set_match_length && settings.match_length != applied.match_length)
+        game.set_match_length(machine.base(), settings.match_length);
+      if (game.set_time_of_day && settings.time_of_day != applied.time_of_day)
+        game.set_time_of_day(machine.base(), settings.time_of_day);
+      if (game.set_marker_size && settings.marker_size != applied.marker_size)
+        game.set_marker_size(machine.base(), settings.marker_size);
+      if (game.set_best_replays && settings.best_replays != applied.best_replays)
+        game.set_best_replays(machine.base(), settings.best_replays);
+      if (game.set_ball_trail && settings.ball_trail != applied.ball_trail)
+        game.set_ball_trail(machine.base(), settings.ball_trail);
+      if (game.set_button_hints && settings.button_hints != applied.button_hints)
+        game.set_button_hints(machine.base(), settings.button_hints);
+      if (game.set_shirt_names && settings.shirt_names != applied.shirt_names)
+        game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
+      machine.gpu().frontend().set_widescreen(widescreen_side(settings.aspect, pw, ph));
+      renderer.set_scale(internal_scale(settings.internal_resolution, ph, settings.supersampling, auto_limit(settings, game)));
+      renderer.set_area_filter(settings.supersampling);
+      renderer.set_anisotropy(settings.anisotropy);
+      applied = settings;
+      applied_width = pw, applied_height = ph;
+    };
+    apply_settings();
+    // The machine's clock follows the display (display_clock_rate), looked at
+    // again every second: the window may move to another display, vsync may
+    // be turned off, a link may start.
+    auto next_clock_check = std::chrono::steady_clock::now();
+    auto match_display = [&] {
+      const auto now = std::chrono::steady_clock::now();
+      if (now < next_clock_check) return;
+      // A linked race's pacing changes more often than the display does.
+      next_clock_check = now + (machine.network().linked() ? std::chrono::milliseconds(250) : std::chrono::milliseconds(1000));
+      // Linked: what the game asks for to stay in step with the host (most
+      // 0.2% off real time), never the display's.
+      const bool linked = machine.network().linked();
+      const double rate = linked ? std::clamp(hw::g_link_clock_rate.load(std::memory_order_relaxed), 0.997, 1.003)
+                                 : display_clock_rate(window, settings.vsync);
+      if (std::fabs(rate - machine.hardware().clock_rate()) < 1e-7) return;
+      machine.hardware().set_clock_rate(rate);
+      if (linked) return;
+      const SDL_DisplayMode* mode = window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : nullptr;
+      std::fprintf(stderr, "[video] the game's clock runs at %.3f%% to match the display (%d/%d, %.3f Hz)\n",
+                   rate * 100.0, mode ? mode->refresh_rate_numerator : 0, mode ? mode->refresh_rate_denominator : 0,
+                   mode ? static_cast<double>(mode->refresh_rate) : 0.0);
+    };
+
+    const fs::path shot_dir = user_dir / "screenshots";
+    bool shot_requested = false;
+    bool cursor_hidden = false;
+    auto last_present = std::chrono::steady_clock::now();
+    bool pause_pressed = false;  // paused with the pause control
+    auto next_link_check = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> link_lost;  // when the game stopped with a link error
+    MenuModel model;
+    model.title = game.title;
+    model.version = "VS4 v.2006 Enhanced " + version_text();
+    model.settings = &settings;
+    model.input = use_input ? &host_input : nullptr;
+    model.quit = [&quit] { quit("quit from the menu"); };
+    model.edited_data = static_cast<bool>(game.set_edited_data);
+    model.camera_distance = static_cast<bool>(game.set_camera_distance);
+    model.ball = static_cast<bool>(game.set_ball);
+    model.time_limits = static_cast<bool>(game.set_time_limits);
+    model.match_length = static_cast<bool>(game.set_match_length);
+    model.time_of_day = static_cast<bool>(game.set_time_of_day);
+    model.marker_size = static_cast<bool>(game.set_marker_size);
+    model.best_replays = static_cast<bool>(game.set_best_replays);
+    model.ball_trail = static_cast<bool>(game.set_ball_trail);
+    model.button_hints = static_cast<bool>(game.set_button_hints);
+    model.shirt_names = static_cast<bool>(game.set_shirt_names);
+    model.presets = game.presets;
+    model.link_page = static_cast<bool>(game.set_cabinet);
+    Profiler profiler;
+    bool profiler_overlay = o.profile_overlay;
+    if (use_menu) menu.set_profiler_overlay(profiler_overlay);
+    model.overlay = profiler_overlay;
+    model.toggle_overlay = [&] {
+      profiler_overlay = !profiler_overlay;
+      model.overlay = profiler_overlay;
+      if (use_menu) menu.set_profiler_overlay(profiler_overlay);
+    };
+    auto next_performance_status = std::chrono::steady_clock::now();
+    // Auto's resolution follows the graphics card: when it was a frame behind
+    // in more than a fifth of the frames in two 10 s spans of play in a row
+    // (one alone may be a scene loading), one step lower (not below 2x), kept for the next starts (auto_resolution_limit).
+    // VS4E_LOG_GPU_LOAD=1 logs each 10 s (and measures without a window too).
+    const bool log_gpu_load = std::getenv("VS4E_LOG_GPU_LOAD") != nullptr;
+    video::Renderer::GpuLoad load_from;
+    double load_seconds = 0;
+    int load_over = 0;  // spans in a row over a fifth
+    const auto load_start = std::chrono::steady_clock::now();
+    auto load_last = load_start;
+    // Even frame pacing: the retraces that say when to show each frame, and
+    // when the last one was shown (steady clock, ns).
+    hw::ViDevice* const vi = machine.hardware().device<hw::ViDevice>();
+    u64 shown_ns = 0;
+    if (game.test_menu) {
+      model.test_menu = [&save, &o, &user_dir, &game, argv] {
+        save();
+        restart(o, user_dir, argv[0], game.test_menu(), machine.frame_offset() + machine.gpu().frames());
+      };
+    }
+    bool menu_was_open = false;
+    // After the menu closes, the game gets no controls until they are all
+    // released: the press that closed it (Enter, A, a click) is not for it.
+    bool release_guard = false, menu_open_at_poll = false;
+    for (;;) {
+      if (g_reboot_requested) {
+        save();
+        std::lock_guard lock(g_reboot_mutex);
+        restart(o, user_dir, argv[0], next_boot(*g_pending_reboot), machine.frame_offset() + machine.gpu().frames());
+      }
+      if (use_menu) {
+        for (const std::string& notice : os::take_player_notices()) menu.notify(notice, NoticeKind::Problem);
+        // Once the game has started (about 10 s: its device checks).
+        if (settings.first_run_hint && machine.gpu().frames() >= 600 && !menu.is_open()) {
+          settings.first_run_hint = applied.first_run_hint = false;
+          menu.notify(first_run_hint(use_input ? &host_input : nullptr, settings.free_play));
+        }
+        // The settings are saved when the menu closes, whatever closed it
+        // (Esc, the Guide button, or its Resume button).
+        if (menu_was_open && !menu.is_open()) save();
+        menu_was_open = menu.is_open();
+      }
+      os::g_main_activity.set("handling the window's events");
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+          case SDL_EVENT_QUIT: quit("window closed"); break;
+          case SDL_EVENT_WINDOW_RESIZED:
+            // Remember the window's size (not the fullscreen or maximised one).
+            if (window && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+              const float units = window_units(window);
+              settings.window_width = applied.window_width = static_cast<int>(std::lround(e.window.data1 / units));
+              settings.window_height = applied.window_height = static_cast<int>(std::lround(e.window.data2 / units));
+            }
+            break;
+          case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: settings.fullscreen = applied.fullscreen = true; break;
+          case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            settings.fullscreen = applied.fullscreen = false;
+            apply_refresh_rate();  // (leaving the full screen mode set the desktop's back)
+            break;
+          case SDL_EVENT_KEY_DOWN:
+            if (e.key.repeat) break;
+            if (e.key.key == SDLK_F12) shot_requested = true;
+            if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
+              settings.fullscreen = !settings.fullscreen;
+              continue;  // not for the game (Enter is its start button)
+            }
+            break;
+          default: break;
+        }
+        // Choosing an input for a control in the menu takes the next one.
+        if (use_input && host_input.capturing() && host_input.capture_event(e)) continue;
+        if (use_menu && menu.handle_event(e)) continue;
+        if (use_input) host_input.handle_event(e);
+      }
+      // Pausing: with the pause control, while the menu is open, or while the
+      // window is in the background (as the player chose). Only when playing
+      // solo: once the game has linked to another cabinet, the others need it
+      // to keep running.
+      const bool linked = machine.network().linked();
+      if (use_input && host_input.take_pause_press() && !menu.is_open()) {
+        if (linked) menu.notify("A linked game can't pause");
+        else pause_pressed = !pause_pressed;
+      }
+      if (linked) pause_pressed = false;
+      model.linked = linked;
+      model.link = machine.network().link_status();
+      model.restart_needed = settings.cabinet != start_settings.cabinet || settings.lan != start_settings.lan;
+      const SDL_WindowFlags window_flags = window ? SDL_GetWindowFlags(window) : 0;
+      const bool background = window && ((window_flags & SDL_WINDOW_MINIMIZED) || !(window_flags & SDL_WINDOW_INPUT_FOCUS));
+      g_window_in_front.store(!background, std::memory_order_relaxed);
+      const bool paused = !linked && (pause_pressed || (menu.is_open() && settings.pause_in_menu) ||
+                                      (background && settings.pause_in_background));
+      if (paused != machine.hardware().paused()) {
+        machine.hardware().set_paused(paused);
+        if (g_audio_out) g_audio_out->set_paused(paused);
+      }
+      menu.set_paused(paused);
+      if (use_input) {
+        // While the menu is open the game gets nothing (the menu has the keys).
+        if (menu_open_at_poll && !menu.is_open()) release_guard = true;
+        menu_open_at_poll = menu.is_open();
+        triforce::Controls controls = host_input.poll();
+        if (release_guard) {
+          const bool held = controls.test || controls.service || controls.coin || controls.start || controls.item ||
+                            controls.cancel || controls.gas > 0.0625f || controls.brake > 0.0625f;
+          if (held) controls = triforce::Controls{};
+          else release_guard = false;
+        }
+        if (game.adjust_controls) game.adjust_controls(controls);
+        machine.set_controls(menu.is_open() ? triforce::Controls{} : controls);
+        // A paused game's wheel forces stop too.
+        host_input.set_outputs(paused ? triforce::Outputs{} : machine.outputs());
+        const u32 actions = host_input.take_profiler_actions();
+        if (!menu.is_open() && (actions & input::HostInput::kProfilerOverlay)) model.toggle_overlay();
+      }
+      apply_settings();
+      match_display();
+      // A linked game that loses its link (another cabinet stopped) stops
+      // with a link error until the cabinet is restarted, as an attendant
+      // would: VS4 v.2006 Enhanced restarts it.
+      if (const auto now = std::chrono::steady_clock::now(); linked && game.link_error && now >= next_link_check) {
+        next_link_check = now + std::chrono::milliseconds(500);
+        if (!game.link_error(machine.base())) {
+          link_lost.reset();
+        } else if (!link_lost) {
+          link_lost = now;
+          menu.notify("The link to the other cabinets was lost: restarting", NoticeKind::Problem);
+          std::fprintf(stderr, "[vs4e] the link to the other cabinets was lost: restarting\n");
+        } else if (now - *link_lost >= std::chrono::seconds(4)) {
+          save();
+          os::Reboot fresh;
+          fresh.restart = false;
+          restart(o, user_dir, argv[0], fresh, machine.frame_offset() + machine.gpu().frames());
+        }
+      }
+      if (window) {
+        const bool hide = settings.fullscreen && !menu.is_open();
+        if (hide != cursor_hidden) {
+          if (hide) SDL_HideCursor();
+          else SDL_ShowCursor();
+          cursor_hidden = hide;
+        }
+      }
+
+      const auto wait_start = std::chrono::steady_clock::now();
+      os::g_main_activity.set("waiting for the game's next frame");
+      auto frame = queue.pop(8);
+      g_wait_ns.fetch_add(elapsed_ns(wait_start));
+      if (!frame) {
+        // The game has shown nothing new for a while (paused, loading, or
+        // stuck): keep the menu alive.
+        const auto redraw_after = std::chrono::milliseconds(paused ? 16 : 100);
+        if (use_menu && menu.visible() && std::chrono::steady_clock::now() - last_present > redraw_after) {
+          menu.update(model);
+          renderer.redraw();
+          last_present = std::chrono::steady_clock::now();
+        }
+        continue;
+      }
+      // Frames count from power-on, across the game's reboots.
+      const u64 number = o.frame_offset + frame->number;
+      const bool shoot = frame->xfb && (shot_requested || o.screenshots.count(number) ||
+                                        (o.screenshot_every && number % o.screenshot_every == 0));
+      if (use_menu && frame->xfb) {
+        const u32 scale = renderer.scale();
+        model.video_info = std::string(renderer.driver()) + ", " + std::to_string(frame->efb_width * scale) + "x" +
+                           std::to_string(gx::kEfbHeight * scale) + " (" + std::to_string(scale) + "x)";
+        menu.update(model);
+      }
+      video::Image shot;
+      video::EfbDump efb_dump;
+      const bool dump_efb = frame->xfb && o.efb_dumps.count(number);
+      // With even frame pacing a frame is shown at the game's first retrace
+      // after it was finished, as the display would show its XFB, instead of
+      // as soon as it is drawn: the game's frames take more or less time, but
+      // its retraces are evenly spaced, and a display with a variable refresh
+      // rate (FreeSync, G-Sync) shows each frame as it comes. A frame whose
+      // retrace has gone by (it is late) is shown at once.
+      const bool even_pacing = settings.even_pacing == Pacing::On ||
+                               (settings.even_pacing == Pacing::Auto && g_refresh.load(std::memory_order_relaxed) == kRefreshVariable);
+      const bool paced = even_pacing && window && frame->xfb && vi;
+      const auto render_start = std::chrono::steady_clock::now();
+      os::g_main_activity.set("drawing a frame");
+      renderer.render(*frame, shoot ? &shot : nullptr, !paced, dump_efb ? &efb_dump : nullptr);
+      const u64 render_ns = elapsed_ns(render_start);
+      g_render_ns.fetch_add(render_ns);
+      if (paced) {
+        // After the last frame's retrace too: one frame a retrace.
+        const u64 due = vi->next_retrace_ns(std::max(frame->finished_ns, shown_ns));
+        g_wait_ns.fetch_add(renderer.redraw(due));
+        if (due) shown_ns = due;
+      }
+      if (frame->xfb) {
+        g_rendered.fetch_add(1);
+        last_present = std::chrono::steady_clock::now();
+        if (window && !first_shown) {
+          first_shown = last_present;
+          next_refresh_measure = last_present + std::chrono::seconds(3);
+        }
+        const int refresh = g_refresh.load();
+        if (first_shown && refresh != kRefreshUnknown && !g_refresh_measuring.load() &&
+            g_window_in_front.load(std::memory_order_relaxed) && last_present >= next_refresh_measure) {
+          next_refresh_measure = last_present + std::chrono::seconds(refresh == kRefreshPending ? 5 : 10);
+          measure_refresh(native_window, &g_rendered);
+        }
+        if (refresh != refresh_logged && refresh != kRefreshPending) {
+          const MeasuredRefresh measured = refresh == kRefreshVariable ? MeasuredRefresh::Variable
+                                           : refresh == kRefreshFixed  ? MeasuredRefresh::Fixed
+                                                                       : MeasuredRefresh::Unknown;
+          if (!refresh_facts_seen) {  // the decision
+            refresh_facts_seen = refresh_facts(window, native_window, measured, g_refresh_interval_ms.load(), exclusive_full_screen());
+            const RefreshChoice choice = choose_refresh(*refresh_facts_seen, settings.even_pacing, settings.match_refresh_rate);
+            std::fprintf(stderr, "[video] %s\n", choice.log.c_str());
+            // Advice, not a problem: shown as information.
+            if (!choice.hint.empty()) {
+              std::fprintf(stderr, "[vs4e] %s\n", choice.hint.c_str());
+              if (use_menu) menu.notify(choice.hint, NoticeKind::Info);
+            }
+            apply_refresh_rate();
+          } else if (settings.even_pacing == Pacing::Auto) {  // measured otherwise since
+            std::fprintf(stderr, "[video] refresh: measured %s (%.2f ms) now; even pacing %s\n",
+                         refresh == kRefreshVariable ? "a variable refresh rate" : "a fixed rate",
+                         g_refresh_interval_ms.load(), refresh == kRefreshVariable ? "on" : "off");
+          }
+          refresh_logged = refresh;
+        }
+        if (last_present >= next_performance_status) {
+          next_performance_status = last_present + std::chrono::seconds(1);
+          profiler.sample_system_cpu();
+        }
+        Profiler::FrameInfo info;
+        info.finished_ns = frame->finished_ns;
+        info.present_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            last_present.time_since_epoch()).count());
+        info.retrace = vi ? vi->retrace_count() : 0;
+        info.idle_ns = machine.threads().idle_ns();
+        const auto& counters = machine.gpu().frontend().stats();
+        info.wait_ns = counters.wait_ns.load(std::memory_order_relaxed) +
+                       counters.readback_ns.load(std::memory_order_relaxed);
+        info.render_ns = render_ns;
+        info.active = !paused && !menu.is_open();
+        if (info.active && (log_gpu_load || (settings.internal_resolution == 0 && window))) {
+          const auto now = std::chrono::steady_clock::now();
+          load_seconds += std::min(std::chrono::duration<double>(now - load_last).count(), 0.1);
+          load_last = now;
+          if (load_seconds >= 10) {
+            const video::Renderer::GpuLoad load = renderer.gpu_load();
+            const u64 frames = load.frames - load_from.frames, behind = load.behind - load_from.behind;
+            const u32 scale = renderer.scale();
+            if (log_gpu_load)
+              std::fprintf(stderr, "[video] gpu load at %ux: behind in %llu of %llu frames\n", scale,
+                           static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames));
+            load_over = frames && behind * 5 > frames ? load_over + 1 : 0;
+            if (settings.internal_resolution == 0 && now - load_start > std::chrono::seconds(20) && load_over >= 2 &&
+                scale > 2 && !settings.supersampling) {
+              load_over = 0;
+              settings.auto_resolution_limit = scale - 1;
+              std::fprintf(stderr, "[video] the graphics card was behind in %llu of %llu frames at %ux: Auto now goes up to %ux\n",
+                           static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames), scale, scale - 1);
+              if (use_menu)
+                menu.notify("Resolution lowered to " + std::to_string(scale - 1) +
+                                "x: the graphics card did not keep up (Video page, Resolution).",
+                            NoticeKind::Info);
+              apply_settings();
+            }
+            load_from = renderer.gpu_load();
+            load_seconds = 0;
+          }
+        } else {
+          load_last = std::chrono::steady_clock::now();
+        }
+        if (g_audio_out) {
+          info.audio_ms = g_audio_out->queue_ms();
+          info.audio_underruns = g_audio_out->underruns();
+        }
+        info.textures = renderer.live_textures();
+        info.pipelines = renderer.live_pipelines();
+        info.texture_bytes = renderer.live_texture_bytes();
+        profiler.on_frame(info);
+        model.profile = profiler.live();
+      }
+      queue.give_back(std::move(frame));
+      if (dump_efb) save_efb_dump(shot_dir, number, efb_dump);
+      if (shoot && shot.width) {
+        std::error_code ec;
+        fs::create_directories(shot_dir, ec);
+        const fs::path path = shot_dir / ("frame_" + std::to_string(number) + ".png");
+        if (video::write_png(os::utf8(path), shot)) {
+          std::fprintf(stderr, "[vs4e] screenshot: %s\n", os::utf8(path).c_str());
+          if (shot_requested && use_menu) menu.notify("Screenshot saved: " + os::utf8(path.filename()));
+        } else if (shot_requested) {
+          os::notify_player("The screenshot could not be saved to " + os::utf8(shot_dir));
+        }
+        shot_requested = false;
+      }
+    }
+  }
+#endif
+
+  watch_for_hangs();
+  machine.run();
+  print_status("entry point returned");
+  return 0;
+}
+
+}  // namespace app

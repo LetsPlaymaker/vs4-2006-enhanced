@@ -1,0 +1,7 @@
+# decomp-toolkit project config for Virtua Striker 4 Ver.2006 (Export, GVSJ8P).
+# Paths are relative to the repository root; run dtk from there.
+# symbols.txt and splits.txt hold addresses and names only (no game data).
+object: orig/GVSJ8P/sys/main.dol
+hash: e8cda0ec26c4dca37a8173462b3d33c81436059f
+symbols: games/vs4/config/symbols.txt
+splits: games/vs4/config/splits.txt

@@ -1,0 +1,17 @@
+build/
+out/
+*.log
+# Nothing from the game: disc images, its files, the player's folders.
+/ISO/
+/user*/
+/toolchain/
+*.iso
+*.gcm
+*.dol
+*.rvz
+*.gcz
+*.wia
+*.ciso
+screenshots/
+crash-report*.txt
+hang-report*.txt
