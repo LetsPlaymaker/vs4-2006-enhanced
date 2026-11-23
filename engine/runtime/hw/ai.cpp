@@ -104,6 +104,17 @@ void AiDevice::reschedule() {
   });
 }
 
+void AiDevice::state(StateIO& io) {
+  io(control_);
+  io(volume_);
+  io(counter_);
+  io(counter_time_);
+  io(interrupt_timing_);
+  if (!io.loading() || io.failed()) return;
+  reschedule();
+  update_interrupts();
+}
+
 void AiDevice::update_interrupts() {
   hw_.set_interrupt(INT_AI, (control_ & CR_AIINT) && (control_ & CR_AIINTMSK));
 }

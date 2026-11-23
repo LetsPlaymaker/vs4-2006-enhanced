@@ -7,10 +7,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <random>
 
+#include "league.h"
+#include "menus.h"
 #include "names.h"
 #include "shirts.h"
+#include "teams.h"
 #include "os/reboot.h"
+#include "save_states.h"
 #include "ppc/memory.h"
 #include "triforce/io_ports.h"
 #include "triforce/vs4.h"
@@ -131,10 +136,35 @@ constexpr gekko::u16 kStart = 0x1000, kShortPass = 0x200, kLongPass = 0x100, kSh
 // The screens: selecting the country (one player, two players), the coach's
 // name and the card's management (with a card only).
 constexpr gekko::u32 kSelectCountry = 16, kSelectVsCountry = 17, kCoachName = 18, kManagement = 19;
+// The league's screens before a match (league.h): 38 its first (the number
+// of teams), 39 choosing the teams, 40 the table, 41 the match-up, 42 the
+// players' changes (37 is the league's start, passed at once). Each starts a
+// timer and moves on when it runs out (the first ones after 1260 frames, 21 s).
+// The match-up takes no button: here a pass, a shot or Start goes on.
+constexpr gekko::u32 kLeagueTop = 37, kLeagueTable = 40, kLeagueVersus = 41;
+constexpr gekko::u32 kLeagueRecord = kR13 - 0x428, kTableShown = 0x17C, kFrameCount = kR13 - 0xCC4;
 // The match's states: the set pieces, changing players, half time, continue,
 // name entry.
 constexpr gekko::u32 kThrowIn = 7, kGoalKick = 8, kCornerKick = 9, kFreeKick = 10, kPenaltyKick = 11;
 constexpr gekko::u32 kMemberChange = 12, kHalfTime = 16, kContinue = 20, kNameEntry = 28;
+// The title's opening (the logos and the advertising film, screens 2-7, 75 s
+// at start-up and again in each round of the title's loop): a pass or a shot
+// goes on to the title (screen 8) at once. Each of these screens goes on to
+// the next when its timer runs out, and what each one sets up as it starts
+// is needed later (straight from a logo to the film or the title, a game
+// cannot be started any more): the button ends their timers, so that they
+// all go by in a few frames. Start does the same there (in the game, it
+// started a game from the third logo on). On the title, its opening (the
+// logo comes in, the announcer calls the game's name: 225 frames, measured)
+// is not cut short; after it, and on the title loop's further screens, any
+// of these buttons is Start: with a credit (or free play) a game begins.
+constexpr gekko::u32 kMode = kR13 - 0xD00;          // MMD_*: 2 the title
+constexpr gekko::u32 kOpeningTimer = kR13 - 0xCDC;  // the opening's screen's timer
+constexpr gekko::u32 kTitleMode = 2, kFirstLogo = 2, kFilm = 7, kTitle = 8;
+constexpr gekko::u32 kTitleCall = 225;  // frames
+constexpr gekko::u16 kTitleButtons = kStart | kShortPass | kLongPass | kShoot;
+bool g_skipping = false;     // a button has ended the opening
+gekko::u32 g_title_frames = 0;  // since the title (screen 8) came
 constexpr gekko::u32 kNoRequest = 0x22;
 constexpr gekko::u32 kGoalReplay = 14;  // the match state of a replay (a goal's, see fn_8009472C)
 bool g_goal_replay = false;             // a goal's replay is under way (game thread)
@@ -160,7 +190,7 @@ int g_match_length_applied = 100;
 gekko::u32 g_match_times[kMatchTimeCount];  // the game's own, once read
 
 void apply_match_length(gekko::u8* base) {
-  const int percent = g_match_length.load(std::memory_order_relaxed);
+  int percent = g_match_length.load(std::memory_order_relaxed);
   if (percent == g_match_length_applied || ppc::load_be<gekko::u32>(base + kPlayState) != kNoPlayState) return;
   if (!g_match_times[0])
     for (int i = 0; i < kMatchTimeCount; ++i) g_match_times[i] = ppc::load_be<gekko::u32>(base + kMatchTimes + 4u * i);
@@ -215,20 +245,355 @@ void vs4_set_match_length(gekko::u8*, int percent) { g_match_length.store(percen
 
 void vs4_set_time_of_day(gekko::u8*, int time) { g_time_of_day.store(time, std::memory_order_relaxed); }
 
+// "COM strength" (Settings::com_level): -1 the game's own, else 0 to 4. The
+// COM's AI is made by fn_8015E764 (r5 its level: 0 to 4, or 5 "from the test
+// menu's difficulty and the round", as the Arcade Cup asks; the league asks
+// for the level the player chose, which stays).
+std::atomic<int> g_com_level{-1};
+
+void vs4_set_com_level(gekko::u8*, int level) { g_com_level.store(level, std::memory_order_relaxed); }
+
+// What these hooks keep of their own, in a save state (save_states.h): the
+// title's opening, a goal's replay, the match length put in force.
+void vs4_patches_state(hw::StateIO& io) {
+  io(g_skipping);
+  io(g_title_frames);
+  io(g_goal_replay);
+  io(g_match_length_applied);
+  io(g_match_times);
+  int operator_free_play = g_operator_free_play.load(std::memory_order_relaxed);
+  io(operator_free_play);
+  g_operator_free_play.store(operator_free_play, std::memory_order_relaxed);
+}
+
+PPC_FUNC(fn_8015E764) {
+  const int level = g_com_level.load(std::memory_order_relaxed);
+  if (ctx.gpr[5] == 5 && level >= 0 && level <= 4) ctx.gpr[5] = static_cast<gekko::u32>(level);
+  __imp__fn_8015E764(ctx, base);
+}
+
+void title_buttons(gekko::u8* base) {
+  const gekko::u32 screen = ppc::load_be<gekko::u32>(base + kScreen);
+  if (ppc::load_be<gekko::u32>(base + kMode) != kTitleMode || screen < kFirstLogo) {
+    g_skipping = false;
+    g_title_frames = 0;
+    return;
+  }
+  const bool opening = screen <= kFilm;
+  const bool calling = screen == kTitle && g_title_frames < kTitleCall;
+  if (screen == kTitle) ++g_title_frames;
+  else if (opening) g_title_frames = 0;
+  for (gekko::u32 player = 0; player < 2; ++player) {
+    const gekko::u32 at = kPressed + player * 0x14;
+    const gekko::u16 pressed = ppc::load_be<gekko::u16>(base + at);
+    if (!(pressed & kTitleButtons)) continue;
+    if (opening) g_skipping = true;
+    // Not yet (Start ends the opening, or waits for the call), or as Start.
+    const gekko::u16 now = opening || calling ? pressed & ~kStart : pressed | kStart;
+    ppc::store_be<gekko::u16>(base + at, now);
+  }
+  if (opening && g_skipping) ppc::store_be<gekko::u32>(base + kOpeningTimer, 0);
+  if (!opening) g_skipping = false;
+}
+
+// A match simulated by the game's own simulation (fn_800525CC: r3, r4 the
+// teams, r5 0, f1 1.0 as the qualifying groups' other matches have it; it
+// writes the result and each team's goals to bytes at r6, r7, r8). Called
+// from the guest's code, on a frame of its own below the caller's.
+void simulate_match(::ppc::Context& ctx, gekko::u8* base, int first, int second, int goals[2]) {
+  const ::ppc::Context saved = ctx;
+  const gekko::u32 sp = ctx.gpr[1] - 0x40;
+  ppc::store_be<gekko::u32>(base + sp, ctx.gpr[1]);  // the back chain
+  ctx.gpr[1] = sp;
+  ctx.gpr[3] = static_cast<gekko::u32>(first);
+  ctx.gpr[4] = static_cast<gekko::u32>(second);
+  ctx.gpr[5] = 0;
+  ctx.gpr[6] = sp + 0xA;
+  ctx.gpr[7] = sp + 0x8;
+  ctx.gpr[8] = sp + 0x9;
+  ctx.fpr[1].fill(1.0);
+  fn_800525CC(ctx, base);
+  goals[0] = base[sp + 0x8];
+  goals[1] = base[sp + 0x9];
+  ctx = saved;
+}
+
+// The league's COM against COM (league.h): a shot on the table simulates
+// the next match, Start while one is watched leaves it; either goes to the
+// match's end screen (44).
+// The league's end: "Winner!", then the champion's name (frames after the
+// table came; the match's start leaves 130 frames between a name and the
+// next word, the calls being about a second long).
+constexpr gekko::u32 kWinnerCallAt = 0x1E, kChampionCallAt = 0x5A, kChampionCallGap = 0x50;
+void league_skip(::ppc::Context& ctx, gekko::u8* base) {
+  // The league's end (league.h): its buttons, and "Winner!" for the champion.
+  if (vs4_league::end_button(base) == vs4_league::End::new_league) {
+    const ::ppc::Context saved = ctx;
+    ctx.gpr[3] = 38;  // the league's first screen
+    fn_80051CD0(ctx, base);
+    ctx = saved;
+  }
+  if (vs4_league::end_call_due(base)) {
+    // fn_8008EF0C: a call (r3) after a delay (r4, frames).
+    auto call = [&](gekko::u32 sound, gekko::u32 delay) {
+      const ::ppc::Context saved = ctx;
+      ctx.gpr[3] = sound;
+      ctx.gpr[4] = delay;
+      fn_8008EF0C(ctx, base);
+      ctx = saved;
+    };
+    call(0xA9040200, kWinnerCallAt);
+    int teams[8];
+    const int n = std::min(vs4_league::champion_teams(base, teams), 4);
+    for (int i = 0; i < n; ++i)
+      if (const gekko::u32 name = vs4_teams::name_call(base, teams[i])) call(name, kChampionCallAt + kChampionCallGap * static_cast<gekko::u32>(i));
+  }
+  const vs4_league::Skip skip = vs4_league::com_button(base);
+  if (skip == vs4_league::Skip::none) return;
+  if (skip == vs4_league::Skip::leave) {
+    // The score so far, each simulated goal kept as likely as the time left.
+    int so_far[2], whole[2];
+    double left = 0;
+    vs4_league::score_so_far(base, so_far, &left);
+    simulate_match(ctx, base, vs4_league::side_team(base, 0), vs4_league::side_team(base, 1), whole);
+    static std::mt19937 random{std::random_device{}()};
+    std::bernoulli_distribution keep(std::clamp(left, 0.0, 1.0));
+    for (int side = 0; side < 2; ++side)
+      for (int g = 0; g < whole[side]; ++g) so_far[side] += keep(random) ? 1 : 0;
+    vs4_league::set_skip_score(so_far[0], so_far[1]);
+  }
+  const ::ppc::Context saved = ctx;
+  ctx.gpr[3] = 44;  // the match's end
+  fn_80051CD0(ctx, base);
+  ctx = saved;
+}
+
+// The markers' labels in the league (recomp.toml, league.h): "lbz r0, 6/7(r29)".
+PPC_HOOK(Vs4MarkerLabelFirst) {
+  ctx.gpr[0] = vs4_league::marker_human(base, 0, base[ctx.gpr[29] + 6]);
+}
+
+PPC_HOOK(Vs4MarkerLabelSecond) {
+  ctx.gpr[0] = vs4_league::marker_human(base, 1, base[ctx.gpr[29] + 7]);
+}
+
+// The league's table (league.h). Its order after each match (r3 the table).
+PPC_FUNC(fn_8017F620) {
+  const gekko::u32 table = static_cast<gekko::u32>(ctx.gpr[3]);
+  __imp__fn_8017F620(ctx, base);
+  vs4_league::after_sort(base, table);
+}
+
+// Its drawing (fn_80161620, r31 the league, r19 the row, 0 the headings, r18
+// its x, r20 its y). A cell (fn_80189D78: r3 x, r4 y, r5 the text, r8 r9 its
+// size) of a champion's row is yellow; the second column names the COM "C",
+// the results' headings are the teams' codes.
+constexpr gekko::u32 kTableDrawRows = 0x80161744, kTableDrawEnd = 0x80161A30;
+constexpr gekko::u32 kTableDrawPlayer = 0x8016184C;  // the second column's cell (league.h)
+constexpr gekko::u32 kTableDrawColumn = 0x8016192C;  // a results column's heading (r25 its column)
+PPC_FUNC(fn_80189D78) {
+  if (ctx.lr == kTableDrawColumn && ctx.gpr[19] == 0)
+    ctx.gpr[5] = vs4_league::column_text(base, static_cast<gekko::u32>(ctx.gpr[31]), static_cast<int>(ctx.gpr[25]),
+                                         static_cast<gekko::u32>(ctx.gpr[5]));
+  else if (ctx.lr == kTableDrawPlayer)
+    ctx.gpr[5] = vs4_league::player_text(base, static_cast<gekko::u32>(ctx.gpr[31]), static_cast<int>(ctx.gpr[19]),
+                                         static_cast<gekko::u32>(ctx.gpr[5]));
+  else if (ctx.lr >= kTableDrawRows && ctx.lr <= kTableDrawEnd)
+    ctx.gpr[5] = vs4_league::champion_cell(base, static_cast<gekko::u32>(ctx.gpr[31]), static_cast<int>(ctx.gpr[19]),
+                                           static_cast<gekko::u32>(ctx.gpr[5]));
+  __imp__fn_80189D78(ctx, base);
+}
+
+// Before its goal difference: the column of goals scored (recomp.toml makes the
+// results' columns 48 wide, not 52, and the table 0x26 wider for it).
+PPC_HOOK(Vs4TableGoalsFor) {
+  constexpr gekko::u32 kWidth = 0x26;
+  const ::ppc::Context saved = ctx;
+  ctx.gpr[3] = saved.gpr[18];
+  ctx.gpr[4] = saved.gpr[20];
+  ctx.gpr[5] = vs4_league::goals_for_text(base, static_cast<gekko::u32>(saved.gpr[31]), static_cast<int>(saved.gpr[19]));
+  ctx.gpr[6] = 0;
+  ctx.gpr[7] = 1;
+  ctx.gpr[8] = kWidth;
+  ctx.gpr[9] = 0x1C;
+  ctx.lr = 0;
+  fn_80189D78(ctx, base);
+  ctx = saved;
+  ctx.gpr[18] = static_cast<gekko::u32>(static_cast<gekko::s16>(saved.gpr[18] + kWidth));
+}
+
+// The line below the table once all matches are played ("addi r3, r27,
+// 0x1E8", r27 the texts, r31 the league): the champion and the buttons.
+PPC_HOOK(Vs4TableEndText) {
+  const gekko::u32 league = static_cast<gekko::u32>(ctx.gpr[31]);
+  int places[8];
+  const int count = vs4_league::champion_places(base, places);
+  std::vector<std::string> names;
+  const gekko::u32 records = ppc::load_be<gekko::u32>(base + league + 0x178);  // the places, 0x68 bytes each
+  const ::ppc::Context saved = ctx;
+  for (int i = 0; i < count && records; ++i) {
+    ctx.gpr[3] = records + static_cast<gekko::u32>(places[i]) * 0x68 + 0xC;
+    fn_801BB02C(ctx, base);  // its team's name (as the table's TEAM)
+    const gekko::u32 at = static_cast<gekko::u32>(ctx.gpr[3]);
+    names.emplace_back(reinterpret_cast<const char*>(base + at), at ? strnlen(reinterpret_cast<const char*>(base + at), 22) : 0);
+  }
+  ctx = saved;
+  ctx.gpr[3] = vs4_league::end_text(base, names);
+}
+
+
+// The match's end screen's exit puts the match in the league's table: a
+// simulated one's score first (league.h). Leaving the table the match was set
+// up (its teams), so a simulated one is simulated here.
+
+// A line of text is drawn (r3 the text): the top row of a screen made nicer is
+// drawn yellow (menus.h; the text's colour at 8048DD88, RGBA).
+PPC_FUNC(fn_800882F8) {
+  const bool yellow = vs4_menus::heading(base);
+  const gekko::u32 colour = ppc::load_be<gekko::u32>(base + 0x8048DD88);
+  if (yellow) ppc::store_be<gekko::u32>(base + 0x8048DD88, 0xFFE02800u | (colour & 0xFF));
+  __imp__fn_800882F8(ctx, base);
+  if (yellow) ppc::store_be<gekko::u32>(base + 0x8048DD88, colour);
+}
+
+
+// A replay's display (fn_8016D688, the match display's for replays: "REPLAY",
+// the goal's scorer and rating) also showed, for each side a person plays,
+// its tactics (fn_8016F840, one call a row) and the name of the player on the
+// ball (fn_80167AB4), as during play: in a replay they are left out.
+constexpr gekko::u32 kReplayDisplay = 0x8016D688, kReplayDisplayEnd = 0x8016E120;
+bool in_replay_display(const ::ppc::Context& ctx) { return ctx.lr > kReplayDisplay && ctx.lr < kReplayDisplayEnd; }
+
+PPC_FUNC(fn_8016F840) {
+  if (in_replay_display(ctx)) return;
+  __imp__fn_8016F840(ctx, base);
+}
+
+PPC_FUNC(fn_80167AB4) {
+  if (in_replay_display(ctx)) return;
+  __imp__fn_80167AB4(ctx, base);
+}
+
+// Their panels are animations of the match display's layout (4): the
+// replay's display switches on the name's (0x1A, 0x1B) and the tactics' (0x26
+// to 0x2F) each frame (fn_8011BA1C and others), and the panels' frames (0x17
+// to 0x19, 0x34 to 0x39) stay on from the play's display (fn_8016FDC4, which
+// switches them all off first and on again). Switched off after it
+// (fn_8011BDEC).
+void lower_panels_off(::ppc::Context& ctx, gekko::u8* base) {
+  const ::ppc::Context saved = ctx;
+  for (gekko::u32 animation : {0x17u, 0x18u, 0x19u, 0x1Au, 0x1Bu, 0x26u, 0x27u, 0x28u, 0x29u, 0x2Au, 0x2Bu, 0x2Cu, 0x2Du, 0x2Eu,
+                               0x2Fu, 0x34u, 0x35u, 0x36u, 0x37u, 0x38u, 0x39u}) {
+    ctx.gpr[3] = 4;
+    ctx.gpr[4] = animation;
+    fn_8011BDEC(ctx, base);
+  }
+  ctx = saved;
+}
+
+PPC_FUNC(fn_8016D688) {
+  __imp__fn_8016D688(ctx, base);
+  lower_panels_off(ctx, base);
+}
+
+// After a goal (PMD_Goal, 13), while the players celebrate, the match display
+// (fn_801704DC: the scoreboard, then from 801707C8 the lower part,
+// fn_8016FDC4: tactics, names, radar) shows only the scoreboard, as a replay
+// does: the lower part is left out and its panels switched off.
+constexpr gekko::u32 kGoal = 13;
+PPC_FUNC(fn_8016FDC4) {
+  if (ctx.lr == 0x801707CCu && ppc::load_be<gekko::u32>(base + kPlayState) == kGoal) {
+    lower_panels_off(ctx, base);
+    return;
+  }
+  __imp__fn_8016FDC4(ctx, base);
+}
+
+// Skipping a replay, the cheers or the draw (fn_800774B8, r3 the side whose
+// person may skip; true if one pressed a pass or a shot): in a league match
+// any person playing may (league.h).
+PPC_FUNC(fn_800774B8) {
+  __imp__fn_800774B8(ctx, base);
+  if (static_cast<gekko::s8>(ctx.gpr[3]) == 0 && vs4_league::person_skips(base)) ctx.gpr[3] = 1;
+}
+
+// The highlights after the final whistle (PMD_GoalRush's update) end on the
+// winner's player's pass or shot: in a league match any person's is put to
+// both players for it (league.h).
+PPC_FUNC(fn_80070210) {
+  const gekko::u16 buttons = vs4_league::skip_buttons(base);
+  if (!buttons) {
+    __imp__fn_80070210(ctx, base);
+    return;
+  }
+  gekko::u16 was[2];
+  for (gekko::u32 player = 0; player < 2; ++player) {
+    was[player] = ppc::load_be<gekko::u16>(base + kPressed + player * 0x14);
+    ppc::store_be<gekko::u16>(base + kPressed + player * 0x14, static_cast<gekko::u16>(was[player] | buttons));
+  }
+  __imp__fn_80070210(ctx, base);
+  for (gekko::u32 player = 0; player < 2; ++player) ppc::store_be<gekko::u16>(base + kPressed + player * 0x14, was[player]);
+}
+
+// The announcer's call on the winner's cheers (league.h): the league's own,
+// queued as the game queues its (fn_8008EF0C, r4 0x1E frames).
+PPC_FUNC(fn_8006B324) {
+  const gekko::u32 call = vs4_league::winner_call(base);
+  if (!call) {
+    __imp__fn_8006B324(ctx, base);
+    return;
+  }
+  ctx.gpr[3] = call;
+  ctx.gpr[4] = 0x1E;
+  fn_8008EF0C(ctx, base);
+}
+
+PPC_FUNC(fn_8015F8C4) {
+  if (vs4_league::skip_wanted_whole()) {
+    int goals[2];
+    simulate_match(ctx, base, vs4_league::side_team(base, 0), vs4_league::side_team(base, 1), goals);
+    vs4_league::set_skip_score(goals[0], goals[1]);
+  }
+  vs4_league::before_end_exit(base);
+  __imp__fn_8015F8C4(ctx, base);
+}
+
 // The main loop (see kScreenTimer): the screens where the player chooses,
 // and the TIME shown while changing players, wait. Between matches, the match
-// length is put in place (see kMatchTimes).
+// length is put in place (see kMatchTimes). The title's opening can be
+// skipped, and on the title any button starts (see kFilm).
 PPC_FUNC(fn_80051D18) {
+  // Save states are taken and put back here, at the top of a frame
+  // (save_states.h): every other guest thread waits in the same place then.
+  save_states::frame_point(ctx);
+  vs4_names::on_frame(base);
+  title_buttons(base);
+  vs4_league::on_frame(base);
+  league_skip(ctx, base);
   apply_match_length(base);
   if (ppc::load_be<gekko::u32>(base + kPlayState) != kGoalReplay) g_goal_replay = false;  // see fn_8009472C
   if (!g_time_limits.load(std::memory_order_relaxed)) {
     const gekko::u32 screen = ppc::load_be<gekko::u32>(base + kScreen);
     if (screen == kSelectCountry || screen == kSelectVsCountry || screen == kCoachName || screen == kManagement)
       hold(base, kScreenTimer, kConfirmed);
+    else if (screen >= kLeagueTop && screen <= kLeagueTable) {
+      hold(base, kScreenTimer, 0);
+      // The table (fn_8015FE98) also goes on by itself 900 frames after it
+      // came (the frame count at r13-0xCC4 against the league's +0x17C, set
+      // as it comes): its start moves on with the count.
+      const gekko::u32 league = ppc::load_be<gekko::u32>(base + kLeagueRecord);
+      if (screen == kLeagueTable && league)
+        ppc::store_be<gekko::u32>(base + league + kTableShown, ppc::load_be<gekko::u32>(base + kFrameCount));
+    }
+    else if (screen == kLeagueVersus) {
+      if ((pressed(base, 0) | pressed(base, 1)) & (kStart | kShortPass | kLongPass | kShoot)) set_timer(base, kScreenTimer, 1);
+      else hold(base, kScreenTimer, 0);
+    }
     else if (ppc::load_be<gekko::u32>(base + kPlayState) == kMemberChange &&
-             ppc::load_be<gekko::u32>(base + kPlayersDone) != 1)
+             ppc::load_be<gekko::u32>(base + kPlayersDone) != 1 && (human(base, 0) || human(base, 1)))
       hold(base, kScreenTimer, 0);
   }
+  vs4_menus::before_update(ctx, base);
   __imp__fn_80051D18(ctx, base);
 }
 
@@ -241,8 +606,11 @@ PPC_FUNC(fn_80051D18) {
 // continuing. A set piece (throw-in, goal kick, corner, free kick, penalty)
 // waits too: the game takes a person's at the end of its timer (6 s) by
 // itself; the computer takes its own when it chooses, whatever the timer.
+// A match nobody plays (the league's COM against COM, watched) keeps the
+// game's own timers: nobody would press on at the half time.
 PPC_FUNC(fn_80075EE4) {
-  if (!g_time_limits.load(std::memory_order_relaxed) &&
+  vs4_league::before_match_frame(base);
+  if (!g_time_limits.load(std::memory_order_relaxed) && (human(base, 0) || human(base, 1)) &&
       ppc::load_be<gekko::u32>(base + kPlayRequest) == kNoRequest) {
     switch (ppc::load_be<gekko::u32>(base + kPlayState)) {
       case kMemberChange:
@@ -455,12 +823,30 @@ PPC_FUNC(fn_80090C00) {
 }
 
 PPC_FUNC(fn_8008E3F0) {  // the music (r3): the check has been made
+  vs4_league::before_music(base, static_cast<gekko::u32>(ctx.lr), &ctx.gpr[3]);
   if (g_start_forced) {
     unforce_best(base, g_start_was);
     g_start_forced = false;
   }
   __imp__fn_8008E3F0(ctx, base);
 }
+
+// The main menu's music (the team select's: Start on the title goes through
+// the team select, league.h, and its music goes on) is stopped (fn_8008ECC8,
+// both music streams at once) as a mode starts: from the main menu, the
+// league's (10, from 80050B04: its screens were silent until the match) and
+// the team select's (3, the Arcade Cup's, from 8005101C). Coming from the
+// main menu (the mode before, r13-0xCFC, 7) it goes on, until the match's
+// own music.
+constexpr gekko::u32 kModeBefore = kR13 - 0xCFC, kStartMenuMode = 7;
+PPC_FUNC(fn_8008ECC8) {
+  const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  const bool mode_start = from == 0x80050B08u || from == 0x80051020u;
+  if (mode_start && ppc::load_be<gekko::u32>(base + kModeBefore) == kStartMenuMode) return;
+  __imp__fn_8008ECC8(ctx, base);
+}
+
+
 
 PPC_FUNC(fn_800726C4) {
   const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
@@ -516,24 +902,48 @@ PPC_FUNC(fn_801397C4) {
 // drawn; the seconds, the time to choose and the buttons stay as they are.
 constexpr gekko::u32 kLayouts = 0x8042D388, kMatchLayout = 4, kScene = kR13 + 0x46C;
 constexpr gekko::u32 kHintPanels[] = {0x65, 0x66};
+// At a free kick also the goalkeeper's panel ("P1 GK" / "P2 GK", the lever
+// that moves him), 0x69 and 0x6A, set up with the others (fn_8016E344).
+constexpr gekko::u32 kKeeperPanels[] = {0x69, 0x6A};
+constexpr gekko::u32 kHintSeconds[] = {0x67, 0x68};
 std::atomic<bool> g_button_hints{true};
 
 void vs4_set_button_hints(gekko::u8*, bool on) { g_button_hints.store(on, std::memory_order_relaxed); }
 
-// Whether `part` is one of the match layout's hint panels.
-bool hint_panel(const gekko::u8* base, gekko::u32 part) {
+// Which of the match layout's parts in `list` (one per side) `part` is: its
+// side (0 left, the home side; 1 right), -1 none.
+int match_part(const gekko::u8* base, gekko::u32 part, const gekko::u32 (&list)[2]) {
   const gekko::u32 scene = ppc::load_be<gekko::u32>(base + kScene);
-  if (!scene) return false;
+  if (!scene) return -1;
   const gekko::u32 object = scene + 0x40u * base[kLayouts + 12 * kMatchLayout + 1];
   const gekko::u32 parts = ppc::load_be<gekko::u32>(base + object + 8);
   const gekko::u32 count = ppc::load_be<gekko::u32>(base + object + 0xC);
-  for (const gekko::u32 panel : kHintPanels)
-    if (panel < count && part == parts + 0x80u * panel) return true;
-  return false;
+  for (int side = 0; side < 2; ++side)
+    if (list[side] < count && part == parts + 0x80u * list[side]) return side;
+  return -1;
+}
+
+// A hint panel (the buttons', the goalkeeper's): its side, -1 none.
+int hint_panel(const gekko::u8* base, gekko::u32 part) {
+  const int side = match_part(base, part, kHintPanels);
+  return side >= 0 ? side : match_part(base, part, kKeeperPanels);
+}
+
+// A side the COM plays (its controller, +0x48 of the side's part of the
+// match, 0x18 apart: 2) has no hints: in the league the game counts the
+// COM's side as a player's and showed them (e.g. its goalkeeper's at a free
+// kick against it), nor its seconds.
+bool com_side(const gekko::u8* base, int side) {
+  const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+  return match && ppc::load_be<gekko::u32>(base + match + 0x18u * static_cast<gekko::u32>(side) + 0x48) == 2;
 }
 
 PPC_FUNC(fn_80236558) {
-  if (!g_button_hints.load(std::memory_order_relaxed) && hint_panel(base, static_cast<gekko::u32>(ctx.gpr[3]))) return;
+  const int side = hint_panel(base, static_cast<gekko::u32>(ctx.gpr[3]));
+  if (side >= 0 && (!g_button_hints.load(std::memory_order_relaxed) || com_side(base, side))) return;
+  // The COM's side's seconds to choose, too.
+  const int seconds = match_part(base, static_cast<gekko::u32>(ctx.gpr[3]), kHintSeconds);
+  if (seconds >= 0 && com_side(base, seconds)) return;
   __imp__fn_80236558(ctx, base);
 }
 
@@ -594,10 +1004,12 @@ PPC_FUNC(fn_80036018) {
 }
 
 // The game gets its table of players (personal_data.tbb, the 7th table of its
-// loaded "excel" files) and keeps where it is at 80683F60: the names in it
-// can be the player's own ("Edited data", names.h).
+// loaded "excel" files) and keeps where it is at 80683F60: it gets one with
+// room for the new teams (teams.h), and the names in it can be the player's
+// own ("Edited data", names.h).
 PPC_FUNC(fn_8006AE20) {
   __imp__fn_8006AE20(ctx, base);
+  vs4_teams::on_players_loaded(base);
   if (const gekko::u32 table = ppc::load_be<gekko::u32>(base + 0x80683F60u)) vs4_names::on_table_loaded(base, table);
 }
 
@@ -641,5 +1053,245 @@ PPC_FUNC(fn_800DBBE0) {
 }
 
 
+}  // namespace guest
+
+namespace guest {
+// More teams (teams.h). The game loads its countries and builds the team
+// select's lists from them (fn_801844E4 calls fn_801840E0): with the tables of
+// 128 made, the lists are built again, the new teams in them.
+PPC_FUNC(fn_801844E4) {
+  __imp__fn_801844E4(ctx, base);
+  vs4_teams::on_countries_loaded(base);
+  fn_801840E0(ctx, base);
+}
+
+PPC_FUNC(fn_801840E0) {
+  __imp__fn_801840E0(ctx, base);
+  vs4_teams::after_select_lists(base);
+}
+
+// A team's name in the game's other script: r4 the team (fn_801BAFE8), or the
+// team at +4 of r3's record (fn_801BB02C). The game has none for 72 on.
+PPC_FUNC(fn_801BAFE8) {
+  if (const gekko::u32 name = vs4_teams::japanese_name(base, static_cast<int>(ctx.gpr[4]))) {
+    ctx.gpr[3] = name;
+    return;
+  }
+  __imp__fn_801BAFE8(ctx, base);
+}
+
+// A league match ends as two players' would (league.h): no "QUALIFIED", no
+// "YOU LOSE".
+PPC_FUNC(fn_8006C0AC) {
+  __imp__fn_8006C0AC(ctx, base);
+  vs4_league::after_result(base);
+}
+
+PPC_FUNC(fn_8006BF44) {
+  __imp__fn_8006BF44(ctx, base);
+  vs4_league::after_result(base);
+}
+
+// The league's team choice skips the step of the ghost to record (league.h),
+// going on and back.
+PPC_FUNC(fn_801BC4AC) {
+  const gekko::u32 steps = static_cast<gekko::u32>(ctx.gpr[3]);
+  __imp__fn_801BC4AC(ctx, base);
+  if (ctx.gpr[3] == 0 && vs4_league::after_step(base, steps)) {
+    ctx.gpr[3] = steps;
+    __imp__fn_801BC4AC(ctx, base);
+  }
+}
+
+PPC_FUNC(fn_801BC270) {
+  const gekko::u32 steps = static_cast<gekko::u32>(ctx.gpr[3]);
+  __imp__fn_801BC270(ctx, base);
+  if (ctx.gpr[3] == 0 && vs4_league::after_step(base, steps)) {
+    ctx.gpr[3] = steps;
+    __imp__fn_801BC270(ctx, base);
+  }
+}
+
+// The team a league place stands for (fn_801BAD18, r3 the place's record,
+// the team at +4; 65-71 a random one of a region): the game's gives Japan (0)
+// for 72 on, so a new team would play as Japan.
+PPC_FUNC(fn_801BAD18) {
+  const int team = static_cast<int>(ppc::load_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[3]) + 4));
+  if (vs4_teams::is_new(team)) {
+    ctx.gpr[3] = static_cast<gekko::u32>(team);
+    return;
+  }
+  __imp__fn_801BAD18(ctx, base);
+}
+
+PPC_FUNC(fn_801BB02C) {
+  const int team = static_cast<int>(ppc::load_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[3]) + 4));
+  if (const gekko::u32 name = vs4_teams::japanese_name(base, team)) {
+    ctx.gpr[3] = name;
+    return;
+  }
+  __imp__fn_801BB02C(ctx, base);
+}
+
+// A match's kit files load as objects (r3): recomp.toml makes the two places
+// that load the teams' ask for team + 0x200 (the kit) and team + 0x300 (its
+// numbers); here they become the game's team + 1 and team + 0x42, or for a new
+// team the referee's (64) with the team's code lent to it.
+PPC_FUNC(fn_8005FAEC) {
+  const gekko::u32 object = static_cast<gekko::u32>(ctx.gpr[3]);
+  if (object < 0x200) {
+    __imp__fn_8005FAEC(ctx, base);
+    return;
+  }
+  const bool numbers = object >= 0x300;
+  const int team = static_cast<int>(object - (numbers ? 0x300 : 0x200));
+  const bool lent = vs4_teams::lend_code(base, team);
+  const int as = lent ? 64 : team;
+  ctx.gpr[3] = static_cast<gekko::u32>(numbers ? as + 0x42 : as + 1);
+  __imp__fn_8005FAEC(ctx, base);
+  if (lent) vs4_teams::restore_code(base);
+}
+
+// The pictures and layouts the game loads by number: their table is moved to
+// spare memory (recomp.toml) and made before its first use (teams.h).
+PPC_FUNC(fn_8011BE74) {
+  vs4_teams::make_resources(base);
+  __imp__fn_8011BE74(ctx, base);
+}
+
+PPC_FUNC(fn_8011DE6C) {
+  vs4_teams::make_resources(base);
+  __imp__fn_8011DE6C(ctx, base);
+}
+
+PPC_FUNC(fn_8011E0AC) {
+  vs4_teams::make_resources(base);
+  __imp__fn_8011E0AC(ctx, base);
+}
+
+// The team select list's flags (teams.h): its layout once bound, and the
+// rows' flags set before a player's list is drawn.
+PPC_FUNC(fn_80237E28) {
+  const gekko::u32 data = static_cast<gekko::u32>(ctx.gpr[4]);
+  __imp__fn_80237E28(ctx, base);
+  vs4_teams::on_layout_bound(base, data);
+}
+
+// The statistics board's codes of the new teams (teams.h).
+PPC_FUNC(fn_80237420) {
+  vs4_teams::before_node_drawn(base, static_cast<gekko::u32>(ctx.gpr[3]), ctx.fpr[1].d0());
+  __imp__fn_80237420(ctx, base);
+  vs4_teams::after_node_drawn();
+}
+
+PPC_FUNC(fn_80237D98) {
+  const gekko::u32 layout = static_cast<gekko::u32>(ctx.gpr[3]), out = static_cast<gekko::u32>(ctx.gpr[4]);
+  const gekko::u32 cell = static_cast<gekko::u32>(ctx.gpr[5]);
+  __imp__fn_80237D98(ctx, base);
+  vs4_teams::after_cell_picked(base, layout, cell, out);
+  vs4_league::after_cell_picked(base, out);
+}
+
+PPC_FUNC(fn_801716B8) {
+  vs4_teams::before_list_drawn(base, static_cast<gekko::u32>(ctx.gpr[3]), static_cast<gekko::s16>(ctx.gpr[4]));
+  __imp__fn_801716B8(ctx, base);
+}
+
+// Scrolling a team select tab of more than 10 teams (teams.h): the cursor of
+// the team list (moved at 800CA838 and 800CA880, r4 the row) and the game
+// looking for a team's place (fn_80183FB8, r3 the team).
+PPC_FUNC(fn_800C8C60) {
+  const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  const gekko::u32 row_at = static_cast<gekko::u32>(ctx.gpr[4]);
+  const bool list = from == 0x800CA83Cu || from == 0x800CA884u;
+  const int before = list ? static_cast<int>(ppc::load_be<gekko::u32>(base + row_at)) : 0;
+  int before_grid = 0;
+  const bool grid_column = from == 0x801BB1A8u, grid_row = from == 0x801BB1C4u;  // the league's country grid
+  if (grid_column || grid_row) before_grid = static_cast<int>(ppc::load_be<gekko::u32>(base + row_at + (grid_column ? 4 : 0)));
+  if (grid_row) ctx.gpr[6] = vs4_league::kGridRows - 1;  // its last row
+  __imp__fn_800C8C60(ctx, base);
+  if (list) vs4_teams::after_cursor_moved(base, row_at, before);
+  if (from == 0x80160AD0u) vs4_league::after_top_cursor(base, row_at);
+  if (grid_column || grid_row) vs4_league::after_grid_cursor(base, grid_row ? row_at - 4 : row_at, grid_row, before_grid);
+  vs4_teams::refresh_icons(base);
+}
+
+// The league's country grid (league.h): its cells' teams from the tabs' whole
+// lists, no row of regions. fn_801BAF30 (r4 column, r5 row): the team;
+// fn_801BAEF0: whether the cell has one; fn_801BAF84 (r3 a place's record):
+// the place takes the cell's team (+4); fn_801BADE8 (r3 the record, r4 and
+// r5 where to put the column and row): the cell of the place's team. The
+// drawing asks fn_80183FAC (r3 the column) how many rows have a team.
+PPC_FUNC(fn_801BAF30) {
+  ctx.gpr[3] = static_cast<gekko::u32>(std::max(vs4_league::grid_team(static_cast<int>(ctx.gpr[4]), static_cast<int>(ctx.gpr[5])), 0));
+}
+
+PPC_FUNC(fn_801BAEF0) {
+  ctx.gpr[3] = vs4_league::grid_team(static_cast<int>(ctx.gpr[4]), static_cast<int>(ctx.gpr[5])) >= 0 ? 1 : 0;
+}
+
+PPC_FUNC(fn_801BAF84) {
+  const int team = vs4_league::grid_team(static_cast<int>(ctx.gpr[4]), static_cast<int>(ctx.gpr[5]));
+  ppc::store_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[3]) + 4, static_cast<gekko::u32>(std::max(team, 0)));
+}
+
+PPC_FUNC(fn_801BADE8) {
+  int column = 0, row = 0;
+  vs4_league::grid_find(static_cast<int>(ppc::load_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[3]) + 4)), &column, &row);
+  ppc::store_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[4]), static_cast<gekko::u32>(column));
+  ppc::store_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[5]), static_cast<gekko::u32>(row));
+}
+
+PPC_FUNC(fn_80183FAC) {
+  if (static_cast<gekko::u32>(ctx.lr) == 0x801BB0C8u) {
+    ctx.gpr[3] = static_cast<gekko::u32>(std::min(vs4_teams::tab_size(static_cast<gekko::s8>(ctx.gpr[3])), vs4_league::kGridRows));
+    return;
+  }
+  __imp__fn_80183FAC(ctx, base);
+}
+
+PPC_FUNC(fn_80183FB8) {
+  vs4_teams::before_find(base, static_cast<gekko::s8>(ctx.gpr[3]));
+  __imp__fn_80183FB8(ctx, base);
+}
+
+PPC_FUNC(fn_80057330) {
+  vs4_teams::before_qualifying();
+  __imp__fn_80057330(ctx, base);
+}
+
+// A qualifying group (teams.h): the new teams of its confederation play in it.
+PPC_FUNC(fn_80056FBC) {
+  const gekko::u32 list = static_cast<gekko::u32>(ctx.gpr[4]);
+  const int count = static_cast<gekko::s8>(ctx.gpr[3]);
+  int n = 0;
+  const gekko::u32 ours = vs4_teams::group_with_new_teams(base, list, count, &n);
+  if (!ours) {
+    __imp__fn_80056FBC(ctx, base);
+    return;
+  }
+  ctx.gpr[3] = static_cast<gekko::u32>(n);
+  ctx.gpr[4] = ours;
+  __imp__fn_80056FBC(ctx, base);
+  vs4_teams::group_played(base, ours, list, count);
+}
+
+// A voice is queued (r3 its sound, r4 > 0). The new teams have no call of
+// their name (sound 0): nothing is said.
+PPC_FUNC(fn_8008EF0C) {
+  if (static_cast<gekko::u32>(ctx.gpr[3]) == 0) return;
+  __imp__fn_8008EF0C(ctx, base);
+}
+
+// The unused countries' numbers (teams.h): fn_800B03F0 makes a side's shirt
+// numbers from the numbers file the loader holds ([r13-0xC18]+4).
+PPC_FUNC(fn_800B03F0) {
+  const gekko::u32 loader = ppc::load_be<gekko::u32>(base + kR13 - 0xC18);
+  if (loader) vs4_teams::before_numbers(base, ppc::load_be<gekko::u32>(base + loader + 4));
+  __imp__fn_800B03F0(ctx, base);
+}
+}  // namespace guest
+
+namespace guest {
 }  // namespace guest
 

@@ -89,6 +89,13 @@ struct Settings {
   // The names on the players' backs (Virtua Striker 4): false the country as
   // the game has it, true each player's own name in its place.
   bool shirt_names = false;
+  // The title's and team select's music of the game's 2005 release (Virtua
+  // Striker 4: from the player's Rev A image beside the game's, if there).
+  bool music_2005 = false;
+  // The COM's strength in the Arcade Cup (Virtua Striker 4): -1 the game's
+  // own (from the test menu's difficulty and the round), else a level of
+  // 0 (weakest) to 4, as the league lets the player choose for its COMs.
+  int com_level = -1;
   bool pause_in_menu = true;         // the game pauses while the menu is open
   bool pause_in_background = false;  // ... and while its window is not the active one
   bool first_run_hint = true;   // show the hint about coins and the menu (once, then false)

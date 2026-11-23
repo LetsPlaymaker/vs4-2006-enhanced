@@ -50,6 +50,21 @@ class PiDevice : public Device {
   using Device::Device;
   const char* name() const override { return "PI"; }
 
+  void state(StateIO& io) override {
+    io(hw_.pi_cause_);
+    io(hw_.pi_mask_);
+    io(hw_.fifo_base_);
+    io(hw_.fifo_end_);
+    io(hw_.fifo_wptr_);
+    io(hw_.gather_buffer_);
+    io(hw_.gather_count_);
+    io(error_cause_);
+    io(error_address_);
+    io(reset_code_);
+    io(unknown_);
+    io(bus_strength_);
+  }
+
   u32 read(u32 offset, u32 size) override {
     const u32 v = read32(offset & ~3u);
     if (size == 4) return v;
@@ -158,6 +173,30 @@ Hardware::~Hardware() {
 #ifdef _WIN32
   if (timer_wake_) CloseHandle(timer_wake_);
 #endif
+}
+
+void Hardware::state(StateIO& io) {
+  std::lock_guard lock(mutex_);
+  io.section("hardware");
+  u64 tb = timebase();
+  u32 dec = decrementer();
+  bool dec_pending = dec_pending_;
+  io(tb);
+  io(dec);
+  io(dec_pending);
+  if (io.loading() && !io.failed()) {
+    tb_origin_ = clock_ticks() - tb;
+    set_decrementer(dec);
+    dec_pending_ = dec_pending;
+  }
+  for (auto& d : devices_) {
+    io.section(d->name());
+    d->state(io);
+  }
+  if (io.loading() && !io.failed()) {
+    update_pending();
+    wake_timer();
+  }
 }
 
 void Hardware::map(u32 block_base, u32 size, std::unique_ptr<Device> device) {

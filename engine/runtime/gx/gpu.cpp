@@ -229,6 +229,34 @@ std::span<const u8> Gpu::read_display_list(void* context, u32 address, u32 size)
 
 u32 Gpu::distance() const { return rw_distance_; }
 
+void Gpu::state(hw::StateIO& io) {
+  drain();
+  io.section("gpu");
+  io.vector(pending_);
+  io(cp_ctrl_);
+  io(perf_select_);
+  io(unk_0a_);
+  io(base_);
+  io(end_);
+  io(hi_watermark_);
+  io(lo_watermark_);
+  io(rw_distance_);
+  io(wptr_);
+  io(rptr_);
+  io(breakpoint_);
+  io(cp_interrupt_);
+  io(pe_regs_);
+  io(pe_ctrl_);
+  io(token_);
+  io(token_signaled_);
+  io(finish_signaled_);
+  decoder_.state(io);
+  frontend_.state(io);
+  if (!io.loading() || io.failed()) return;
+  update_cp_interrupt();
+  update_pe_interrupts();
+}
+
 u16 Gpu::cp_reg_read(u32 offset) {
   switch (offset & ~3u) {
     case CP_FIFO_BASE: return half(base_, offset);

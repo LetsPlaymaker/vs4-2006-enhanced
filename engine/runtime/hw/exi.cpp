@@ -456,6 +456,19 @@ bool ExiBus::causing_interrupt(int index) {
          ((c.status & ST_EXTINT) && (c.status & ST_EXTINTMASK));
 }
 
+void ExiBus::state(StateIO& io) {
+  for (Channel& c : channels_) {
+    io(c.status);
+    io(c.dma_address);
+    io(c.dma_length);
+    io(c.control);
+    io(c.imm_data);
+    for (auto& d : c.devices)
+      if (d) d->state(io);
+  }
+  if (io.loading() && !io.failed()) update_interrupts();
+}
+
 void ExiBus::update_interrupts() {
   bool active = false;
   for (int i = 0; i < 3; ++i) active |= causing_interrupt(i);

@@ -18,6 +18,7 @@ class AiDevice : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "AI"; }
+  void state(StateIO& io) override;
 
   // Sample rate of DMA audio (from the DSP), in Hz.
   u32 dma_sample_rate() const;

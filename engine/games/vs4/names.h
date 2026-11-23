@@ -10,6 +10,7 @@
 #include <string>
 
 #include "gekko/types.h"
+#include "hw/state.h"
 
 namespace vs4_names {
 
@@ -18,5 +19,18 @@ void set_edited_data(gekko::u8* base, const std::string& user_dir, bool on);
 
 // The game has loaded its table of players (at `table`).
 void on_table_loaded(gekko::u8* base, gekko::u32 table);
+
+// The name for the back of the shirt the file gives ("shirt") for a player
+// whose name in the table is `name` (as the file put it there), or "" (none,
+// or Edited data off): e.g. "ZE ROBERTO" for "Ze Roberto", whose last word
+// alone would be put there (shirts.h).
+std::string shirt_for(const char* name);
+
+// Where the game's table of players is and its names as the game had them,
+// in a save state (save_states.h). Once one is loaded, the next frame (from
+// the main loop, on_frame) puts the names in force again as now set: the
+// file's, and the names for shirts in it.
+void state(hw::StateIO& io);
+void on_frame(gekko::u8* base);
 
 }  // namespace vs4_names

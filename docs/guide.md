@@ -2,7 +2,9 @@
 
 ## The launcher
 
-- **Play**: the first time, choose your disc image and build the game. Then pick a preset and press
+- **Play**: the first time, choose your disc image and build the game. Before you build, the page
+  shows your discs: the required one and the two optional ones (Virtua Striker 2002, Virtua Striker
+  4 of 2005), found or not, and what the game will have with them. Then pick a preset and press
   **Play**: the window closes and the game starts, in the same program (`vs4-2006-enhanced.exe` is
   the only one you see, in the task manager too). When you quit the game, the program ends.
 - **Start directly** (on the Play page): from the next start on, the game starts at once, without
@@ -37,6 +39,8 @@ and why, with a **Build the game** button.
 | Ball trail in replays | On | On |
 | Button hints | Off | On |
 | Names on shirts | On | Off |
+| COM strength | Auto | Auto |
+| Music of 2005 (with Rev A only) | Off | Off |
 | Time of day | Clock | Clock |
 | Ball | the game's | the game's |
 
@@ -56,6 +60,10 @@ players' names in use (with **Players' names** on: yours). The lettering is cut 
 countries' names on all the shirts when the game starts, which takes a moment: the first match
 may show the countries until then. Very long names are drawn narrower. On a few shirts with
 stripes right behind the name the cloth around a short name looks a little smoothed.
+
+**COM strength**: how well the COM plays in the Arcade Cup. *Auto* is the game's own: by the test
+menu's difficulty and the round, stronger from round to round. *0* (weakest) to *4* sets that level
+for every match, as the league lets you choose for each of its COMs. From the next match.
 
 **Time of day**: *Clock* is the game's own choice, by this computer's clock (day, evening or night);
 *Day*, *Evening* or *Night* sets it for every match, from the next one.
@@ -96,6 +104,38 @@ the menu is open** and **Pause when unfocused** (when another window is in front
 What the cabinet's operator sets (the difficulty, the match's **TIME SET**, Event Mode) is in
 the game's own **test menu** (F2, or *Test menu* in the menu): see below.
 
+## League
+
+After Start on the title the main menu offers **ARCADE CUP**, **LEAGUE** and **QUIT** (ends the program). A league
+has 2 to 8 teams; for each you choose PLAYER or COM (with the COM's level) and a country. The
+table shows who plays each team (**C** the COM, **P1**, **P2**, ... the players), every team's goals
+scored (GF), goal difference and points, and the results against each team (headed by its code); a pass goes on to the next
+match, a shot simulates it (see below). With time limits off the table waits for you. Teams are ordered by points, then goal difference, then goals scored, then the matches
+among the teams still level.
+With Virtua Striker 2002 in the ISO folder the league's screens have that game's league background.
+
+Before each match the table offers a choice: **pass** plays it (or, the COM against the COM,
+watches it), **shot** simulates it (the game's own simulation, as for the tournament's qualifying
+groups) and the result is in the table at once. While you watch such a match, **Start** leaves it: the score so
+far stays, and only the time still to play is simulated on top of it, so a team can only add goals. A watched match runs
+by itself with the game's own timers (the half time too), also with time limits off.
+
+The match is played with the controls that went on from the table (a pass with player 1's
+gamepad or keys: player 1's, also when your team plays away). With two players in one match each
+keeps their own. As the table comes it takes no button for a moment, so that a press at the end of
+a match does not start the next one.
+
+Over a team the COM plays the marker says **COM**, as in the Arcade Cup. The celebration shows
+**WINNER**, whoever won. A draw ends the match and goes back to the table. Replays, the winner's
+celebration and the highlights after the final whistle can be skipped (pass or shot) by any
+player, also after a goal of the COM.
+
+When all matches are played the champion's row is yellow and the line below names it
+(**CHAMPION: ...**, or **CHAMPIONS: ...** when the first are level on everything, or **DRAW - no
+champion.** when all are); teams level on everything share their place. The announcer says
+"Winner!" and the champion's name. A **pass** starts a new
+league, a **shot** goes back to the main menu.
+
 ## Controls (defaults)
 
 | | Player 1 | Player 2 |
@@ -117,6 +157,12 @@ This program's own: **Esc** (or the PS/Guide button, or Back+Start together) ope
 **Back/Share/View** pauses; the coin on a gamepad is a click on the touchpad (PlayStation) or the Share/Capture
 button (Xbox Series, Switch). Each coin makes the game's coin sound, a short click.
 F11 or Alt+Enter: full screen. F12: screenshot. F2: the cabinet's test menu.
+
+**Save state**: while paused, **Y** (gamepad Y/Triangle, or the Y key) saves the game's state,
+wherever you are (menus, league table, a match). "State saved" confirms it, and the game asks
+**Quit the game?**: Y quits, any other button goes back to the game. When the game starts next,
+it asks **Resume save state?**: Y resumes it, any other button starts the game as usual and
+deletes the save state. There is one save state; a new one replaces it.
 
 **The test menu** goes by the cabinet's buttons: **Service** (F1) moves to the next item, **Test** (F2)
 chooses it. While it is open, the lever up and down (arrows, stick) move up and down, and a short pass
@@ -145,6 +191,7 @@ names: Edited data" (Recommended), from the next team selection. On the command 
 | `--build [IMAGE]` | builds the game from the image (else the one it was built from, or one in `ISO`); `--force` builds it again |
 | `--check-names FILE` | checks a names file |
 | `--check-update` | asks GitHub whether there is a newer version |
+| `--discs IMAGE` | the optional discs found beside the image, which the game uses |
 | `--data-dir PATH` | another folder for settings, controls, saves and logs |
 | `--window-mode borderless\|fullscreen`, `--fullscreen`, `--windowed` | how the game shows |
 | `--resolution auto\|1-8` | how sharply the game draws |
@@ -166,6 +213,7 @@ Everything of yours is in the `user` folder:
 | `names_edited.toml` | your players' names |
 | `launcher.toml`, `images.toml` | Start directly and Check for updates; the disc image the game was built from |
 | `*.bin` | the cabinet's memory: the test menu's settings, the game's records |
+| `savestate.bin` | the save state (about 56 MB) |
 | `log.txt`, `crash-report.txt` | what the last start wrote; a crash's report |
 | `gpu-cache` | the graphics driver's shader cache (rebuilt when deleted) |
 

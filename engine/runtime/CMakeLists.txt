@@ -45,6 +45,7 @@ add_library(vs4e_machine STATIC
   hw/vi.cpp
   input/script.cpp
   machine.cpp
+  save_states.cpp
   os/atomic_file.cpp
   os/boot.cpp
   os/crash.cpp

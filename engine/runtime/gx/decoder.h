@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <span>
 
+#include "hw/state.h"
 #include "gekko/types.h"
 
 namespace gx {
@@ -76,6 +77,11 @@ class Decoder {
 
   u32 cp(u8 reg) const { return cp_[reg]; }
   const u32* cp_regs() const { return cp_.data(); }
+  // The CP registers in a save state (hw/state.h).
+  void state(hw::StateIO& io) {
+    io(cp_);
+    if (io.loading()) vertex_sizes_.fill(0);
+  }
   u32 vertex_size(u8 vat) const;
   u64 commands() const { return commands_; }
   u64 unknown_opcodes() const { return unknown_; }

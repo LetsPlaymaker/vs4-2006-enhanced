@@ -47,7 +47,7 @@ Image::~Image() {
 }
 
 void Image::preload() {
-  if (!file_ || memory_) return;
+  if (!file_ || memory_ || ciso_block_) return;  // a .ciso is read through its block map
   memory_.reset(new (std::nothrow) u8[size_]);
   if (!memory_) return;  // not enough memory: everything stays on the file
   preload_thread_ = std::thread([this] {
@@ -81,6 +81,30 @@ bool Image::open(const std::string& path, std::string* error) {
   if (std::fseek(file_, 0, SEEK_END) != 0) return fail("cannot seek");
   size_ = tell64(file_);
   path_ = path;
+  // A .ciso: "CISO", the block size (little-endian), then a byte per block
+  // of the disc (up to 0x7FF8 of them), 1 if it is in the file. The blocks
+  // in the file follow the 0x8000-byte header in order.
+  {
+    u8 head[0x8000];
+    if (seek64(file_, 0) == 0 && std::fread(head, 1, 8, file_) == 8 && std::memcmp(head, "CISO", 4) == 0) {
+      const u32 block = u32{head[4]} | (u32{head[5]} << 8) | (u32{head[6]} << 16) | (u32{head[7]} << 24);
+      if (block < 0x800 || block > (64u << 20) || (block & (block - 1)) || std::fread(head + 8, 1, sizeof(head) - 8, file_) != sizeof(head) - 8)
+        return fail("not a valid .ciso image");
+      u64 at = sizeof(head);
+      u32 blocks = 0;
+      ciso_map_.assign(sizeof(head) - 8, kNoBlock);
+      for (u32 i = 0; i < sizeof(head) - 8; ++i)
+        if (head[8 + i]) {
+          ciso_map_[i] = at;
+          at += block;
+          blocks = i + 1;
+        }
+      if (at > size_) return fail("the .ciso image is cut short");
+      ciso_map_.resize(blocks);
+      ciso_block_ = block;
+      size_ = u64{blocks} * block;
+    }
+  }
   u8 header[0x20];
   if (!read(0, header, sizeof(header))) return fail("too small for a disc header");
   const u32 magic = (u32{header[0x1C]} << 24) | (u32{header[0x1D]} << 16) | (u32{header[0x1E]} << 8) | header[0x1F];
@@ -89,26 +113,53 @@ bool Image::open(const std::string& path, std::string* error) {
   return true;
 }
 
-bool Image::read(u64 offset, void* dst, u64 size) const {
-  if (!file_ || offset >= size_) {
-    std::memset(dst, 0, size);
-    return false;
-  }
-  const u64 avail = size_ - offset;
-  const u64 n = size < avail ? size : avail;
-  if (n < size) std::memset(static_cast<u8*>(dst) + n, 0, size - n);  // past the image's end
-  bool ok = true;
+bool Image::read_raw(u64 offset, u8* dst, u64 n) const {
   if (offset + n <= loaded_.load(std::memory_order_acquire)) {
     std::memcpy(dst, memory_.get() + offset, n);
-  } else {
-    std::lock_guard lock(mutex_);
-    ok = seek64(file_, offset) == 0 && std::fread(dst, 1, n, file_) == n;
-    if (!ok) std::memset(dst, 0, n);
+    return true;
+  }
+  std::lock_guard lock(mutex_);
+  if (!ciso_block_) return seek64(file_, offset) == 0 && std::fread(dst, 1, n, file_) == n;
+  while (n) {
+    const u64 block = offset / ciso_block_, within = offset % ciso_block_;
+    const u64 k = std::min<u64>(n, ciso_block_ - within);
+    if (ciso_map_[block] == kNoBlock)
+      std::memset(dst, 0, k);
+    else if (seek64(file_, ciso_map_[block] + within) != 0 || std::fread(dst, 1, k, file_) != k)
+      return false;
+    dst += k, offset += k, n -= k;
+  }
+  return true;
+}
+
+bool Image::read(u64 offset, void* dst, u64 size) const {
+  // The image's content up to its end, zeros (or overlays) after it.
+  const u64 n = file_ && offset < size_ ? std::min(size, size_ - offset) : 0;
+  if (n < size) std::memset(static_cast<u8*>(dst) + n, 0, size - n);
+  bool ok = file_ != nullptr;
+  if (n && !read_raw(offset, static_cast<u8*>(dst), n)) {
+    std::memset(dst, 0, n);
+    ok = false;
   }
   if (id_override_)
     for (u64 i = offset; i < game_id_.size() && i < offset + n; ++i)
       static_cast<u8*>(dst)[i - offset] = static_cast<u8>(game_id_[i]);
-  return ok && n == size;
+  if (has_overlays_.load(std::memory_order_acquire)) {
+    std::lock_guard lock(overlay_mutex_);
+    for (const Overlay& o : overlays_) {
+      const u64 from = std::max(offset, o.offset), to = std::min(offset + size, o.offset + o.bytes.size());
+      if (from < to) std::memcpy(static_cast<u8*>(dst) + (from - offset), o.bytes.data() + (from - o.offset), to - from);
+    }
+  }
+  return ok && offset + size <= this->size();
+}
+
+void Image::overlay(u64 offset, std::vector<u8> bytes) const {
+  std::lock_guard lock(overlay_mutex_);
+  const u64 end = offset + bytes.size();
+  overlays_.push_back({offset, std::move(bytes)});
+  if (end > overlay_end_.load(std::memory_order_relaxed)) overlay_end_.store(end, std::memory_order_release);
+  has_overlays_.store(true, std::memory_order_release);
 }
 
 void Image::set_game_id(const std::string& id) {

@@ -166,6 +166,19 @@ bool DiDevice::drive_command() {
   }
 }
 
+void DiDevice::state(StateIO& io) {
+  io(sr_);
+  io(cvr_);
+  io(cmd_);
+  io(mar_);
+  io(length_);
+  io(cr_);
+  io(imm_);
+  io(error_);
+  if (backend_) backend_->state(io);
+  if (io.loading() && !io.failed()) update_interrupts();
+}
+
 void DiDevice::update_interrupts() {
   const bool asserted = ((sr_ & SR_DEINT) && (sr_ & SR_DEINTMASK)) || ((sr_ & SR_TCINT) && (sr_ & SR_TCINTMASK)) ||
                         ((sr_ & SR_BRKINT) && (sr_ & SR_BRKINTMASK)) || ((cvr_ & CVR_INT) && (cvr_ & CVR_INTMASK));

@@ -10,7 +10,10 @@ add_executable(vs4_launcher WIN32
   pages.cpp
   play.cpp
   tools.cpp
-  update.cpp)
+  update.cpp
+  # Whether Virtua Striker 4 (Rev A) lies beside the game's image (the Sound page's "Music of 2005").
+  ${PROJECT_SOURCE_DIR}/engine/games/vs4/rev_a.cpp)
+target_include_directories(vs4_launcher PRIVATE ${PROJECT_SOURCE_DIR}/engine/games/vs4)
 if(WIN32)
   configure_file(version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/version.rc @ONLY)
   target_sources(vs4_launcher PRIVATE icon.rc ${CMAKE_CURRENT_BINARY_DIR}/version.rc)

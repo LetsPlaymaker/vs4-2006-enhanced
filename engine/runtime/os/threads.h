@@ -33,10 +33,12 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "hw/hardware.h"
+#include "hw/state.h"
 #include "ppc/context.h"
 
 namespace os {
@@ -87,6 +89,19 @@ class ThreadManager {
   // The registers of the thread holding the CPU, and its host thread's
   // number (for diagnostics: they change while it runs).
   const ppc::Context* running_context(int* id);
+
+  // Save states (hw/state.h). The host threads' stacks cannot be saved, so
+  // a state is taken where they are known: from the thread holding the CPU,
+  // at a point of its own code the game names (its main loop's top), with
+  // every other guest thread waiting where it switched away of its own
+  // accord (not inside an exception handler). layout() describes where they
+  // wait: each one's context, where it will go on and its stack, with the
+  // return addresses of its guest stack frames; "" if one is inside an
+  // exception handler. A state is put back only where the layout is the same
+  // (the same threads waiting in the same calls), and then holds the
+  // registers of every guest thread: `ctx` the running one's.
+  std::string layout();
+  void state(hw::StateIO& io, ppc::Context& ctx);
 
  private:
   struct Owner {

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "disc/disc.h"
+#include "names.h"
 #include "ppc/memory.h"
 
 namespace vs4_shirts {
@@ -212,6 +213,11 @@ struct Box {
 };
 
 // Where the country's name is: found by its letters' sharp left and right edges.
+// Thin stripes down the shirt (Ireland, Uruguay) have such edges in nearly
+// every row: their columns do not count when looking for the name's rows,
+// and only extend no gap when looking for its width. The width is that of
+// both ways (and of the rows found with the stripes), so that no letter is
+// left out.
 bool find_name(const Picture& p, Box* box) {
   Map lum(kW, kH);
   for (int y = 0; y < kH; ++y)
@@ -223,42 +229,68 @@ bool find_name(const Picture& p, Box* box) {
   for (int y = 0; y < kH; ++y)
     for (int x = 1; x < kW; ++x) edge[y][x] = std::fabs(lum.at(y, x) - lum.at(y, x - 1)) > 28;
   constexpr int kRow0 = 10, kRow1 = 56, kHalf = 62;
+  std::vector<bool> stripe(kW, false);
+  for (int x = 0; x < kW; ++x) {
+    int n = 0;
+    for (int y = kRow0; y < kRow1; ++y) n += edge[y][x];
+    stripe[x] = n > (kRow1 - kRow0) / 2;
+  }
   const int core0 = static_cast<int>(kCentreX - 30), core1 = static_cast<int>(kCentreX + 30);
-  std::vector<int> prof(kRow1 - kRow0, 0);
-  int top = 0;
-  for (int y = kRow0; y < kRow1; ++y) {
-    for (int x = core0; x < core1; ++x) prof[y - kRow0] += edge[y][x];
-    top = std::max(top, prof[y - kRow0]);
-  }
-  if (top < 6) return false;
-  std::vector<bool> rows(prof.size());
-  for (std::size_t i = 0; i < prof.size(); ++i) rows[i] = prof[i] >= std::max(6.0f, 0.35f * top);
-  std::pair<int, int> best{0, 0};
-  for (auto r : runs(rows, 3))
-    if (r.second - r.first > best.second - best.first) best = r;
-  const int y0 = kRow0 + best.first, y1 = kRow0 + best.second;
-  if (y1 - y0 < 6) return false;
-  const int h = y1 - y0;
   const int xa = static_cast<int>(kCentreX - kHalf), xb = static_cast<int>(kCentreX + kHalf) + 1;
-  std::vector<bool> cols(xb - xa);
-  for (int x = xa; x < xb; ++x) {
-    int inside = 0, outside = 0;
-    for (int y = y0; y < y1; ++y) inside += edge[y][x];
-    for (int y = std::max(y0 - h, 0); y < y0; ++y) outside += edge[y][x];
-    for (int y = y1; y < std::min(y1 + h, kH); ++y) outside += edge[y][x];
-    cols[x - xa] = inside - outside >= 2;
-  }
-  // out from the centre, over gaps of up to 9 columns (between letters and words)
-  const int c = static_cast<int>(kCentreX) - xa;
-  int lo = c, hi = c, gap = 0;
-  for (int x = c; x >= 0; --x) {
-    if (cols[x]) lo = x, gap = 0;
-    else if (++gap > 9) break;
-  }
-  gap = 0;
-  for (int x = c; x < static_cast<int>(cols.size()); ++x) {
-    if (cols[x]) hi = x, gap = 0;
-    else if (++gap > 9) break;
+  // The name's rows: the longest run of rows with many edges in the middle.
+  auto find_rows = [&](bool skip_stripes, int* y0, int* y1) {
+    std::vector<int> prof(kRow1 - kRow0, 0);
+    int top = 0;
+    for (int y = kRow0; y < kRow1; ++y) {
+      for (int x = core0; x < core1; ++x) prof[y - kRow0] += edge[y][x] && !(skip_stripes && stripe[x]);
+      top = std::max(top, prof[y - kRow0]);
+    }
+    if (top < 6) return false;
+    std::vector<bool> rows(prof.size());
+    for (std::size_t i = 0; i < prof.size(); ++i) rows[i] = prof[i] >= std::max(6.0f, 0.35f * top);
+    std::pair<int, int> best{0, 0};
+    for (auto r : runs(rows, 3))
+      if (r.second - r.first > best.second - best.first) best = r;
+    *y0 = kRow0 + best.first, *y1 = kRow0 + best.second;
+    return *y1 - *y0 >= 6;
+  };
+  // Its columns, in those rows: out from the centre, over gaps of up to 9
+  // columns (between letters and words).
+  auto find_columns = [&](int y0, int y1, bool skip_stripes, int* lo, int* hi) {
+    const int h = y1 - y0;
+    std::vector<bool> cols(xb - xa);
+    for (int x = xa; x < xb; ++x) {
+      int inside = 0, outside = 0;
+      for (int y = y0; y < y1; ++y) inside += edge[y][x];
+      for (int y = std::max(y0 - h, 0); y < y0; ++y) outside += edge[y][x];
+      for (int y = y1; y < std::min(y1 + h, kH); ++y) outside += edge[y][x];
+      cols[x - xa] = inside - outside >= 2;
+    }
+    const int c = static_cast<int>(kCentreX) - xa;
+    *lo = c, *hi = c;
+    int gap = 0;
+    for (int x = c; x >= 0; --x) {
+      if (skip_stripes && stripe[xa + x]) continue;
+      if (cols[x]) *lo = x, gap = 0;
+      else if (++gap > 9) break;
+    }
+    gap = 0;
+    for (int x = c; x < static_cast<int>(cols.size()); ++x) {
+      if (skip_stripes && stripe[xa + x]) continue;
+      if (cols[x]) *hi = x, gap = 0;
+      else if (++gap > 9) break;
+    }
+  };
+  int y0, y1;
+  if (!find_rows(true, &y0, &y1)) return false;
+  int lo, hi, lo2, hi2;
+  find_columns(y0, y1, false, &lo, &hi);
+  find_columns(y0, y1, true, &lo2, &hi2);
+  lo = std::min(lo, lo2), hi = std::max(hi, hi2);
+  int s0, s1;
+  if (find_rows(false, &s0, &s1)) {
+    find_columns(s0, s1, false, &lo2, &hi2);
+    if (hi2 - lo2 >= 8) lo = std::min(lo, lo2), hi = std::max(hi, hi2);
   }
   if (hi - lo < 8) return false;
   *box = {y0 - 1, y1 + 1, xa + lo - 1, xa + hi + 2};
@@ -637,13 +669,43 @@ bool rename(const Font& font, const Picture& p, const std::string& name, Picture
 }
 
 // What goes on the back for the game's name ("N.Ciccia", "Chambers",
-// "Yoshikatsu Kawaguchi"): the last name in capitals, letters - ' only. The
+// "Yoshikatsu Kawaguchi"): the name Edited data gives for the back (names.h),
+// else the last name in capitals (the game's own names' words in capitals, as
+// "ZE ROBERTO"), letters - ' and single spaces only. The
 // player's own names are Latin-1 (app::to_game_text): umlauts as AE OE UE,
 // ß as SS, other accented letters without their accent.
 std::string back_name(const char* game_name) {
-  std::string s(game_name, strnlen(game_name, 20));
-  const std::size_t cut = s.find_last_of(". ");
-  if (cut != std::string::npos && cut + 1 < s.size()) s = s.substr(cut + 1);
+  std::string s = vs4_names::shirt_for(game_name);
+  if (s.empty()) {
+    s.assign(game_name, strnlen(game_name, 20));
+    // The game's own names have the surname in capitals ("Roberto AYALA",
+    // "ZE ROBERTO", "ROBERTO CARLOS"): its last words in capitals, all of
+    // them. Else the last word.
+    std::vector<std::string> words;
+    std::string w;
+    for (char ch : s + " ")
+      if (ch == ' ' || ch == '.') {
+        if (!w.empty()) words.push_back(w);
+        w.clear();
+      } else {
+        w += ch;
+      }
+    auto capitals = [](const std::string& word) {
+      if (word.size() < 2) return false;
+      for (char ch : word)
+        if (std::islower(static_cast<unsigned char>(ch)) || static_cast<unsigned char>(ch) >= 0xDF) return false;
+      return true;
+    };
+    std::size_t first = words.size();
+    while (first > 0 && capitals(words[first - 1])) --first;
+    if (first == words.size()) {
+      const std::size_t cut = s.find_last_of(". ");
+      if (cut != std::string::npos && cut + 1 < s.size()) s = s.substr(cut + 1);
+    } else {
+      s.clear();
+      for (std::size_t i = first; i < words.size(); ++i) s += (i > first ? " " : "") + words[i];
+    }
+  }
   // Latin-1 0xC0-0xFF in capitals ('*': none)
   static constexpr const char* kLatin1[64] = {
       "A", "A", "A", "A", "AE", "A", "AE", "C", "E", "E", "E", "E", "I", "I", "I", "I",    // C0
@@ -655,7 +717,7 @@ std::string back_name(const char* game_name) {
   for (char ch : s) {
     const unsigned char u = static_cast<unsigned char>(ch);
     if (u < 0x80 && std::isalpha(u)) out += static_cast<char>(std::toupper(u));
-    else if (ch == '-' || ch == '\'') out += ch;
+    else if (ch == '-' || ch == '\'' || (ch == ' ' && !out.empty() && out.back() != ' ')) out += ch;
     else if (u >= 0xC0 && kLatin1[u - 0xC0][0] != '*') out += kLatin1[u - 0xC0];
   }
   return out;

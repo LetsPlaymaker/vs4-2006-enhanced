@@ -17,6 +17,7 @@
 #include <bit>
 #include <cmath>
 
+#include "hw/state.h"
 #include "gx/regs.h"
 #include "gx/vertex_loader.h"
 
@@ -31,6 +32,12 @@ struct TransformedVertex {
 class XfUnit {
  public:
   XfUnit();
+  // Its registers in a save state (hw/state.h).
+  void state(hw::StateIO& io) {
+    io(mem_);
+    io(fmem_);
+    if (io.loading()) dirty_ = true;
+  }
 
   u32 reg(u16 addr) const { return addr < XF_END ? mem_[addr] : 0; }
   float f(u16 addr) const { return addr < XF_END ? fmem_[addr] : 0.0f; }

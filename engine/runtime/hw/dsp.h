@@ -32,6 +32,15 @@ class DspUcode {
   virtual void handle_mail(u32 mail) = 0;
   virtual const char* name() const = 0;
   u32 crc() const { return crc_; }
+  // Its state in a save state (hw/state.h); a microcode with more state of
+  // its own adds it.
+  virtual void state(StateIO& io) {
+    io(needs_resume);
+    io(upload_in_progress_);
+    io(boot_steps_);
+    io(boot_iram_addr_);
+    io(boot_iram_size_);
+  }
 
   // Set when this microcode handed the DSP to another task: it sends
   // DSP_RESUME when it is booted again.
@@ -72,6 +81,11 @@ class DspDevice : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "DSP"; }
+  // The save state: the registers, the mails, the running microcode's state
+  // (the same microcode must be running), ARAM and the audio DMA.
+  void state(StateIO& io) override;
+  // The running microcode's hash (0: none).
+  u32 ucode_crc() const { return ucode_ ? ucode_->crc() : 0; }
 
   // Receives the audio DMA's samples as each buffer starts playing:
   // interleaved stereo (left, right) at `rate` Hz. Runs on the timer thread

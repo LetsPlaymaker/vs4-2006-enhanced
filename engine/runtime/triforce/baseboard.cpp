@@ -91,6 +91,13 @@ BaseboardSi::BaseboardSi(const std::string& game_id, ControlsSource controls,
 
 BaseboardSi::~BaseboardSi() = default;
 
+void BaseboardSi::state(hw::StateIO& io) {
+  io(responses_);
+  io(current_response_);
+  for (SerialDevice* d : {static_cast<SerialDevice*>(jvs_.get()), serial_a_.get(), serial_b_.get()})
+    if (d) d->serial_state(io);
+}
+
 int BaseboardSi::run_buffer(u8* buffer, int request_length) {
   io_ports_.update();
   switch (buffer[0]) {

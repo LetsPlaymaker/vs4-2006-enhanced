@@ -29,6 +29,8 @@ class SiDevice {
     return SiData::ErrorNoResponse;
   }
   virtual void send_command(u32 command, u8 poll) { (void)command, (void)poll; }
+  // Its state in a save state (hw/state.h).
+  virtual void state(StateIO& io) { (void)io; }
 };
 
 // An empty port.
@@ -47,6 +49,7 @@ class SiBus : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "SI"; }
+  void state(StateIO& io) override;
 
  private:
   struct Channel {

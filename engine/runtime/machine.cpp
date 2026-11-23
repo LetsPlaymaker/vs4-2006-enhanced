@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 
 #include "os/atomic_file.h"
@@ -107,6 +108,113 @@ triforce::Controls Machine::controls() const {
 }
 
 void Machine::install(const ppc::RecompiledModule& module) { ppc::install_module(module, memory_.base()); }
+
+namespace {
+
+constexpr char kStateMagic[8] = {'O', 'G', 'P', 'S', 'T', 'A', 'T', 'E'};
+constexpr u32 kStateVersion = 1;
+
+struct StateHeader {
+  std::string game_id;
+  u32 mem1_size = 0;
+  u32 dsp_ucode = 0;
+  std::string layout;
+};
+
+void header_state(hw::StateIO& io, StateHeader& h) {
+  char magic[8];
+  std::memcpy(magic, kStateMagic, 8);
+  io(magic);
+  if (io.loading() && std::memcmp(magic, kStateMagic, 8) != 0) return io.fail("not a save state");
+  u32 version = kStateVersion;
+  io(version);
+  if (io.loading() && version != kStateVersion) return io.fail("a save state of another OpenGP version");
+  for (std::string* text : {&h.game_id, &h.layout}) {
+    std::vector<char> chars(text->begin(), text->end());
+    io.vector(chars);
+    if (io.loading()) text->assign(chars.begin(), chars.end());
+  }
+  io(h.mem1_size);
+  io(h.dsp_ucode);
+}
+
+}  // namespace
+
+bool Machine::take_state(ppc::Context& ctx, std::vector<u8>* out, std::string* error) {
+  StateHeader header;
+  header.layout = threads_->layout();
+  if (header.layout.empty()) {
+    *error = "a guest thread is in an exception handler";
+    return false;
+  }
+  if (state_ready && !state_ready()) {
+    *error = "the game is busy (reading its disc)";
+    return false;
+  }
+  header.game_id = disc_.game_id();
+  header.mem1_size = memory_.mem1_size();
+  auto* dsp = hw_->device<hw::DspDevice>();
+  header.dsp_ucode = dsp ? dsp->ucode_crc() : 0;
+  const bool was_paused = hw_->paused();
+  hw_->set_paused(true);  // the time base and timed events stand still
+  out->clear();
+  hw::StateIO io(*out, false);
+  header_state(io, header);
+  hw_->state(io);
+  gpu_->state(io);
+  threads_->state(io, ctx);
+  io.section("memory");
+  io.raw(memory_.base() + ppc::MEM1_CACHED, memory_.mem1_size());
+  io.raw(memory_.base() + ppc::LOCKED_CACHE_BASE, ppc::LOCKED_CACHE_SIZE);
+  io.section("game");
+  if (game_state) game_state(io);
+  io.section("end");
+  if (!was_paused) hw_->set_paused(false);
+  return true;
+}
+
+bool Machine::put_state(ppc::Context& ctx, std::vector<u8>& state, bool* retry, std::string* error) {
+  *retry = false;
+  StateHeader saved;
+  {
+    hw::StateIO io(state, true);
+    header_state(io, saved);
+    if (io.failed()) {
+      *error = io.error();
+      return false;
+    }
+  }
+  if (saved.game_id != disc_.game_id() || saved.mem1_size != memory_.mem1_size()) {
+    *error = "a save state of another game or memory size";
+    return false;
+  }
+  auto* dsp = hw_->device<hw::DspDevice>();
+  if (threads_->layout() != saved.layout || (dsp ? dsp->ucode_crc() : 0) != saved.dsp_ucode || (state_ready && !state_ready())) {
+    *retry = true;
+    *error = "not at the point the state was taken at yet";
+    return false;
+  }
+  const bool was_paused = hw_->paused();
+  hw_->set_paused(true);
+  hw::StateIO io(state, true);
+  header_state(io, saved);
+  hw_->state(io);
+  gpu_->state(io);
+  threads_->state(io, ctx);
+  io.section("memory");
+  io.raw(memory_.base() + ppc::MEM1_CACHED, memory_.mem1_size());
+  io.raw(memory_.base() + ppc::LOCKED_CACHE_BASE, ppc::LOCKED_CACHE_SIZE);
+  io.section("game");
+  if (game_state) game_state(io);
+  io.section("end");
+  if (!was_paused) hw_->set_paused(false);
+  if (io.failed()) {
+    // Part of it is in force already: the game cannot go on reliably.
+    *error = "the save state could not be read back whole: " + io.error();
+    return false;
+  }
+  return true;
+}
 
 void Machine::run() {
   threads_ = std::make_unique<os::ThreadManager>(*hw_, memory_.base());

@@ -44,6 +44,7 @@ class BaseboardSi final : public hw::SiDevice {
 
   int run_buffer(u8* buffer, int request_length) override;
   hw::SiData get_data(u32&, u32&) override { return hw::SiData::NoData; }
+  void state(hw::StateIO& io) override;
 
  private:
   int run_baseboard_command(u8* buffer, int request_length);

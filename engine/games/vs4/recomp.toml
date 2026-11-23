@@ -27,3 +27,789 @@ exception_return = ["OSLoadContext"]
 [[hook]]
 address = 0x801C6270
 function = "OSIdleWait"
+
+# v1.1 extra teams (games/vs4/teams.h): the team select's per-team data, 65 teams in the
+# game (80609970: 0x18 bytes a team, 80609F88: a float a team), moved to spare memory with
+# room for 128: each "lis rX, 0x8061" + "addi rY, rX, ..." that forms one of the two addresses.
+[[patch]]
+address = 0x80028E48
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80028E50
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x8005065C
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80050664
+value = 0x38A30000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800526EC
+value = 0x3CA08201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800526F8
+value = 0x38C51000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80053088
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80053090
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800530F8
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80053100
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x80056638
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x8005663C
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056760
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056770
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x800569E4
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800569EC
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056D18
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056D28
+value = 0x38841000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056D9C
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056DAC
+value = 0x38841000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056E4C
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056E5C
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056EB8
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056EC8
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056EF0
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056F00
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80056F20
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80056F28
+value = 0x3A231000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80057540
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80057548
+value = 0x38E41000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x800576C0
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800576C8
+value = 0x39041000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80057884
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x8005788C
+value = 0x39041000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80057AD0
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80057AD8
+value = 0x38A31000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x80058044
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80058050
+value = 0x38840000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x8005822C
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80058240
+value = 0x38840000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9848
+value = 0x3FC08201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9850
+value = 0x3BDE0000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9888
+value = 0x3FC08201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9890
+value = 0x3BDE0000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C98E0
+value = 0x3FA08201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C98E8
+value = 0x3BBD0000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9A60
+value = 0x3F808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9A70
+value = 0x3B9C0000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9BB0
+value = 0x3D208201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9BBC
+value = 0x38090000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9E50
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9E58
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800C9F18
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800C9F28
+value = 0x38C40000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800CA160
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800CA178
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800CAFAC
+value = 0x3C808201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800CAFC0
+value = 0x38E40000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x800DC0F4
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800DC100
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x800DC1F4
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x800DC200
+value = 0x38631000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x8010E834
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x8010E83C
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x8011190C
+value = 0x3CC08201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80111910
+value = 0x38C61000  # addi ...0x1000; was 0x80609F88
+
+[[patch]]
+address = 0x8016023C
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80160248
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x80160318
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80160328
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x8016040C
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80160418
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x801604E8
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x801604F8
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x801605DC
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x801605E8
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x801606B8
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x801606C8
+value = 0x38030000  # addi ...0x0; was 0x80609970
+
+[[patch]]
+address = 0x80160FC4
+value = 0x3C608201  # lis 0x8201; was 0x8061
+
+[[patch]]
+address = 0x80160FD0
+value = 0x38A30000  # addi ...0x0; was 0x80609970
+
+# The announcer's call of each team's name (two voices, 65 sound ids each at 8028EF70 and
+# 8028F074), moved the same way, with room for 128.
+[[patch]]
+address = 0x80074B4C
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80074B58
+value = 0x38842200  # addi ...0x2200; was 0x8028F074
+
+[[patch]]
+address = 0x80074B68
+value = 0x3C608201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80074B74
+value = 0x38632200  # addi ...0x2200; was 0x8028F074
+
+[[patch]]
+address = 0x80074B8C
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80074B98
+value = 0x38842000  # addi ...0x2000; was 0x8028EF70
+
+[[patch]]
+address = 0x80074BA8
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80074BB4
+value = 0x38842000  # addi ...0x2000; was 0x8028EF70
+
+[[patch]]
+address = 0x800751F0
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x800751FC
+value = 0x38842200  # addi ...0x2200; was 0x8028F074
+
+[[patch]]
+address = 0x8007520C
+value = 0x3C608201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80075218
+value = 0x38632200  # addi ...0x2200; was 0x8028F074
+
+[[patch]]
+address = 0x80075230
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x8007523C
+value = 0x38842000  # addi ...0x2000; was 0x8028EF70
+
+[[patch]]
+address = 0x8007524C
+value = 0x3C808201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x80075258
+value = 0x38842000  # addi ...0x2000; was 0x8028EF70
+
+[[patch]]
+address = 0x800C9DC0
+value = 0x3C608201  # lis 0x8201; was 0x8029
+
+[[patch]]
+address = 0x800C9DC8
+value = 0x38632000  # addi ...0x2000; was 0x8028EF70
+
+
+# The kits of a match's two teams load as objects (fn_8005FAEC): 1-65 a
+# team's kit (team + 1), 66 on its numbers (team + 0x42), only up to team 64.
+# The new teams (72 on) do not fit: the two places that load them ask for
+# team + 0x200 and team + 0x300 instead, numbers up to team 127, and the
+# replaced fn_8005FAEC (patches.cpp) takes those apart.
+[[patch]]
+address = 0x80076778
+value = 0x387D0200  # addi r3, r29, 0x200; was 0x1
+
+[[patch]]
+address = 0x8007678C
+value = 0x2C1D007F  # cmpwi r29, 0x7F; was 0x40
+
+[[patch]]
+address = 0x80076794
+value = 0x387D0300  # addi r3, r29, 0x300; was 0x42
+
+[[patch]]
+address = 0x8008F894
+value = 0x387D0200  # addi r3, r29, 0x200; was 0x1
+
+[[patch]]
+address = 0x8008F8A8
+value = 0x2C1D007F  # cmpwi r29, 0x7F; was 0x40
+
+[[patch]]
+address = 0x8008F8B0
+value = 0x387D0300  # addi r3, r29, 0x300; was 0x42
+
+# The pictures and layouts the game loads by number (a table of 263 at 8042D4CC: 12 bytes
+# each) move to spare memory (teams.h) with every team's select panel together: the panels
+# (cdata_<team>_1p/2p, numbers team + 0x6B and team + 0xAB) become team + 0x110 and team + 0x190.
+[[patch]]
+address = 0x8011BE88
+value = 0x3C608207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011BE94
+value = 0x3BC30000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011BF54
+value = 0x3C808207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011BF58
+value = 0x38040000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011DE74
+value = 0x3C808207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011DE80
+value = 0x38840000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011DF18
+value = 0x3C608207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011DF24
+value = 0x38030000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011DF48
+value = 0x3CA08207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011DF58
+value = 0x38A50000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011DF98
+value = 0x3C608207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011DF9C
+value = 0x38830000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011DFF8
+value = 0x3C608207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011E004
+value = 0x38030000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011E028
+value = 0x3CA08207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011E038
+value = 0x38A50000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8011E110
+value = 0x3C608207  # lis 0x8207; was 0x8043
+
+[[patch]]
+address = 0x8011E118
+value = 0x38630000  # addi ..., 0x0; was 0x8042D4CC
+
+[[patch]]
+address = 0x8016C648
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016C65C
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8016C6E4
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016C6F8
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8016C848
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016C85C
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8016C8E4
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016C8F8
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8016D354
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016D368
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8016D3F0
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8016D404
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80170410
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80170424
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801704AC
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801704C0
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801709E8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80170A00
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801742C8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801742DC
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801748FC
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80174914
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80174B24
+value = 0x387F0110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80174B2C
+value = 0x387F0190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80174C88
+value = 0x38650110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80174CA0
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80174CDC
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80174CEC
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801750AC
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801750B8
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801770CC
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801770E0
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x8017735C
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80177374
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80177EA8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80177EBC
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801781E8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80178200
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80178F20
+value = 0x381A0110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8017D348
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x8017E5B8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80198514
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80198528
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x80198AF8
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x80198B10
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801A5FA0
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801A5FB4
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801A678C
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801A67A4
+value = 0x38630190  # addi ..., 0x190; was 0xab
+
+[[patch]]
+address = 0x801B4894
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+[[patch]]
+address = 0x801B4C5C
+value = 0x38630110  # addi ..., 0x110; was 0x6b
+
+
+# The simulated matches of the qualifying groups (fn_800525CC) count a team of
+# 64 or more as no team (it loses): the new teams (72 on, teams.h) play.
+[[patch]]
+address = 0x80052630
+value = 0x2C00007F  # cmpwi r0, 0x7F; was 0x40
+
+[[patch]]
+address = 0x80052650
+value = 0x2C00007F  # cmpwi r0, 0x7F; was 0x40
+
+# The league's country grid (fn_801BB074, league.h): 12 rows of teams from a
+# row higher (the first at y 0xEF, not 0xFF), with no row of regions (row 10
+# was "a random team of the region" whatever the column has).
+[[patch]]
+address = 0x801BB094
+value = 0x3BE000EF  # li r31, 0xEF; was 0xFF
+
+[[patch]]
+address = 0x801BB0B8
+value = 0x2C1C007F  # cmpwi r28, 0x7F; was 0xA (the region row)
+
+[[patch]]
+address = 0x801BB140
+value = 0x2C1C000C  # cmpwi r28, 0xC; was 0xB (rows)
+
+# The league's markers (league.h): the label loaded for a side (fn_80053A70, the
+# branch for more than one player: "P1"/"P2" when the side's byte +6/+7 is 1, else
+# "COM") is the COM's for a side the COM plays.
+[[hook]]
+address = 0x80053CE0
+function = "Vs4MarkerLabelFirst"
+skip = true
+
+[[hook]]
+address = 0x80053D8C
+function = "Vs4MarkerLabelSecond"
+skip = true
+
+# The league's table (fn_80161620, league.h): a column of goals scored (GF)
+# before the goal difference. The results' columns are 48 wide (were 52), the
+# table 0x26 wider for the new column (8 teams: 616, was 610).
+[[patch]]
+address = 0x80161648
+value = 0x1C9C0030  # mulli r4, r28, 0x30; was 0x34 (the table's width)
+
+[[patch]]
+address = 0x80161654
+value = 0x386400E8  # addi r3, r4, 0xE8; was 0xC2 (the table's width)
+
+[[patch]]
+address = 0x801616D4
+value = 0x39000030  # li r8, 0x30; was 0x34 (a result's width)
+
+[[patch]]
+address = 0x80161714
+value = 0x39000030  # li r8, 0x30; was 0x34
+
+[[patch]]
+address = 0x80161920
+value = 0x39000030  # li r8, 0x30; was 0x34 (a team's heading)
+
+[[patch]]
+address = 0x80161944
+value = 0x39000030  # li r8, 0x30; was 0x34
+
+[[patch]]
+address = 0x80161950
+value = 0x3A520030  # addi r18, r18, 0x30; was 0x34
+
+[[hook]]
+address = 0x80161964
+function = "Vs4TableGoalsFor"
+
+# Once all matches are played the line below the table names the champion.
+[[hook]]
+address = 0x8016166C
+function = "Vs4TableEndText"
+skip = true

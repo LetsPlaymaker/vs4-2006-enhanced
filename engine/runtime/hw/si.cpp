@@ -163,6 +163,23 @@ void SiBus::run_transfer() {
   update_interrupts();
 }
 
+void SiBus::state(StateIO& io) {
+  for (Channel& c : channels_) {
+    io(c.out);
+    io(c.in_hi);
+    io(c.in_lo);
+    if (c.device) c.device->state(io);
+  }
+  io(poll_);
+  io(com_csr_);
+  io(status_);
+  io(exi_clock_count_);
+  io(buffer_);
+  if (!io.loading() || io.failed()) return;
+  if (retry_event_) hw_.cancel(retry_event_), retry_event_ = 0;
+  update_interrupts();
+}
+
 void SiBus::update_interrupts() {
   if (status_ & ST_RDST) com_csr_ |= CSR_RDSTINT;
   else com_csr_ &= ~CSR_RDSTINT;

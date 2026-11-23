@@ -264,7 +264,7 @@ void Menu::notify(std::string message, NoticeKind kind) {
   if (notices_.size() > 4) notices_.erase(notices_.begin());
 }
 
-bool Menu::visible() const { return open_ || paused_ || overlay_ || !notices_.empty(); }
+bool Menu::visible() const { return open_ || paused_ || overlay_ || !prompt_.empty() || !notices_.empty(); }
 
 void Menu::apply_scale(float scale) {
   theme::apply_style(ImGui::GetStyle(), scale);
@@ -380,7 +380,8 @@ void Menu::update(MenuModel& m) {
                       confirm_ == Confirm::None;
   } else {
     popup_was_open_ = false;
-    if (paused_) draw_paused(m);
+    if (paused_ && prompt_.empty()) draw_paused(m);
+    if (!prompt_.empty()) draw_prompt();
     if (overlay_) draw_profiler_overlay(m);
   }
   draw_notices();
@@ -642,7 +643,7 @@ void Menu::page_game(MenuModel& m) {
   if (m.time_limits) {
     static const std::vector<std::string> kLimits = {"Original", "Off"};
     int limits = s.time_limits ? 0 : 1;
-    if (w::row_choice({"Time limits", "Off: choosing the team, changing players and the half time wait until you confirm. Continue? waits too: Start continues, Long pass or Shoot ends the game. Your throw-ins, goal kicks, corners, free kicks and penalties wait until you take them."}, &limits, kLimits))
+    if (w::row_choice({"Time limits", "Off: choosing the team, changing players and the half time wait until you confirm. Continue? waits too: Start continues, Long pass or Shoot ends the game. Your throw-ins, goal kicks, corners, free kicks and penalties wait until you take them. A match of the COM against the COM keeps the original timers."}, &limits, kLimits))
       s.time_limits = limits == 0;
   }
   if (m.match_length) {
@@ -677,6 +678,12 @@ void Menu::page_game(MenuModel& m) {
     w::row_toggle({"Ball trail in replays", "The ball's coloured trail in the replay of the day's best goal. Off: no trail (and no sound with it); the replay is the same otherwise."}, &s.ball_trail);
   if (m.button_hints)
     w::row_toggle({"Button hints", "The panel showing which button does what at a set piece or with the goalkeeper holding the ball. Off: no panel; the seconds left to choose stay, and the buttons work as before."}, &s.button_hints);
+  if (m.com_level) {
+    static const std::vector<std::string> kLevels = {"Auto", "0", "1", "2", "3", "4"};
+    int level = std::clamp(s.com_level, -1, 4) + 1;
+    if (w::row_choice({"COM strength", "How well the COM plays in the Arcade Cup. Auto: the game's own, by the test menu's difficulty and the round (stronger from round to round). 0 (weakest) to 4: that level in every match, as the league lets you choose for its COMs. From the next match."}, &level, kLevels))
+      s.com_level = level - 1;
+  }
   if (m.shirt_names)
     w::row_toggle({"Names on shirts", "Each player's name on his back, in the lettering of his shirt, in place of the country. Off: the country, as the game has it. From the next match."}, &s.shirt_names);
 }
@@ -732,6 +739,8 @@ void Menu::page_sound(MenuModel& m) {
   float volume = static_cast<float>(s.volume);
   if (w::row_slider({"Volume", ""}, &volume, 0, 100, 1, "%.0f%%")) s.volume = static_cast<int>(std::lround(volume));
   take_focus();
+  if (m.music_2005)
+    w::row_toggle({"Music of 2005", "The title's and the team select's music of Virtua Striker 4 (2005), from your Rev A image beside the game's, in place of Ver.2006's. From the next start."}, &s.music_2005);
 }
 
 void Menu::page_controls(MenuModel& m) {
@@ -1075,54 +1084,100 @@ void Menu::draw_paused(MenuModel& m) {
     if (sep == std::string::npos) break;
     start = sep + 3;
   }
-  const float h = px(56), pad = px(28), gap = px(18);
+  const float row = px(56), pad = px(28), gap = px(18);
+  // Keycaps with words between them ("or") and after the last.
+  auto caps_width = [&](const std::vector<std::string>& list, const char* last, std::vector<ImVec2>* sizes) {
+    float w = 0;
+    theme::push_font(theme::Weight::Bold, theme::kSmall);
+    for (const std::string& cap : list) {
+      sizes->push_back(ImGui::CalcTextSize(cap.c_str()) + ImVec2(px(14), px(6)));
+      w += sizes->back().x + px(6);
+    }
+    theme::pop_font();
+    theme::push_font(theme::Weight::Regular, theme::kHelp);
+    if (!list.empty()) w += (list.size() - 1) * (ImGui::CalcTextSize("or").x + px(6)) + ImGui::CalcTextSize(last).x;
+    theme::pop_font();
+    return w;
+  };
+  auto draw_caps = [&](float x, float mid, const std::vector<std::string>& list, const std::vector<ImVec2>& sizes, const char* last) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      const ImVec2 cmin(x, std::round(mid - sizes[i].y * 0.5f));
+      dl->AddRectFilled(cmin, cmin + sizes[i], theme::kPanel, px(6));
+      dl->AddRect(cmin, cmin + sizes[i], theme::kLine, px(6), 0, 1.0f);
+      theme::push_font(theme::Weight::Bold, theme::kSmall);
+      const ImVec2 ts = ImGui::CalcTextSize(list[i].c_str());
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), cmin + ImVec2(std::round((sizes[i].x - ts.x) * 0.5f), std::round((sizes[i].y - ts.y) * 0.5f)),
+                  theme::kChalk, list[i].c_str());
+      theme::pop_font();
+      x += sizes[i].x + px(6);
+      theme::push_font(theme::Weight::Regular, theme::kHelp);
+      const char* word = i + 1 < list.size() ? "or" : last;
+      const ImVec2 ws = ImGui::CalcTextSize(word);
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, std::round(mid - ws.y * 0.5f)), theme::kDim, word);
+      x += ws.x + px(6);
+      theme::pop_font();
+    }
+  };
   theme::push_font(theme::Weight::Bold, 24);
   const ImVec2 title = ImGui::CalcTextSize("Paused");
   theme::pop_font();
-  float keys_w = 0;
   std::vector<ImVec2> cap_sizes;
-  theme::push_font(theme::Weight::Bold, theme::kSmall);
-  for (const std::string& cap : caps) {
-    cap_sizes.push_back(ImGui::CalcTextSize(cap.c_str()) + ImVec2(px(14), px(6)));
-    keys_w += cap_sizes.back().x + px(6);
-  }
-  theme::pop_font();
-  theme::push_font(theme::Weight::Regular, theme::kHelp);
-  const ImVec2 resume = ImGui::CalcTextSize("resumes");
-  const ImVec2 orw = ImGui::CalcTextSize("or");
-  theme::pop_font();
-  if (!caps.empty()) keys_w += (caps.size() - 1) * (orw.x + px(6)) + resume.x;
-  const float width = pad * 2 + title.x + (caps.empty() ? 0 : gap * 2 + 1 + keys_w);
+  const float keys_w = caps_width(caps, "resumes", &cap_sizes);
+  // A second row, inside: the button that saves the state (save_states.h).
+  const std::vector<std::string> save_caps = {"Y", "Triangle"};
+  std::vector<ImVec2> save_sizes;
+  const float save_w = save_hint_ ? caps_width(save_caps, "saves the state", &save_sizes) : 0;
+  const float h = save_hint_ ? row * 2 - px(8) : row;
+  const float width = std::max(pad * 2 + title.x + (caps.empty() ? 0 : gap * 2 + 1 + keys_w), pad * 2 + save_w);
   const ImVec2 min(std::round((io.DisplaySize.x - width) * 0.5f), std::round((io.DisplaySize.y - h) * 0.5f));
   const ImVec2 max = min + ImVec2(width, h);
-  dl->AddRectFilled(min, max, theme::alpha(theme::kAsphaltDeep, 0.92f), h * 0.5f);
-  dl->AddRect(min, max, theme::kLine, h * 0.5f, 0, 1.0f);
+  const float rounding = save_hint_ ? px(20) : h * 0.5f;
+  dl->AddRectFilled(min, max, theme::alpha(theme::kAsphaltDeep, 0.92f), rounding);
+  dl->AddRect(min, max, theme::kLine, rounding, 0, 1.0f);
   float x = min.x + pad;
   theme::push_font(theme::Weight::Bold, 24);
-  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, std::round(min.y + (h - title.y) * 0.5f)), theme::kChalk, "Paused");
+  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, std::round(min.y + (row - title.y) * 0.5f)), theme::kChalk, "Paused");
   theme::pop_font();
   x += title.x;
   if (!caps.empty()) {
     x += gap;
-    dl->AddLine(ImVec2(x, min.y + px(16)), ImVec2(x, max.y - px(16)), theme::kLine);
+    dl->AddLine(ImVec2(x, min.y + px(16)), ImVec2(x, min.y + row - px(16)), theme::kLine);
     x += gap;
-    for (std::size_t i = 0; i < caps.size(); ++i) {
-      const ImVec2 cmin(x, std::round(min.y + (h - cap_sizes[i].y) * 0.5f));
-      dl->AddRectFilled(cmin, cmin + cap_sizes[i], theme::kPanel, px(6));
-      dl->AddRect(cmin, cmin + cap_sizes[i], theme::kLine, px(6), 0, 1.0f);
-      theme::push_font(theme::Weight::Bold, theme::kSmall);
-      const ImVec2 ts = ImGui::CalcTextSize(caps[i].c_str());
-      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), cmin + ImVec2(std::round((cap_sizes[i].x - ts.x) * 0.5f), std::round((cap_sizes[i].y - ts.y) * 0.5f)),
-                  theme::kChalk, caps[i].c_str());
-      theme::pop_font();
-      x += cap_sizes[i].x + px(6);
-      theme::push_font(theme::Weight::Regular, theme::kHelp);
-      const char* word = i + 1 < caps.size() ? "or" : "resumes";
-      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, std::round(min.y + (h - resume.y) * 0.5f)), theme::kDim, word);
-      x += (i + 1 < caps.size() ? orw.x : resume.x) + px(6);
-      theme::pop_font();
-    }
+    draw_caps(x, min.y + row * 0.5f, caps, cap_sizes, "resumes");
   }
+  if (save_hint_) {
+    const float split = min.y + row - px(4);
+    dl->AddLine(ImVec2(min.x + pad, split), ImVec2(max.x - pad, split), theme::kLine);
+    draw_caps(std::round(min.x + (width - save_w) * 0.5f), std::round((split + max.y) * 0.5f), save_caps, save_sizes, "saves the state");
+  }
+}
+
+// A question over the game: a card in the middle, the question and what the
+// buttons do.
+void Menu::draw_prompt() {
+  const ImGuiIO& io = ImGui::GetIO();
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, theme::alpha(theme::kAsphalt, 0.6f));
+  theme::push_font(theme::Weight::Bold, 24);
+  const ImVec2 q = ImGui::CalcTextSize(prompt_.c_str());
+  theme::pop_font();
+  theme::push_font(theme::Weight::Regular, theme::kHelp);
+  const ImVec2 a = ImGui::CalcTextSize(prompt_answers_.c_str());
+  theme::pop_font();
+  const float pad = px(28), gap = px(14);
+  const float width = std::max(q.x, a.x) + 2 * pad, height = q.y + gap + a.y + 2 * pad;
+  const ImVec2 min(std::round((io.DisplaySize.x - width) * 0.5f), std::round((io.DisplaySize.y - height) * 0.5f));
+  const ImVec2 max = min + ImVec2(width, height);
+  dl->AddRectFilled(min, max, theme::alpha(theme::kAsphaltDeep, 0.95f), px(16));
+  dl->AddRect(min, max, theme::kLine, px(16), 0, 1.0f);
+  theme::push_font(theme::Weight::Bold, 24);
+  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(std::round(min.x + (width - q.x) * 0.5f), min.y + pad), theme::kChalk,
+              prompt_.c_str());
+  theme::pop_font();
+  theme::push_font(theme::Weight::Regular, theme::kHelp);
+  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(std::round(min.x + (width - a.x) * 0.5f), min.y + pad + q.y + gap),
+              theme::kDim, prompt_answers_.c_str());
+  theme::pop_font();
 }
 
 // The live numbers over the game, while it plays: frame times and a graph,

@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "app/paths.h"
+#include "disc/disc.h"
 #include "os/utf8.h"
 
 namespace vs4e {
@@ -69,6 +70,27 @@ bool Game::check_image(const std::string& path, std::string* message) const {
   }
   *message = "This is " + info().title + " (" + info().id + "), the release the game is built from.";
   return true;
+}
+
+std::string Game::vs2002_beside(const std::string& image) {
+  if (image.empty()) return {};
+  std::error_code ec;
+  const fs::path own = os::utf8_path(image);
+  for (const auto& entry : fs::directory_iterator(own.parent_path(), ec)) {
+    if (!entry.is_regular_file(ec) || fs::equivalent(entry.path(), own, ec)) continue;
+    std::string ext = os::utf8(entry.path().extension());
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext != ".iso" && ext != ".gcm" && ext != ".ciso") continue;
+    disc::Image img;
+    const std::string path = os::utf8(entry.path());
+    if (!img.open(path, nullptr) || img.game_id().compare(0, 3, "GVS") != 0) continue;
+    for (const char* dir : {"vs3us/sound/SE/", "vs3/sound/SE/", "vs3eu/sound/SE/", "vs3jp/sound/SE/"}) {
+      gekko::u64 offset;
+      gekko::u32 size;
+      if (img.find_file(std::string(dir) + "vs3.sdir", &offset, &size)) return path;
+    }
+  }
+  return {};
 }
 
 void Game::start_build(const std::string& image) {

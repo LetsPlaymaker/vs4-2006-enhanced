@@ -66,6 +66,11 @@ class Gpu : public Sink {
   void set_output(FrameOutput* output) { frontend_.set_output(output); }
   Frontend& frontend() { return frontend_; }
 
+  // The GPU's state in a save state (hw/state.h): the CP's and PE's
+  // registers, then the decoder's and the front end's. With decoding on its
+  // own thread, what was handed over is decoded first. On the game's thread.
+  void state(hw::StateIO& io);
+
   // Sink
   void bp_write(u8 reg, u32 value) override;
   void xf_write(u16 address, std::span<const u8> words) override { frontend_.xf_write(address, words); }

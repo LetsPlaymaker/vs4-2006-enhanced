@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include "hw/state.h"
 #include "ppc/context.h"
 #include "ppc/timebase.h"
 
@@ -71,6 +72,10 @@ class Device {
   virtual u32 read(u32 offset, u32 size) = 0;
   virtual void write(u32 offset, u32 value, u32 size) = 0;
   virtual const char* name() const = 0;
+  // Its state in a save state (hw/state.h), with the hardware's lock held:
+  // written, or read back and put in force (its timed events scheduled
+  // anew). Devices without a state of their own leave it.
+  virtual void state(StateIO& io) { (void)io; }
 
  protected:
   Hardware& hw_;
@@ -91,6 +96,12 @@ class Hardware {
       if (auto* p = dynamic_cast<T*>(d.get())) return p;
     return nullptr;
   }
+
+  // The save state's part of the hardware: the time base, the decrementer,
+  // the interrupts and the gather pipe, then each device's (in the order
+  // they were mapped). The machine is paused around it; on reading, the time
+  // base continues from the saved one.
+  void state(StateIO& io);
 
   // Installs the ppc::g_hooks entry points (MMIO, gather pipe, time base,
   // decrementer) and starts the timer thread.

@@ -33,6 +33,8 @@ class ExiDevice {
   virtual u32 imm_read(u32 size);
   virtual void dma_write(u8* src, u32 size);  // memory -> device
   virtual void dma_read(u8* dst, u32 size);   // device -> memory
+  // Its state in a save state (hw/state.h).
+  virtual void state(StateIO& io) { (void)io; }
 };
 
 // The IPL chip: RTC, SRAM (64 bytes of settings) and the debug UART.
@@ -43,6 +45,12 @@ class IplDevice : public ExiDevice {
   explicit IplDevice(const std::string& user_dir);
   void set_cs(bool selected) override;
   void transfer_byte(u8& byte) override;
+  void state(StateIO& io) override {
+    io(sram_);
+    io(command_);
+    io(command_bytes_);
+    io(cursor_);
+  }
 
  private:
   std::vector<u8> rom_;
@@ -77,6 +85,14 @@ class BaseboardDevice : public ExiDevice {
   bool interrupt() override;
   void dma_write(u8* src, u32 size) override;
   void dma_read(u8* dst, u32 size) override;
+  void state(StateIO& io) override {
+    io(command_);
+    io(position_);
+    io(backup_offset_);
+    io(interrupt_set_);
+    io(irq_timer_);
+    io(irq_status_);
+  }
   // Raised by the media board when a command completes (`flag`: which one).
   void generate_interrupt(u32 flag) {
     interrupt_set_ = true;
@@ -104,6 +120,7 @@ class ExiBus : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "EXI"; }
+  void state(StateIO& io) override;
   // Raises the baseboard's interrupt (media board command completion).
   void baseboard_interrupt(u32 flag);
 

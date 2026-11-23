@@ -169,3 +169,75 @@ TEST_CASE("a preloaded image reads the same from memory") {
   }
   std::filesystem::remove(path);
 }
+
+TEST_CASE("a .ciso image reads as the disc it was made from") {
+  // A disc of 5 blocks of 0x800 bytes, blocks 1 and 3 all zero: the .ciso
+  // holds blocks 0, 2 and 4, after its 0x8000-byte header.
+  constexpr gekko::u32 kBlock = 0x800;
+  std::vector<gekko::u8> disc(5 * kBlock, 0);
+  for (gekko::u32 i = 0; i < disc.size(); ++i)
+    if ((i / kBlock) % 2 == 0) disc[i] = static_cast<gekko::u8>(i * 7 + 3);
+  disc[0] = 'G', disc[1] = 'C', disc[2] = 'S', disc[3] = 'O', disc[4] = '0', disc[5] = '1';
+  put_be32(disc, 0x1C, disc::GC_MAGIC);
+  std::vector<gekko::u8> ciso(0x8000, 0);
+  ciso[0] = 'C', ciso[1] = 'I', ciso[2] = 'S', ciso[3] = 'O';
+  ciso[4] = static_cast<gekko::u8>(kBlock), ciso[5] = static_cast<gekko::u8>(kBlock >> 8);
+  for (int b : {0, 2, 4}) {
+    ciso[8 + b] = 1;
+    ciso.insert(ciso.end(), disc.begin() + b * kBlock, disc.begin() + (b + 1) * kBlock);
+  }
+  const auto path = vs4e_test::temp_dir("disc") / "vs4e_test_disc.ciso";
+  {
+    std::FILE* f = std::fopen(path.string().c_str(), "wb");
+    REQUIRE(f);
+    std::fwrite(ciso.data(), 1, ciso.size(), f);
+    std::fclose(f);
+  }
+  {
+    disc::Image img;
+    REQUIRE(img.open(path.string(), nullptr));
+    CHECK(img.game_id() == "GCSO01");
+    CHECK(img.size() == disc.size());
+    std::vector<gekko::u8> buf(disc.size());
+    REQUIRE(img.read(0, buf.data(), buf.size()));
+    CHECK(buf == disc);
+    // Across blocks, from the middle of one.
+    REQUIRE(img.read(kBlock - 5, buf.data(), 3 * kBlock));
+    CHECK(std::equal(buf.begin(), buf.begin() + 3 * kBlock, disc.begin() + kBlock - 5));
+    img.preload();  // a no-op for a .ciso
+    REQUIRE(img.read(100, buf.data(), 50));
+    CHECK(std::equal(buf.begin(), buf.begin() + 50, disc.begin() + 100));
+  }
+  std::filesystem::remove(path);
+}
+
+TEST_CASE("an overlay past the image's end makes it bigger") {
+  std::vector<gekko::u8> image(0x1000, 0x11);
+  image[0] = 'G', image[1] = 'O', image[2] = 'V', image[3] = 'L', image[4] = '0', image[5] = '1';
+  put_be32(image, 0x1C, disc::GC_MAGIC);
+  const auto path = vs4e_test::temp_dir("disc") / "vs4e_test_disc_overlay.iso";
+  {
+    std::FILE* f = std::fopen(path.string().c_str(), "wb");
+    REQUIRE(f);
+    std::fwrite(image.data(), 1, image.size(), f);
+    std::fclose(f);
+  }
+  {
+    disc::Image img;
+    REQUIRE(img.open(path.string(), nullptr));
+    gekko::u8 b[16];
+    CHECK_FALSE(img.read(0x2000, b, sizeof(b)));
+    img.overlay(0x2000, std::vector<gekko::u8>(0x100, 0x5A));
+    CHECK(img.size() == 0x2100);
+    REQUIRE(img.read(0x2000, b, sizeof(b)));
+    CHECK(b[0] == 0x5A);
+    CHECK(b[15] == 0x5A);
+    // Between the image's end and the overlay: zeros.
+    REQUIRE(img.read(0xFF8, b, sizeof(b)));
+    CHECK(b[7] == 0x11);
+    CHECK(b[8] == 0);
+    CHECK(b[15] == 0);
+    CHECK_FALSE(img.read(0x20F8, b, sizeof(b)));  // past the overlay's end
+  }
+  std::filesystem::remove(path);
+}

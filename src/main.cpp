@@ -20,6 +20,7 @@
 #include "launcher.h"
 #include "os/utf8.h"
 #include "play.h"
+#include "rev_a.h"
 #include "tools.h"
 
 #ifdef _WIN32
@@ -35,6 +36,7 @@ constexpr const char* kUsage =
     "       " VS4E_EXECUTABLE " --build [IMAGE] [--force] [--jobs N]\n"
     "       " VS4E_EXECUTABLE " --check-names FILE [--quiet]\n"
     "       " VS4E_EXECUTABLE " --check-update\n"
+    "       " VS4E_EXECUTABLE " --discs IMAGE\n"
     "       " VS4E_EXECUTABLE " --help | --version\n"
     "\n"
     "Without options it opens its window, or starts the game at once when \"Start\n"
@@ -47,6 +49,8 @@ constexpr const char* kUsage =
     "                       from, or one in ISO/); --force builds it again\n"
     "  --check-names FILE   checks a names file (names_edited.toml) as the game reads it\n"
     "  --check-update       asks GitHub whether there is a newer version\n"
+    "  --discs IMAGE        the optional discs beside the image that the game uses\n"
+    "                       (Virtua Striker 2002, Virtua Striker 4 of 2005)\n"
     "\n"
     "Game options, for this start only (with --play, or for the Play button):\n"
     "  --data-dir PATH      the folder for settings, controls, saves and logs (else user/)\n"
@@ -206,6 +210,20 @@ int main(int argc, char** argv) {
       const int code = vs4e::check_update_command();
       vs4e::end_console();
       return code;
+    } else if (a == "--discs") {
+      // The optional discs the Play page shows for an image (beside it).
+      vs4e::use_console();
+      const std::string image = rest.empty() ? std::string() : rest.front();
+      if (image.empty()) {
+        std::fprintf(stderr, "--discs IMAGE: give the game's disc image\n");
+        vs4e::end_console();
+        return 2;
+      }
+      const std::string vs2002 = vs4e::Game::vs2002_beside(image), rev_a = vs4_rev_a::find(image);
+      std::printf("Virtua Striker 2002:             %s\n", vs2002.empty() ? "not found" : vs2002.c_str());
+      std::printf("Virtua Striker 4 (2005, Rev A):  %s\n", rev_a.empty() ? "not found" : rev_a.c_str());
+      vs4e::end_console();
+      return 0;
     } else if (a == "--launcher") {
       show_window = true;
     } else if (a == "--play") {

@@ -89,6 +89,21 @@ class Machine {
   // The media board's network (after boot()).
   triforce::Network& network() { return *network_; }
   ppc::Context& main_context() { return ctx_; }
+
+  // Save states (hw/state.h, os/threads.h): taken and put back on the
+  // thread running guest code (`ctx` its registers), at the point the game
+  // names for it. take_state() fills `out`; false (and `error`) when the
+  // threads are not where a state can be taken. put_state() checks `state`
+  // first: false with `retry` set when this is not yet the point it was
+  // taken at (the threads waiting elsewhere, another DSP microcode: try
+  // again later), false without it when it cannot be (another game, or not a
+  // save state); nothing is changed then. `game` adds the game's own state.
+  bool take_state(ppc::Context& ctx, std::vector<u8>* out, std::string* error);
+  bool put_state(ppc::Context& ctx, std::vector<u8>& state, bool* retry, std::string* error);
+  std::function<void(hw::StateIO&)> game_state;
+  // The game's own condition for a state (e.g. its disc driver idle: a read
+  // under way cannot be put back); a state waits for it, taken or put back.
+  std::function<bool()> state_ready;
   u32 entry_point() const { return entry_; }
 
  private:

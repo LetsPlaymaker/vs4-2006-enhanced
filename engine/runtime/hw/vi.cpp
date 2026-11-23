@@ -103,6 +103,14 @@ void ViDevice::reschedule(int index) {
   });
 }
 
+void ViDevice::state(StateIO& io) {
+  io(regs_);
+  io(origin_);
+  if (!io.loading() || io.failed()) return;
+  for (int i = 0; i < 4; ++i) reschedule(i);
+  update_interrupts();
+}
+
 void ViDevice::update_interrupts() {
   bool active = false;
   for (int i = 0; i < 4; ++i) {

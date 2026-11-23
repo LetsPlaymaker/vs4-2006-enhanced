@@ -29,6 +29,13 @@ class AxUcode : public hw::DspUcode {
  public:
   AxUcode(hw::DspDevice& dsp, u32 crc);
   ~AxUcode() override;
+  void state(hw::StateIO& io) override {
+    DspUcode::state(io);
+    io(mail_state_);
+    io(cmdlist_);
+    io(cmdlist_size_);
+    io(compressor_pos_);
+  }
   void initialize() override;
   void handle_mail(u32 mail) override;
   const char* name() const override { return "AX"; }

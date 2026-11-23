@@ -21,6 +21,8 @@ class DiBackend {
   // Runs a command (the three command words, which it may modify). Returns
   // false to let the drive handle the command instead.
   virtual bool execute(std::array<u32, 3>& command, u32& immediate, u32 address, u32 length) = 0;
+  // Its state in a save state (hw/state.h).
+  virtual void state(StateIO& io) { (void)io; }
 };
 
 class DiDevice : public Device {
@@ -32,6 +34,7 @@ class DiDevice : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "DI"; }
+  void state(StateIO& io) override;
 
  private:
   void execute();

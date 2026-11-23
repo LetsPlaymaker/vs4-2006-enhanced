@@ -49,6 +49,8 @@ struct MenuModel {
   bool ball_trail = false;          // the game offers "Ball trail in replays"
   bool button_hints = false;        // the game offers "Button hints"
   bool shirt_names = false;         // the game offers "Names on shirts"
+  bool music_2005 = false;          // the game offers "Music of 2005"
+  bool com_level = false;           // the game offers "COM strength"
   bool presets = false;             // the game offers presets (app/presets.h)
   bool link_page = true;            // the cabinet links to others (its page)
   // Live performance information, kept in memory only.
@@ -84,6 +86,13 @@ class Menu final : public video::Overlay {
 
   // Shows that the game is paused (while the menu is closed).
   void set_paused(bool paused) { paused_ = paused; }
+  // In the "Paused" card, a second row: the button that saves the game's state (save_states.h).
+  void set_save_hint(bool on) { save_hint_ = on; }
+  // A question over the game (empty: none), with what the buttons do.
+  void set_prompt(std::string question, std::string answers) {
+    prompt_ = std::move(question);
+    prompt_answers_ = std::move(answers);
+  }
 
   // Shows the live profiler overlay over the game while the menu is closed.
   void set_profiler_overlay(bool on) { overlay_ = on; }
@@ -148,6 +157,9 @@ class Menu final : public video::Overlay {
   bool initialised_ = false;
   bool open_ = false;
   bool paused_ = false;
+  bool save_hint_ = false;
+  std::string prompt_, prompt_answers_;
+  void draw_prompt();
   bool overlay_ = false;  // the live profiler overlay, while the menu is closed
   bool focus_window_ = false;  // focus the screen's window on its next frame
   bool focus_item_ = false;    // focus the screen's first widget on its next frame

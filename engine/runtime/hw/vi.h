@@ -24,6 +24,7 @@ class ViDevice : public Device {
   u32 read(u32 offset, u32 size) override;
   void write(u32 offset, u32 value, u32 size) override;
   const char* name() const override { return "VI"; }
+  void state(StateIO& io) override;
 
   // Physical address of the XFB (top field) the display shows.
   u32 xfb_address() const;

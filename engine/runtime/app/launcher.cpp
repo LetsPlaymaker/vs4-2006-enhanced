@@ -33,6 +33,7 @@
 #include "hw/vi.h"
 #include "input/script.h"
 #include "machine.h"
+#include "save_states.h"
 #include "os/activity.h"
 #include "os/atomic_file.h"
 #include "os/crash.h"
@@ -448,6 +449,8 @@ Settings settings_to_save(const Settings& file, const Settings& start, const Set
   VS4E_KEEP_CHANGE(ball_trail);
   VS4E_KEEP_CHANGE(button_hints);
   VS4E_KEEP_CHANGE(shirt_names);
+  VS4E_KEEP_CHANGE(music_2005);
+  VS4E_KEEP_CHANGE(com_level);
   VS4E_KEEP_CHANGE(pause_in_menu);
   VS4E_KEEP_CHANGE(pause_in_background);
   VS4E_KEEP_CHANGE(first_run_hint);
@@ -459,14 +462,14 @@ Settings settings_to_save(const Settings& file, const Settings& start, const Set
 }
 
 // The machine's network, so that the other cabinets hear when this one stops:
-// the process ends with std::_Exit, without destructors.
+// the process ends with os::end_process, without destructors.
 triforce::Network* g_network = nullptr;
 void stop_link() {
   if (g_network) g_network->stop_link();
 }
 
 // The player's devices, so that a wheel's forces stop with the process (it
-// ends with std::_Exit, without destructors).
+// ends with os::end_process, without destructors).
 #ifdef VS4E_VIDEO
 input::HostInput* g_host_input = nullptr;
 #endif
@@ -628,7 +631,7 @@ std::string g_reboot_file = "reboot.bin";
   const std::string path = os::utf8(user_dir / g_reboot_file);
   if (!os::save_reboot(path, reboot)) {
     std::fprintf(stderr, "[vs4e] cannot write %s\n", path.c_str());
-    std::_Exit(1);
+    os::end_process(1);
   }
   stop_link();
   stop_outputs();
@@ -719,7 +722,9 @@ std::string find_image(const Game& game, const fs::path& user_dir) {
       const std::string path = os::utf8(it->path());
       disc::Image img;
       if (!img.open(path, nullptr)) continue;
-      if (img.game_id() == game.id) return path;
+      // The same ID is not enough: an older release can have it (Virtua
+      // Striker 4's of 2005 has Ver.2006's).
+      if (img.game_id() == game.id && (!game.dol_sha1 || disc::dol_sha1(img) == game.dol_sha1)) return path;
       others.push_back(path);
     }
   }
@@ -928,6 +933,10 @@ int run(const Game& game, int argc, char** argv) {
   machine.set_spare_memory(game.spare_memory);
   if (!machine.boot(o.image, &boot, &error)) return start_failed("The game could not start: " + error, kExitBootFailed);
   machine.gpu().set_threaded(game.gx_thread);  // made by boot(); the game runs later
+  // Save states (save_states.h): one, in the user folder.
+  machine.game_state = game.save_state;
+  if (game.save_state_ready) machine.state_ready = [&game] { return game.save_state_ready(machine.base()); };
+  save_states::attach(&machine, os::utf8(user_dir / "savestate.bin"));
   machine.install(*game.module);
   if (game.set_free_play) game.set_free_play(machine.base(), settings.free_play);
   if (game.set_edited_data) game.set_edited_data(machine.base(), os::utf8(user_dir), settings.edited_data);
@@ -941,6 +950,9 @@ int run(const Game& game, int argc, char** argv) {
   if (game.set_ball_trail) game.set_ball_trail(machine.base(), settings.ball_trail);
   if (game.set_button_hints) game.set_button_hints(machine.base(), settings.button_hints);
   if (game.set_shirt_names) game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
+  static bool music_2005 = false;
+  if (game.set_music_2005) music_2005 = game.set_music_2005(machine.base(), machine.disc(), settings.music_2005);
+  if (game.set_com_level) game.set_com_level(machine.base(), settings.com_level);
   if (game.set_game_log) game.set_game_log(o.game_log);
   machine.network().enable_link({game.id, static_cast<u16>(settings.link_port), settings.lan, VS4E_ENGINE_VERSION});
   if (game.set_cabinet) {
@@ -1049,8 +1061,7 @@ int run(const Game& game, int argc, char** argv) {
         print_status("timeout");
         stop_link();
         restore_refresh_rate();
-        std::fflush(stdout);
-        std::_Exit(0);
+        os::end_process(0);
       }
       if (status_s > 0) print_status("status");
     }
@@ -1154,9 +1165,8 @@ int run(const Game& game, int argc, char** argv) {
       print_status(why);
       stop_link();
       stop_outputs();
-      std::fflush(stdout);
       // Closed while the crash message was up (Windows): still a crash.
-      std::_Exit(os::crashing() ? 3 : 0);
+      os::end_process(os::crashing() ? 3 : 0);
     };
 
     // The display's refresh: measured once the game has shown frames for a
@@ -1230,6 +1240,8 @@ int run(const Game& game, int argc, char** argv) {
         game.set_button_hints(machine.base(), settings.button_hints);
       if (game.set_shirt_names && settings.shirt_names != applied.shirt_names)
         game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
+      if (game.set_com_level && settings.com_level != applied.com_level)
+        game.set_com_level(machine.base(), settings.com_level);
       machine.gpu().frontend().set_widescreen(widescreen_side(settings.aspect, pw, ph));
       renderer.set_scale(internal_scale(settings.internal_resolution, ph, settings.supersampling, auto_limit(settings, game)));
       renderer.set_area_filter(settings.supersampling);
@@ -1266,6 +1278,18 @@ int run(const Game& game, int argc, char** argv) {
     bool cursor_hidden = false;
     auto last_present = std::chrono::steady_clock::now();
     bool pause_pressed = false;  // paused with the pause control
+    bool audio_paused = false;   // the sound output's pause
+    // Save states (save_states.h), for a game that offers them: while
+    // paused, Y (Triangle) saves the state; at start, a saved one can be
+    // resumed (Y: yes, any other button: no; the game waits meanwhile).
+    const bool states = use_menu && use_input && game.save_states;
+    // (Only as the game first starts: not after a restart, e.g. from the test menu.)
+    bool resume_prompt = states && o.frame_offset == 0 && !os::g_previous_boot && save_states::exists();
+    if (resume_prompt) menu.set_prompt("Resume save state?", "Y / Triangle: yes        any other button: no (deletes it)");
+    // Once a state is saved while paused: whether to quit the game (Y: yes,
+    // any other button: no, back to the game).
+    bool quit_prompt = false;
+    menu.set_save_hint(states);
     auto next_link_check = std::chrono::steady_clock::now();
     std::optional<std::chrono::steady_clock::time_point> link_lost;  // when the game stopped with a link error
     MenuModel model;
@@ -1285,6 +1309,8 @@ int run(const Game& game, int argc, char** argv) {
     model.ball_trail = static_cast<bool>(game.set_ball_trail);
     model.button_hints = static_cast<bool>(game.set_button_hints);
     model.shirt_names = static_cast<bool>(game.set_shirt_names);
+    model.music_2005 = music_2005;
+    model.com_level = static_cast<bool>(game.set_com_level);
     model.presets = game.presets;
     model.link_page = static_cast<bool>(game.set_cabinet);
     Profiler profiler;
@@ -1369,6 +1395,30 @@ int run(const Game& game, int argc, char** argv) {
         }
         // Choosing an input for a control in the menu takes the next one.
         if (use_input && host_input.capturing() && host_input.capture_event(e)) continue;
+        // Save states: the question at start, Y while paused.
+        if (states && (resume_prompt || quit_prompt || (pause_pressed && !menu.is_open()))) {
+          const bool key = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat;
+          const bool button = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+          const bool yes = (key && e.key.key == SDLK_Y) || (button && e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH);
+          if (resume_prompt && (key || button)) {
+            resume_prompt = false;
+            menu.set_prompt("", "");
+            if (yes) save_states::request_load();
+            else save_states::remove();  // no: the state goes (no question at the next start)
+            continue;
+          }
+          if (quit_prompt && (key || button)) {
+            quit_prompt = false;
+            menu.set_prompt("", "");
+            if (yes) quit("quit after saving the state");
+            else pause_pressed = false;  // back to the game
+            continue;
+          }
+          if (yes && !save_states::busy()) {
+            save_states::request_save(true);
+            continue;
+          }
+        }
         if (use_menu && menu.handle_event(e)) continue;
         if (use_input) host_input.handle_event(e);
       }
@@ -1388,13 +1438,28 @@ int run(const Game& game, int argc, char** argv) {
       const SDL_WindowFlags window_flags = window ? SDL_GetWindowFlags(window) : 0;
       const bool background = window && ((window_flags & SDL_WINDOW_MINIMIZED) || !(window_flags & SDL_WINDOW_INPUT_FOCUS));
       g_window_in_front.store(!background, std::memory_order_relaxed);
-      const bool paused = !linked && (pause_pressed || (menu.is_open() && settings.pause_in_menu) ||
+      // Saving runs the game to the top of its next frame, which pauses it again.
+      const bool saving = save_states::saving();
+      const bool paused = !linked && ((pause_pressed && !saving) || resume_prompt || quit_prompt || (menu.is_open() && settings.pause_in_menu) ||
                                       (background && settings.pause_in_background));
-      if (paused != machine.hardware().paused()) {
-        machine.hardware().set_paused(paused);
-        if (g_audio_out) g_audio_out->set_paused(paused);
+      if (paused != machine.hardware().paused()) machine.hardware().set_paused(paused);
+      // The sound stays paused while a save runs the game a frame on.
+      const bool sound_paused = paused || (pause_pressed && saving);
+      if (g_audio_out && sound_paused != audio_paused) g_audio_out->set_paused(sound_paused);
+      audio_paused = sound_paused;
+      menu.set_paused(sound_paused);
+      if (states) {
+        std::string message;
+        const save_states::Event event = save_states::take_event(&message);
+        if (event == save_states::Event::saved) {
+          menu.notify("State saved");
+          if (pause_pressed && !menu.is_open()) {
+            quit_prompt = true;
+            menu.set_prompt("Quit the game?", "Y / Triangle: yes        any other button: no");
+          }
+        } else if (event == save_states::Event::loaded) menu.notify("State resumed");
+        else if (event != save_states::Event::none) menu.notify(message, NoticeKind::Problem);
       }
-      menu.set_paused(paused);
       if (use_input) {
         // While the menu is open the game gets nothing (the menu has the keys).
         if (menu_open_at_poll && !menu.is_open()) release_guard = true;
@@ -1415,6 +1480,7 @@ int run(const Game& game, int argc, char** argv) {
       }
       apply_settings();
       match_display();
+      if (game.quit_wanted && game.quit_wanted(machine.base())) quit("quit from the game's menu");
       // A linked game that loses its link (another cabinet stopped) stops
       // with a link error until the cabinet is restarted, as an attendant
       // would: VS4 v.2006 Enhanced restarts it.

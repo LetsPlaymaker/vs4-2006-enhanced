@@ -26,6 +26,12 @@ class JvsIoBoard : public SerialDevice {
 
   explicit JvsIoBoard(IOPorts* io_ports) : io_ports_(io_ports) {}
   void update() override;
+  void state(hw::StateIO& io) override {
+    io(client_address_);
+    io.vector(last_response_);
+    io(coin_counts_);
+    io(coin_prev_);
+  }
 
  protected:
   // A command either produces a report code, or fails the whole frame.

@@ -20,6 +20,7 @@
 
 #include "app/settings.h"
 #include "gekko/types.h"
+#include "hw/state.h"
 #include "os/reboot.h"
 #include "ppc/module.h"
 #include "triforce/io_ports.h"
@@ -78,6 +79,13 @@ struct Game {
   // The players' names on their backs (Settings::shirt_names; Virtua Striker
   // 4): at start-up and from the menu. `disc` has the game's files.
   std::function<void(u8* base, const disc::Image& disc, bool on)> set_shirt_names;
+  // The music of an older release (Settings::music_2005; Virtua Striker 4):
+  // at start-up only. False if the game has none to offer (the menu then
+  // leaves the setting out).
+  std::function<bool(u8* base, const disc::Image& disc, bool on)> set_music_2005;
+  // The COM's strength (Settings::com_level; Virtua Striker 4): at start-up
+  // and from the menu (from the next match).
+  std::function<void(u8* base, int level)> set_com_level;
   // RAM after the game's own, which the game is not told about (see
   // Machine::set_spare_memory): for VS4 v.2006 Enhanced's own use by the game's hooks.
   u32 spare_memory = 0;
@@ -89,6 +97,9 @@ struct Game {
   // The GX FIFO is decoded on a thread of its own (gx::Gpu::set_threaded),
   // for a game whose frames are too much work for the one thread.
   bool gx_thread = false;
+  // The game calls save_states::frame_point() at the top of its frames: the
+  // player can save and resume its state.
+  bool save_states = false;
   // The reboot into the game's test menu (the operator's settings), if the
   // menu offers it.
   std::function<os::Reboot()> test_menu;
@@ -101,11 +112,19 @@ struct Game {
   // Whether the game has stopped because it lost its link to the other
   // cabinets, read from guest memory while the game runs.
   std::function<bool(const u8* base)> link_error;
+  // Whether the player has chosen to quit in the game's own menu (e.g. a
+  // main menu's QUIT), read each frame: the program ends as from its menu.
+  std::function<bool(const u8* base)> quit_wanted;
   // The cabinet has a lever and buttons for each player (Virtua Striker 4):
   // the player's devices fill triforce::Controls::players.
   bool player_controls = false;
   // Changes the player's controls before the game gets them (each frame).
   std::function<void(triforce::Controls& controls)> adjust_controls;
+  // The game's own state in a save state (save_states.h): what it keeps
+  // outside guest memory (written, or read back).
+  std::function<void(hw::StateIO& io)> save_state;
+  // Whether a state can be taken or put back now (see Machine::state_ready).
+  std::function<bool(const gekko::u8* base)> save_state_ready;
   // The player's bindings, in the user folder (each set of controls has its
   // own file).
   const char* controls_file = "controls.toml";

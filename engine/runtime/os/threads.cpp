@@ -3,6 +3,7 @@
 #include "os/threads.h"
 
 #include <chrono>
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <thread>
@@ -125,6 +126,44 @@ void ThreadManager::idle(ppc::Context& ctx) {
     service_interrupts(ctx);
   }
   idle_seen_ = exceptions_delivered_.load(std::memory_order_relaxed);
+}
+
+
+std::string ThreadManager::layout() {
+  HostThread* self = t_self;
+  if (!self || self->in_interrupt) return "";
+  std::vector<std::pair<u32, Owner>> waiting(owners_.begin(), owners_.end());
+  std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::string out;
+  char text[64];
+  std::snprintf(text, sizeof text, "running %08X;", static_cast<unsigned>(self->saved_ctx));
+  out += text;
+  for (const auto& [context, owner] : waiting) {
+    if (owner.thread->in_interrupt) return "";
+    std::snprintf(text, sizeof text, " %08X %08X %08X:", static_cast<unsigned>(context), static_cast<unsigned>(owner.srr0),
+                  static_cast<unsigned>(owner.sp));
+    out += text;
+    // The guest stack's back chain: each frame's caller's return address.
+    u32 sp = owner.sp;
+    for (int depth = 0; depth < 16; ++depth) {
+      if (sp < 0x80000000u || sp >= 0x81800000u - 8) break;
+      sp = read32(sp);
+      if (sp < 0x80000000u || sp >= 0x81800000u - 8) break;
+      std::snprintf(text, sizeof text, " %08X", static_cast<unsigned>(read32(sp + 4)));
+      out += text;
+    }
+    out += ";";
+  }
+  return out;
+}
+
+void ThreadManager::state(hw::StateIO& io, ppc::Context& ctx) {
+  io.section("threads");
+  std::vector<std::pair<u32, Owner>> waiting(owners_.begin(), owners_.end());
+  std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (auto& [context, owner] : waiting) io(*owner.thread->ctx);
+  io(ctx);
+  ctx.exception_return = false;
 }
 
 const ppc::Context* ThreadManager::running_context(int* id) {

@@ -169,6 +169,14 @@ bool read_settings(const std::string& text, const std::string& path, Settings* s
     s.button_hints = game["button_hints"].value_or(s.button_hints);
   }
   s.shirt_names = game["shirt_names"].value_or(s.shirt_names);
+  s.music_2005 = game["music_2005"].value_or(s.music_2005);
+  if (const auto level = game["com_level"].value<std::string>()) {
+    if (*level == "auto") s.com_level = -1;
+    else warn("unknown com_level \"" + *level + "\" (\"auto\" or 0 to 4)");
+  } else if (const auto level = game["com_level"].value<int64_t>()) {
+    if (*level >= 0 && *level <= 4) s.com_level = static_cast<int>(*level);
+    else warn("unknown com_level " + std::to_string(*level) + " (\"auto\" or 0 to 4)");
+  }
   if (const auto time = game["time_of_day"].value<std::string>()) {
     const auto it = std::find(std::begin(kTimesOfDay), std::end(kTimesOfDay), *time);
     if (it != std::end(kTimesOfDay)) s.time_of_day = static_cast<int>(it - std::begin(kTimesOfDay));
@@ -301,7 +309,16 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
         << (s.button_hints ? "\"on\"" : "\"off\"") << "\n"
            "# Virtua Striker 4: each player's name on his back in place of the country (false: the country).\n"
            "shirt_names = "
-        << (s.shirt_names ? "true" : "false") << "\n";
+        << (s.shirt_names ? "true" : "false") << "\n"
+           "# Virtua Striker 4: the title's and team select's music of its 2005 release (from a Rev A image\n"
+           "# beside the game's; without one, false is all there is).\n"
+           "music_2005 = "
+        << (s.music_2005 ? "true" : "false")
+        << "\n"
+           "# Virtua Striker 4: the COM's strength in the Arcade Cup: \"auto\" (the game's own, from the test\n"
+           "# menu's difficulty and the round) or a level of 0 (weakest) to 4.\n"
+           "com_level = "
+        << (s.com_level < 0 ? std::string("\"auto\"") : std::to_string(s.com_level)) << "\n";
   out << "# Pause the game while the menu is open, and while its window is in the background.\n"
          "pause_in_menu = "
       << (s.pause_in_menu ? "true" : "false") << "\npause_in_background = " << (s.pause_in_background ? "true" : "false")

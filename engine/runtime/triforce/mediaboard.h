@@ -34,6 +34,23 @@ class MediaBoard final : public hw::DiBackend {
   MediaBoard(hw::Hardware& hw, const disc::Image& disc, const std::string& user_dir);
   ~MediaBoard() override;
   bool execute(std::array<u32, 3>& command, u32& immediate, u32 address, u32 length) override;
+  // The board's buffers and status (the DIMM's contents are its file's), and
+  // the keys its commands are read with (they change with each command).
+  void state(hw::StateIO& io) override {
+    io(key_a_);
+    io(key_b_);
+    io(key_c_);
+    io(media_buffer_);
+    io(exec1_response_);
+    io(exec2_response_);
+    io.vector(network_command_buffer_);
+    io.vector(network_buffer_);
+    io.vector(allnet_buffer_);
+    io.vector(allnet_settings_);
+    io(board_status_);
+    io(load_progress_);
+    io(netconfig_read_pending_);
+  }
 
   // Sets the command obfuscation keys. The boot ROM leaves them in low
   // memory (the first 12 bytes of the disc header) after the apploader.

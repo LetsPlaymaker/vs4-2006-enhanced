@@ -292,10 +292,11 @@ const GameInfo* same_game(const Package& package, const disc::Image& img) {
 const GameInfo* identify_image(const Package& package, const std::string& image) {
   disc::Image img;
   if (!img.open(image, nullptr)) return nullptr;
-  for (const GameInfo& g : package.games)
-    if (g.id == img.game_id()) return &g;
-  // A placeholder header (some converted dumps say "RELSAB"): go by the executable.
+  // By its ID and executable (an older release can have the same ID).
   const std::string sha1 = disc::dol_sha1(img);
+  for (const GameInfo& g : package.games)
+    if (g.id == img.game_id() && (g.dol_sha1.empty() || g.dol_sha1 == sha1)) return &g;
+  // A placeholder header (some converted dumps say "RELSAB"): go by the executable.
   for (const GameInfo& g : package.games)
     if (!sha1.empty() && g.dol_sha1 == sha1) return &g;
   return nullptr;
@@ -334,10 +335,24 @@ std::string why_not_supported(const Package& package, const std::string& image) 
   if (!fs::is_regular_file(path, ec)) return "no such file; skipped";
   std::string ext = utf8(path.extension());
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
-  if (ext == ".rvz" || ext == ".gcz" || ext == ".wia" || ext == ".ciso" || ext == ".wbfs")
+  if (ext == ".rvz" || ext == ".gcz" || ext == ".wia" || ext == ".wbfs")
     return "a compressed image; convert it to .iso with Dolphin (see ISO/README.txt)";
   disc::Image img;
   if (!img.open(image, nullptr)) return "not a GameCube or Triforce disc image; skipped";
+  // Virtua Striker 2002 (GameCube): VS4 takes the announcer's calls of its
+  // new teams from it, from beside its own image (games/vs4/voices.h).
+  {
+    gekko::u64 offset;
+    gekko::u32 size;
+    if (img.game_id().rfind("GVS", 0) == 0 && img.find_file("vs3us/sound/SE/vs3.sdir", &offset, &size))
+      return "Virtua Striker 2002: the announcer's calls of the new teams come from it (nothing to build)";
+    // Virtua Striker 4 of 2005 (Rev A, decrypted): the same ID as Ver.2006's;
+    // calls, select panels and music of 2005 (games/vs4/rev_a.h).
+    if (img.game_id() == "GVSJ8P" && img.find_file("aramdata/aramdata.bin", &offset, &size) &&
+        !img.find_file("excel/personal_data.tbb", &offset, &size))
+      return "Virtua Striker 4 (2005, Rev A): the new teams' calls and select panels and the music of 2005 come "
+             "from it (nothing to build)";
+  }
   if (const GameInfo* g = same_game(package, img))
     return "it is " + img.game_id() + ", another release of " + g->title + " than VS4 v.2006 Enhanced supports (" + g->id +
            "); skipped";
@@ -384,7 +399,12 @@ std::vector<std::pair<const GameInfo*, std::string>> find_images(const Package& 
       const std::string image = utf8(it->path());
       const std::string name = utf8(it->path().filename());
       const bool compressed = ext == ".rvz" || ext == ".gcz" || ext == ".wia" || ext == ".ciso" || ext == ".wbfs";
-      if (ext != ".iso" && ext != ".gcm" && !compressed) continue;
+      if (ext == ".bin") {  // a disc image named .bin (Virtua Striker 4 of 2005): only if it is one
+        disc::Image img;
+        if (!img.open(image, nullptr)) continue;
+      } else if (ext != ".iso" && ext != ".gcm" && !compressed) {
+        continue;
+      }
       if (const GameInfo* g = identify_image(package, image)) {
         if (!have(g)) found.emplace_back(g, image);
       } else {

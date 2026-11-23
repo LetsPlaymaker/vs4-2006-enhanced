@@ -13,6 +13,7 @@
 #include "app/menu_widgets.h"
 #include "app/presets.h"
 #include "os/utf8.h"
+#include "rev_a.h"
 
 namespace vs4e {
 
@@ -48,7 +49,7 @@ Launcher::Launcher(SDL_Window* window, app::Menu* menu, fs::path home) : window_
   // the game's side of each).
   model_.edited_data = model_.camera_distance = model_.ball = model_.time_limits = model_.match_length = true;
   model_.marker_size = model_.best_replays = model_.time_of_day = model_.ball_trail = true;
-  model_.button_hints = true;
+  model_.button_hints = model_.shirt_names = model_.com_level = true;
   model_.presets = true;
   model_.link_page = false;
   model_.video_info = "chosen by the game when it starts";
@@ -106,24 +107,34 @@ void Launcher::look_in_folders() {
   chosen_ = game_.image_in_folders();
   if (chosen_.empty()) return;
   chosen_from_folder_ = true;
-  chosen_ok_ = game_.check_image(chosen_, &chosen_message_);
+  check_chosen();
   focus_page_ = true;  // on to building
 }
 
 void Launcher::tick() {
   if (input_ok_) input_.poll();
   save_files();
+  // "Music of 2005" only with Virtua Striker 4 (Rev A) beside the game's
+  // image (games/vs4/rev_a.h): looked for each time the Sound page opens.
+  if (page_ != Page::Sound) {
+    sound_checked_ = false;
+  } else if (!sound_checked_) {
+    sound_checked_ = true;
+    model_.music_2005 = !game_.image().empty() && !vs4_rev_a::find(game_.image()).empty();
+  }
   if (package_ok_ && SDL_GetTicks() >= next_scan_ms_) {
     next_scan_ms_ = SDL_GetTicks() + 2000;
     look_in_folders();
   }
+  // Optional discs put beside the image while the Play page shows it.
+  if (chosen_ok_ && page_ == Page::Play && !game_.building() && SDL_GetTicks() >= next_extras_ms_) look_for_extras();
   {
     std::lock_guard<std::mutex> lock(chosen_mutex_);
     if (chosen_new_) {
       chosen_ = chosen_pending_;
       chosen_new_ = false;
       chosen_from_folder_ = false;
-      chosen_ok_ = game_.check_image(chosen_, &chosen_message_);
+      check_chosen();
       focus_page_ = true;  // on to the next step
     }
   }
@@ -163,6 +174,70 @@ void Launcher::play() {
 }
 
 void Launcher::problem(const std::string& message) { w::info_box(message.c_str(), true); }
+
+void Launcher::check_chosen() {
+  chosen_ok_ = game_.check_image(chosen_, &chosen_message_);
+  extra_vs2002_.clear();
+  extra_rev_a_.clear();
+  if (chosen_ok_) look_for_extras();
+}
+
+void Launcher::look_for_extras() {
+  next_extras_ms_ = SDL_GetTicks() + 3000;
+  extra_rev_a_ = vs4_rev_a::find(chosen_);
+  extra_vs2002_ = Game::vs2002_beside(chosen_);
+}
+
+void Launcher::draw_discs() {
+  const bool vs2002 = !extra_vs2002_.empty(), rev_a = !extra_rev_a_.empty();
+  auto disc = [](bool required, bool found, const char* name, const char* what, const std::string& path) {
+    const std::string status = std::string(required ? "Required" : "Optional") + (found ? " - found:  " : " - not found:  ");
+    w::text((status + name).c_str(), theme::kBody, found ? theme::kGreen : theme::kFaint, theme::Weight::Bold);
+    w::text_wrapped(what, theme::kSmall, theme::kDim);
+    if (found && !path.empty()) w::text_wrapped(path.c_str(), theme::kSmall, theme::kFaint);
+    w::gap(6);
+  };
+  w::section("Your discs", "The optional discs are used from the same folder as the game's image, at each start of "
+                           "the game: one put there later is used without building again.");
+  disc(true, true, "Virtua Striker 4 Ver.2006 (Export, GVSJ8P)",
+       "The game is built from it, the 15 added countries too: their squads, kits, flags and select panels.",
+       std::string());
+  disc(false, vs2002, "Virtua Striker 2002 (GameCube, USA)",
+       "The announcer's calls of 10 new countries, and its league background for the league's screens. "
+       "As .iso, .gcm or .ciso.",
+       extra_vs2002_);
+  disc(false, rev_a, "Virtua Striker 4 of 2005 (Export, Rev A)",
+       "The announcer's own calls of 9 new countries, the original select panels, list flags and kit icons of 11, "
+       "and the option Music of 2005 (Sound page). Decrypted, as .iso, .gcm or .bin.",
+       extra_rev_a_);
+
+  // What the game has with these discs (games/vs4/voices.h: Egypt's and
+  // Austria's calls are on the game's disc, Hungary's, Wales' and Kuwait's
+  // are made of its words; Virtua Striker 2002 has 10, Rev A 9 of them).
+  const char* get;
+  if (vs2002 && rev_a)
+    get = "Everything: the announcer calls all 15 new countries by name (9 with Rev A's own calls, Bolivia, "
+          "Liberia, Tahiti and Thailand from Virtua Striker 2002, Austria and Egypt from this game's disc), the "
+          "original panels, flags and kit icons of 11 countries, Music of 2005 and Virtua Striker 2002's league "
+          "background.";
+  else if (rev_a)
+    get = "The announcer calls 11 of the 15 new countries by name (9 with Rev A's own calls, Austria and Egypt "
+          "from this game's disc), the original panels, flags and kit icons of 11 countries, and Music of 2005. "
+          "Missing: the calls of Bolivia, Liberia, Tahiti and Thailand and the league background (Virtua Striker "
+          "2002).";
+  else if (vs2002)
+    get = "The announcer calls all 15 new countries by name (10 from Virtua Striker 2002, Austria and Egypt from "
+          "this game's disc, Hungary, Wales and Kuwait made of its words), and the league gets Virtua Striker "
+          "2002's background. Missing: Rev A's own calls, its original panels, flags and kit icons, and Music of "
+          "2005.";
+  else
+    get = "The game with all 15 new countries. The announcer calls 5 of them by name (Austria and Egypt from this "
+          "game's disc, Hungary, Wales and Kuwait made of its words), the other 10 without their name. Missing: "
+          "the optional discs' calls, Rev A's original panels, flags and kit icons, Music of 2005 and the league "
+          "background. Everything plays the same.";
+  w::text("If you build now, you get:", theme::kBody, theme::kChalk, theme::Weight::Bold);
+  w::text_wrapped(get, theme::kBody, theme::kDim);
+}
 
 void Launcher::save_options() {
   std::string error;
@@ -349,6 +424,8 @@ void Launcher::found_image() {
   w::gap(2);
   w::text_wrapped(chosen_message_.c_str(), theme::kBody, theme::kGreen);
   w::text_wrapped(chosen_.c_str(), theme::kSmall, theme::kDim);
+  w::gap(10);
+  draw_discs();
   w::gap(10);
   if (w::big_button("Build the game", w::Kind::Primary, true, 320)) build(chosen_);
   if (focus_page_) w::focus(w::last_item(), true);

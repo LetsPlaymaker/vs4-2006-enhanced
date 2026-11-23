@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gekko/types.h"
+#include "hw/state.h"
 
 namespace triforce {
 
@@ -36,6 +37,17 @@ class SerialDevice {
 
   // Processes whatever has been received.
   virtual void update() = 0;
+
+  // Its state in a save state (hw/state.h): what is in flight both ways,
+  // then the device's own.
+  void serial_state(hw::StateIO& io) {
+    io.vector(rx_);
+    std::vector<u8> tx(tx_.begin(), tx_.end());
+    io.vector(tx);
+    if (io.loading()) tx_.assign(tx.begin(), tx.end());
+    state(io);
+  }
+  virtual void state(hw::StateIO& io) { (void)io; }
 
  protected:
   std::span<const u8> rx() const { return rx_; }

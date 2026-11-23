@@ -84,6 +84,18 @@ class Frontend {
   // CPU access to the EFB (0xC8000000-0xC8FFFFFF). Reads render everything
   // so far and read the EFB back (cached until the next draw).
   // `alpha_mode`: PE alpha read mode (0: alpha 00, 1: FF, 2: as stored).
+  // The registers in a save state (hw/state.h): BP, XF, TMEM and the TEV's
+  // colours; derived state is worked out again.
+  void state(hw::StateIO& io) {
+    io(bp_);
+    io(bp_mask_);
+    xf_.state(io);
+    io.vector(tmem_);
+    io(tev_colors_);
+    io(tev_konst_);
+    io(input_);
+    if (io.loading()) state_dirty_ = textures_dirty_ = true;
+  }
   u32 efb_read(u32 address, u32 alpha_mode);
   void efb_write(u32 address, u32 value);
 

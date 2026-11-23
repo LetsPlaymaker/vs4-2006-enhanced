@@ -65,6 +65,12 @@ class Launcher {
   void page_info();
   void draw_setup();
   void found_image();  // the chosen image is the game's: say so, and build
+  // Checks the chosen image, and looks for the optional discs beside it.
+  void check_chosen();
+  // The optional discs beside the chosen image, as the game looks for them at
+  // each start (games/vs4/voices.cpp, rev_a.cpp).
+  void look_for_extras();
+  void draw_discs();  // which discs are there, and what a build now gives
   void draw_build();
   void draw_ready();
   void problem(const std::string& message);
@@ -93,8 +99,11 @@ class Launcher {
   bool chosen_ok_ = false;
   bool chosen_from_folder_ = false;  // found in the package's ISO folder, not chosen
   std::uint64_t next_scan_ms_ = 0;    // when to look in the ISO folder again
+  bool sound_checked_ = false;        // the Sound page knows whether "Music of 2005" can be offered
   std::string dialog_folder_;         // where the file dialog opens (kept while it is open)
   std::string chosen_message_;
+  std::string extra_vs2002_, extra_rev_a_;  // the optional images found ("" if none)
+  std::uint64_t next_extras_ms_ = 0;        // when to look for them again
 
   bool build_handled_ = true;  // the last build's end has been seen
   LauncherOptions options_;  // user/launcher.toml (play.h)

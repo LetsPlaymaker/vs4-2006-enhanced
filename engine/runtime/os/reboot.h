@@ -43,4 +43,12 @@ extern const Reboot* g_previous_boot;
 // are passed on.
 [[noreturn]] void restart_process(const std::string& argv0, const std::vector<std::string>& args);
 
+// Ends the process at once with `code`, standard output and error flushed,
+// nothing more run: no destructors, and on Windows not the libraries'
+// detach code either (std::_Exit runs it), as a game built as a library
+// (games/common/game_library.cpp) has its own, whose destructors (the
+// renderer's: it waits for the graphics driver, which is going away
+// already) must not run then.
+[[noreturn]] void end_process(int code);
+
 }  // namespace os

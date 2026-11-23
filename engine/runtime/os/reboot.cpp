@@ -119,12 +119,7 @@ void restart_process([[maybe_unused]] const std::string& argv0, const std::vecto
   }
   CloseHandle(pi.hThread);
   CloseHandle(pi.hProcess);
-  // Ended at once, with nothing more run: _Exit would still run the
-  // libraries' detach code, and a game built as a library
-  // (games/common/game_library.cpp) has its own, which must not run on the
-  // game's threads.
-  TerminateProcess(GetCurrentProcess(), 0);
-  std::_Exit(0);
+  end_process(0);
 #else
   std::vector<char*> argv;
   argv.push_back(const_cast<char*>(argv0.c_str()));
@@ -144,6 +139,15 @@ void restart_process([[maybe_unused]] const std::string& argv0, const std::vecto
   std::perror("[os] could not restart");
   std::_Exit(1);
 #endif
+}
+
+void end_process(int code) {
+  std::fflush(stdout);
+  std::fflush(stderr);
+#ifdef _WIN32
+  TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+#endif
+  std::_Exit(code);
 }
 
 }  // namespace os

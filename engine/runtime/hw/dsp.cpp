@@ -199,6 +199,62 @@ void DspDevice::raise(u16 interrupt_bit) {
   update_interrupts();
 }
 
+void DspDevice::state(StateIO& io) {
+  io(control_);
+  io(dsp_control_);
+  io(init_code_clear_time_);
+  io(cpu_mailbox_);
+  std::vector<u32> mails;
+  std::vector<u8> mail_interrupts;  // (std::pair is not a plain value everywhere)
+  for (const auto& [mail, interrupt] : mails_) mails.push_back(mail), mail_interrupts.push_back(interrupt ? 1 : 0);
+  io.vector(mails);
+  io.vector(mail_interrupts);
+  io(last_mail_);
+  io(halted_);
+  u32 crc = ucode_crc();
+  io(crc);
+  if (io.loading() && crc != ucode_crc()) return io.fail("another DSP microcode is running");
+  if (ucode_) ucode_->state(io);
+  io.vector(aram_);
+  io(ar_info_);
+  io(ar_mode_);
+  io(ar_refresh_);
+  io(ar_mmaddr_);
+  io(ar_araddr_);
+  io(ar_cnt_);
+  io(audio_source_);
+  io(audio_control_);
+  io(audio_blocks_left_);
+  io(audio_block_start_);
+  io(audio_block_ticks_);
+  io(audio_buffer_end_);
+  io(aid_acked_);
+  io(aid_handled_);
+  io(aid_raised_);
+  u64 host_work_since_aid = hw_.host_work_ticks() - aid_host_work_;
+  io(host_work_since_aid);
+  io(audio_waiting_);
+  if (!io.loading() || io.failed()) return;
+  if (mail_interrupts.size() != mails.size()) return io.fail("the DSP's mails are not whole");
+  mails_.clear();
+  for (std::size_t i = 0; i < mails.size(); ++i) mails_.emplace_back(mails[i], mail_interrupts[i] != 0);
+  aid_host_work_ = hw_.host_work_ticks() - host_work_since_aid;
+  if (audio_event_) hw_.cancel(audio_event_);
+  audio_event_ = 0;
+  if (audio_control_ & 0x8000) {
+    if (audio_waiting_) {
+      const u64 deadline = aid_raised_ + (audio_buffer_end_ - audio_block_start_) + (hw_.host_work_ticks() - aid_host_work_);
+      audio_event_ = hw_.schedule_at(deadline, [this] {
+        audio_waiting_ = false;
+        audio_dma_done();
+      });
+    } else {
+      audio_event_ = hw_.schedule_at(audio_buffer_end_, [this] { audio_dma_done(); });
+    }
+  }
+  update_interrupts();
+}
+
 void DspDevice::update_interrupts() {
   const bool active = ((control_ >> 1) & control_ & CR_INT_BITS) != 0;
   hw_.set_interrupt(hw::INT_DSP, active);  // the PI cause, not DspDevice::INT_DSP

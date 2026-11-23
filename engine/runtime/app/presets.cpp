@@ -24,6 +24,8 @@ struct PresetValues {
   bool ball_trail;
   bool button_hints;
   bool shirt_names;
+  bool music_2005;
+  int com_level;  // Settings::com_level
   WindowMode window_mode;  // set with full_screen only, not telling presets apart
   bool full_screen;  // set when chosen; not part of telling presets apart (the window can change any time)
 };
@@ -47,6 +49,8 @@ constexpr PresetValues kOriginal = {
     .ball_trail = true,
     .button_hints = true,
     .shirt_names = false,
+    .music_2005 = false,
+    .com_level = -1,
     .window_mode = WindowMode::Borderless,
     .full_screen = false,
 };
@@ -74,6 +78,8 @@ constexpr PresetValues kRecommended = {
     .ball_trail = true,
     .button_hints = false,
     .shirt_names = true,
+    .music_2005 = false,
+    .com_level = -1,
     .window_mode = WindowMode::Fullscreen,
     .full_screen = true,
 };
@@ -94,7 +100,7 @@ bool has(const Settings& s, const PresetValues& v) {
          s.match_length == v.match_length && s.time_of_day == v.time_of_day &&
          s.marker_size == v.marker_size && s.best_replays == v.best_replays &&
          s.ball_trail == v.ball_trail && s.button_hints == v.button_hints &&
-         s.shirt_names == v.shirt_names;
+         s.shirt_names == v.shirt_names && s.music_2005 == v.music_2005 && s.com_level == v.com_level;
 }
 
 }  // namespace
@@ -118,6 +124,8 @@ void apply_preset(Preset preset, Settings* s) {
   s->ball_trail = v->ball_trail;
   s->button_hints = v->button_hints;
   s->shirt_names = v->shirt_names;
+  s->music_2005 = v->music_2005;
+  s->com_level = v->com_level;
   s->fullscreen = v->full_screen;
   if (v->full_screen) s->window_mode = v->window_mode;  // a window keeps the player's
 }

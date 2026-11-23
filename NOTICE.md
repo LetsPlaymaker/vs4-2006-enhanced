@@ -21,6 +21,17 @@ of the GNU General Public License, version 3 or (at your option) any later versi
 holds their licences: SDL3, Dear ImGui, toml++, the menu's typeface (M PLUS Rounded 1c, SIL Open
 Font License) and others.
 
+## Data
+
+- The 15 added countries' flags (`engine/games/vs4/flags_data.h`) are scaled down from the national
+  flags on Wikimedia Commons (public domain), each file named there.
+- Their squads (`engine/games/vs4/new_teams.h`) and the players' names of 2006
+  (`names_wm2006.toml`) are facts (names, positions, shirt numbers) from public squad lists (for the
+  added countries: the tournaments' squads named in `CHANGELOG.md` and national-football-teams.com).
+- The announcer's calls, pictures and music that *Virtua Striker 2002* and the 2005 release of
+  *Virtua Striker 4* add are read from the player's own images at start-up; nothing of them is in
+  this package.
+
 ## The icon
 
 Drawn by `tools/make_icon.py` from simple shapes (a ball on a pitch); no artwork from any game.

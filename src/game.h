@@ -63,6 +63,11 @@ class Game {
   // player (another game, another version or region, damaged, compressed).
   bool check_image(const std::string& path, std::string* message) const;
 
+  // Virtua Striker 2002 in the folder of `image`, as the game looks for it
+  // at each start (games/vs4/voices.cpp, find_vs2002), or "". (Rev A:
+  // vs4_rev_a::find.)
+  static std::string vs2002_beside(const std::string& image);
+
   // Builds the game from `image` in the background.
   void start_build(const std::string& image);
   void cancel_build();
