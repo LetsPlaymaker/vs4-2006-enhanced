@@ -131,6 +131,73 @@ std::uint64_t free_graphics_memory() {
   return free;
 }
 
+std::string graphics_card_name() {
+  IDXGIFactory1* factory = nullptr;
+  if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return {};
+  std::wstring name;
+  SIZE_T best_memory = 0;
+  IDXGIAdapter1* adapter = nullptr;
+  for (UINT k = 0; factory->EnumAdapters1(k, &adapter) != DXGI_ERROR_NOT_FOUND; ++k) {
+    DXGI_ADAPTER_DESC1 desc{};
+    adapter->GetDesc1(&desc);
+    if (!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (name.empty() || desc.DedicatedVideoMemory > best_memory)) {
+      name = desc.Description;
+      best_memory = desc.DedicatedVideoMemory;
+    }
+    adapter->Release();
+  }
+  factory->Release();
+  return utf8(std::filesystem::path(name));
+}
+
+GraphicsCard graphics_card() {
+  GraphicsCard card;
+  IDXGIFactory1* factory = nullptr;
+  if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return card;
+  bool found = false;
+  IDXGIAdapter1* adapter = nullptr;
+  for (UINT k = 0; factory->EnumAdapters1(k, &adapter) != DXGI_ERROR_NOT_FOUND; ++k) {
+    DXGI_ADAPTER_DESC1 desc{};
+    adapter->GetDesc1(&desc);
+    if (!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (!found || desc.DedicatedVideoMemory > card.dedicated_memory)) {
+      found = true;
+      card.name = utf8(std::filesystem::path(std::wstring(desc.Description)));
+      card.vendor = desc.VendorId;
+      card.dedicated_memory = desc.DedicatedVideoMemory;
+      // Built into the processor: little or no memory of its own (it shares
+      // the system's), Intel's other than Arc.
+      card.integrated = desc.DedicatedVideoMemory < (std::uint64_t{512} << 20) ||
+                        (desc.VendorId == 0x8086 && card.name.find("Arc") == std::string::npos);
+    }
+    adapter->Release();
+  }
+  factory->Release();
+  return card;
+}
+
+bool under_wine() {
+  static const bool wine = [] {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+  }();
+  return wine;
+}
+
+bool steam_deck() {
+  static const bool deck = [] {
+    wchar_t value[64] = {};
+    if (GetEnvironmentVariableW(L"SteamDeck", value, 64) && value[0] == L'1') return true;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS", L"SystemProductName",
+                     RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS) {
+      const std::wstring product = value;
+      if (product == L"Jupiter" || product == L"Galileo") return true;
+    }
+    return false;
+  }();
+  return deck;
+}
+
 bool window_display_mode(void* window, DisplayMode* mode) {
   const std::wstring device = monitor_device(window);
   DEVMODEW dm{};
@@ -245,6 +312,10 @@ bool display_supports_vrr(void* window) {
 #else
 
 std::uint64_t free_graphics_memory() { return 0; }
+std::string graphics_card_name() { return {}; }
+GraphicsCard graphics_card() { return {}; }
+bool under_wine() { return false; }
+bool steam_deck() { return false; }
 bool window_display_mode(void*, DisplayMode*) { return false; }
 std::vector<std::uint32_t> refresh_rates(const DisplayMode&) { return {}; }
 bool set_display_mode(const DisplayMode&, std::string* error) {

@@ -14,7 +14,11 @@
 #pragma once
 
 #include <array>
+#include <atomic>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <thread>
 
 #include "hw/dsp.h"
 
@@ -30,6 +34,7 @@ class AxUcode : public hw::DspUcode {
   AxUcode(hw::DspDevice& dsp, u32 crc);
   ~AxUcode() override;
   void state(hw::StateIO& io) override {
+    finish_cmdlist();
     DspUcode::state(io);
     io(mail_state_);
     io(cmdlist_);
@@ -50,6 +55,22 @@ class AxUcode : public hw::DspUcode {
 
   bool copy_cmdlist(u32 addr, u16 size);
   void handle_cmdlist();
+
+  // With DspDevice::threaded_ucode: a command list is worked on a thread of
+  // its own while the game goes on, as on the console, where the DSP mixes
+  // beside the CPU (and the game waits for its interrupt). Its yield mail
+  // (and interrupt) comes when the work is done. Every mail, save state and
+  // replacement of the microcode waits for a list still being worked on.
+  void start_cmdlist();
+  void finish_cmdlist();       // waits; then sends the yield if not yet sent
+  void yield_for(u64 list);    // with the hardware mutex held
+  void worker_loop();
+  std::thread worker_;
+  std::mutex worker_mutex_;
+  std::condition_variable worker_cv_;
+  u64 lists_ = 0, lists_done_ = 0;  // started / worked on (worker_mutex_)
+  std::atomic<u64> lists_yielded_{0};  // written with the hardware mutex held
+  bool stop_ = false;
   u32 mixer_control(u32 mixer_control) const;
 
   void setup_processing(u32 init_addr);

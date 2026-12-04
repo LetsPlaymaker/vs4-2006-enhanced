@@ -77,10 +77,16 @@ class Decoder {
 
   u32 cp(u8 reg) const { return cp_[reg]; }
   const u32* cp_regs() const { return cp_.data(); }
+  // Counts the CP register writes (and loaded save states): while it stays
+  // the same, so do the registers (VertexLoader::setup() is skipped).
+  u64 cp_serial() const { return cp_serial_; }
   // The CP registers in a save state (hw/state.h).
   void state(hw::StateIO& io) {
     io(cp_);
-    if (io.loading()) vertex_sizes_.fill(0);
+    if (io.loading()) {
+      vertex_sizes_.fill(0);
+      ++cp_serial_;
+    }
   }
   u32 vertex_size(u8 vat) const;
   u64 commands() const { return commands_; }
@@ -93,6 +99,7 @@ class Decoder {
   DisplayListReader read_dl_;
   void* context_;
   std::array<u32, 256> cp_{};
+  u64 cp_serial_ = 1;
   // vertex_size() per attribute table (0: not worked out since the last CP
   // register write). Every primitive needs it.
   mutable std::array<u32, 8> vertex_sizes_{};

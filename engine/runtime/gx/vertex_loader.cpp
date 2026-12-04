@@ -16,15 +16,18 @@ constexpr std::array<u8, 4> kWhite{0xFF, 0xFF, 0xFF, 0xFF};
 
 }  // namespace
 
-void VertexLoader::setup(const u32* cp, u8 vat, const u8* ram, u32 ram_size) {
+void VertexLoader::setup(const u32* cp, u8 vat, const u8* ram, u32 ram_size, u64 serial) {
+  if (serial && serial == key_serial_ && vat == key_vat_ && ram == key_ram_ && ram_size == key_ram_size_) return;
+  key_serial_ = serial;
+  key_vat_ = vat;
   // The words the setup depends on: the vertex descriptor, this attribute
   // table and the arrays.
-  u32 key[5 + 32];
+  std::array<u32, 5 + 32> key;
   key[0] = cp[0x50], key[1] = cp[0x60];
   key[2] = cp[0x70 + vat], key[3] = cp[0x80 + vat], key[4] = cp[0x90 + vat];
-  std::memcpy(key + 5, cp + 0xA0, 32 * sizeof(u32));
-  if (keyed_ && ram == key_ram_ && ram_size == key_ram_size_ && std::memcmp(key, key_, sizeof(key)) == 0) return;
-  std::memcpy(key_, key, sizeof(key));
+  std::memcpy(key.data() + 5, cp + 0xA0, 32 * sizeof(u32));
+  if (keyed_ && ram == key_ram_ && ram_size == key_ram_size_ && same_words(key, key_)) return;
+  key_ = key;
   key_ram_ = ram, key_ram_size_ = ram_size, keyed_ = true;
 
   ram_ = ram;
@@ -102,26 +105,6 @@ void VertexLoader::begin(u32 matrix_index_a, u32 matrix_index_b, InputVertex& v)
   for (u32 i = 0; i < 8; ++i)
     if (tex_[i].type == NOT_PRESENT) v.tex[i][0] = v.tex[i][1] = 0.0f;
   if (!colors_present_) v.color[0] = v.color[1] = kWhite;
-}
-
-void VertexLoader::load_normals(const u8*& src, InputVertex& v) const {
-  // Normal (and tangent/binormal). Absent normals keep the last values loaded.
-  const u32 step = kComponentSize[normal_.format];
-  auto read_vec = [&](const u8* p, float* out) {
-    for (u32 k = 0; k < 3; ++k) out[k] = component(p + k * step, normal_.format, normal_.scale);
-  };
-  if (normal_index3_ && normal_.type != DIRECT) {
-    for (u32 k = 0; k < 3; ++k) {
-      // Each index selects a whole NBT entry; take its k-th vector.
-      if (const u8* p = fetch(normal_, ARRAY_NORMAL, src, 9 * step)) read_vec(p + 3 * k * step, v.normal[k]);
-    }
-  } else if (const u8* p = fetch(normal_, ARRAY_NORMAL, src, normal_.count * step)) {
-    read_vec(p, v.normal[0]);
-    if (normal_.count == 9) {
-      read_vec(p + 3 * step, v.normal[1]);
-      read_vec(p + 6 * step, v.normal[2]);
-    }
-  }
 }
 
 }  // namespace gx

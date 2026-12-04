@@ -126,7 +126,7 @@ void init_state(Context& c, u8* base, const Case& k, u32 seed) {
     f.ps0 = random_fpr_bits(rng);
     f.ps1 = random_fpr_bits(rng);
   }
-  c.cr = rng();
+  set_cr(c, rng());
   const u32 xer = rng();
   c.xer_so = xer >> 31;
   c.xer_ov = (xer >> 30) & 1;
@@ -178,11 +178,11 @@ std::string compare(const Snapshot& a, const Snapshot& b) {
     if (a.ctx.fpr[r].ps1 != b.ctx.fpr[r].ps1)
       return "f" + std::to_string(r) + ".ps1: interp " + hex(a.ctx.fpr[r].ps1) + " recomp " + hex(b.ctx.fpr[r].ps1);
   }
-  if (a.ctx.cr != b.ctx.cr) return "cr: interp " + hex(a.ctx.cr) + " recomp " + hex(b.ctx.cr);
+  if (get_cr(a.ctx) != get_cr(b.ctx)) return "cr: interp " + hex(get_cr(a.ctx)) + " recomp " + hex(get_cr(b.ctx));
   if (a.ctx.lr != b.ctx.lr) return "lr: interp " + hex(a.ctx.lr) + " recomp " + hex(b.ctx.lr);
   if (a.ctx.ctr != b.ctx.ctr) return "ctr: interp " + hex(a.ctx.ctr) + " recomp " + hex(b.ctx.ctr);
   if (get_xer(a.ctx) != get_xer(b.ctx)) return "xer: interp " + hex(get_xer(a.ctx)) + " recomp " + hex(get_xer(b.ctx));
-  if (a.ctx.fpscr != b.ctx.fpscr) return "fpscr: interp " + hex(a.ctx.fpscr) + " recomp " + hex(b.ctx.fpscr);
+  if (get_fpscr(a.ctx) != get_fpscr(b.ctx)) return "fpscr: interp " + hex(get_fpscr(a.ctx)) + " recomp " + hex(get_fpscr(b.ctx));
   if (a.ctx.msr != b.ctx.msr) return "msr differs";
   if (a.ctx.reserve != b.ctx.reserve || (a.ctx.reserve && a.ctx.reserve_addr != b.ctx.reserve_addr))
     return "reservation differs";

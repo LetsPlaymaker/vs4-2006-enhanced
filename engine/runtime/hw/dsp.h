@@ -93,6 +93,13 @@ class DspDevice : public Device {
   using AudioSink = std::function<void(const s16* samples, u32 frames, u32 rate)>;
   void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
 
+  // A microcode may do its work on a thread of its own, as the DSP beside
+  // the CPU on the console (the AX command lists: dsp/ax.h). Off unless set
+  // (the tests look at the results at once).
+  void set_threaded_ucode(bool on) { threaded_ucode_ = on; }
+  bool threaded_ucode() const { return threaded_ucode_; }
+  Hardware& hardware() { return hw_; }
+
   // Called by microcode.
   // Queues a mail for the CPU; with `interrupt`, the DSP interrupt is raised
   // (after `delay` time base ticks) once the CPU has read the mails before it.
@@ -162,6 +169,7 @@ class DspDevice : public Device {
   u64 aid_raised_ = 0, aid_host_work_ = 0;
   bool audio_waiting_ = false;
   AudioSink audio_sink_;
+  bool threaded_ucode_ = false;
   std::vector<s16> audio_samples_;
 };
 

@@ -14,16 +14,20 @@
 // Frames are produced on the guest thread and handed over by FrameQueue.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "gx/frame.h"
+#include "video/tev_config.h"
 
 struct SDL_Window;
 struct SDL_GPUDevice;
@@ -40,6 +44,7 @@ struct SDL_GPUFence;
 namespace video {
 
 using namespace gekko;
+
 
 // An RGBA8 image (screenshots).
 struct Image {
@@ -99,7 +104,14 @@ struct ShaderCode {
   std::size_t spirv_size;
   const unsigned char* msl;
   std::size_t msl_size;
+  const unsigned char* hlsl;  // Direct3D 12 (compiled when the game starts: video/d3d.h)
+  std::size_t hlsl_size;
 };
+
+// The graphics interface the renderer asks SDL for first; the other is
+// tried when it cannot be had (no driver for it). Direct3D 12 only on
+// Windows, Metal (macOS) always.
+enum class GraphicsApi { Vulkan, Direct3D12 };
 
 class Renderer {
  public:
@@ -112,6 +124,10 @@ class Renderer {
 
   // `window` may be null: frames are then rendered off screen (for
   // screenshots). `scale` is the internal resolution (1 = native).
+  // Before init: the interface to ask for first, and where compiled
+  // Direct3D shaders are kept (UTF-8).
+  void set_graphics_api(GraphicsApi api) { api_ = api; }
+  void set_shader_cache(const std::string& dir) { shader_cache_ = dir; }
   bool init(SDL_Window* window, u32 scale, std::string* error);
 
   // How the graphics card keeps up, since the start: frames rendered, and
@@ -152,6 +168,34 @@ class Renderer {
   void render(const gx::Frame& frame, Image* capture = nullptr, bool present = true, EfbDump* efb = nullptr);
 
   const char* driver() const;
+
+  // Pipelines made ahead: the TEV pipeline keys listed in `shipped` (one hex
+  // key per line, measured in play and installed with the game) and in
+  // `remembered` (the keys this PC has needed; every key made later is
+  // appended there) are built now, at start-up. Made on first use instead,
+  // a pipeline can stall a frame by 100 ms and more (the driver compiles the
+  // ubershader for that blend and depth state). Returns how many were made.
+  u32 prebuild_pipelines(const std::string& shipped, const std::string& remembered);
+
+  // Specialised TEV shaders (video/tev_config.h): their pipelines are made
+  // on a thread of their own from now on, first those of the configurations
+  // listed in `list` (games/<game>/tev_configs.txt, installed with the game);
+  // until a draw's is ready it is drawn with the ubershader.
+  // VS4E_NO_SPEC=1: the ubershader only. Not on Metal.
+  void start_specialised_shaders(const std::string& list);
+  // The specialised pipelines asked for and not made yet.
+  u32 specialised_pending();
+  // While the player waits for them (at start-up): made at normal priority,
+  // not below the game's threads.
+  void hurry_specialised_shaders(bool on) { spec_hurry_.store(on, std::memory_order_relaxed); }
+  // Collecting the configurations for them (VS4E_COLLECT_TEV): each new
+  // "pipeline-key config" line of a draw goes to `path`.
+  void collect_tev_configs(const std::string& path) { tev_collect_path_ = path; }
+  struct SpecStats {
+    u64 draws = 0, specialised = 0;  // draws, and of them with a specialised shader
+    u32 ready = 0;                   // pipelines made
+  };
+  SpecStats spec_stats() const { return spec_stats_; }
   u32 live_textures() const { return static_cast<u32>(textures_.size()); }
   u32 live_pipelines() const { return static_cast<u32>(tev_pipelines_.size() + clear_pipelines_.size()); }
   u64 live_texture_bytes() const;
@@ -171,6 +215,17 @@ class Renderer {
   };
 
   SDL_GPUGraphicsPipeline* tev_pipeline(gx::PipelineKey key);
+  // A TEV pipeline for key `k` with fragment shader `fs` (any thread).
+  SDL_GPUGraphicsPipeline* make_tev_pipeline(u32 k, SDL_GPUShader* fs) const;
+  // The specialised pipeline for draw state `s` of frame `f`, or null (not
+  // made yet: asked for).
+  SDL_GPUGraphicsPipeline* specialised_pipeline(const gx::Frame& f, const gx::DrawState& s);
+  // The spec index of configuration `c` (early depth variant or not), a new
+  // one if it has none yet.
+  u32 spec_index(const TevConfig& c, bool early);
+  void ask_spec(u32 spec, u32 pipeline_key);
+  void spec_loop();
+  void stop_specialised_shaders();
   SDL_GPUGraphicsPipeline* clear_pipeline(bool color, bool alpha, bool depth);
   SDL_GPUSampler* sampler(u32 mode0, u32 mode1, bool native_lod);
   SDL_GPUShader* shader(const ShaderCode& code, bool fragment, u32 samplers, u32 uniforms);
@@ -178,6 +233,8 @@ class Renderer {
   bool upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& frame);
   void begin_efb(SDL_GPUCommandBuffer* cmd);
   void end_pass();
+  // Sets the EFB pass's scissor, unless it is set so already.
+  void set_scissor(int x, int y, int w, int h);
   void draw(const gx::Frame& frame, const gx::DrawCmd& d);
   void clear(const gx::ClearCmd& c);
   void copy(SDL_GPUCommandBuffer* cmd, const gx::CopyCmd& c);
@@ -199,6 +256,9 @@ class Renderer {
   SDL_Window* window_ = nullptr;
   SDL_GPUDevice* device_ = nullptr;
   bool msl_ = false;  // the device takes MSL, not SPIR-V (Metal)
+  bool dxbc_ = false;  // the device takes DXBC (Direct3D 12)
+  GraphicsApi api_ = GraphicsApi::Vulkan;
+  std::string shader_cache_;
   Overlay* overlay_ = nullptr;
   u32 last_xfb_ = 0;  // texture handle of the last frame presented
   float last_aspect_ = 4.0f / 3.0f;
@@ -216,6 +276,7 @@ class Renderer {
   SDL_GPUTexture* white_ = nullptr;  // bound where no texture is
 
   SDL_GPUShader* tev_vs_ = nullptr;
+  SDL_GPUShader* tev_vs_compact_ = nullptr;  // for compact vertices (gx::kCompactVertexSize)
   SDL_GPUShader* tev_fs_ = nullptr;
   SDL_GPUShader* tev_fs_early_ = nullptr;
   SDL_GPUShader* fullscreen_vs_ = nullptr;
@@ -255,6 +316,29 @@ class Renderer {
   SDL_GPUSampler* nearest_ = nullptr;
   std::unordered_map<u32, SDL_GPUGraphicsPipeline*> tev_pipelines_;
   std::unordered_map<u32, SDL_GPUGraphicsPipeline*> clear_pipelines_;
+  std::string pipeline_list_;  // where new TEV pipeline keys are remembered (UTF-8)
+  // Specialised TEV shaders: lookup by configuration (hash -> spec indices),
+  // per frame the spec of each uniforms entry (early, late; -2 not looked
+  // up), the pipelines made ((spec << 32) | key), asked for, and the worker.
+  bool spec_on_ = false;
+  std::unordered_multimap<u64, u32> spec_lookup_;
+  std::vector<TevSpecEntry> spec_entries_;  // per spec index (the render thread's)
+  std::vector<std::array<int, 2>> frame_spec_;
+  std::unordered_map<u64, SDL_GPUGraphicsPipeline*> spec_pipelines_;
+  std::unordered_set<u64> spec_asked_;
+  std::unordered_map<u32, SDL_GPUShader*> spec_shaders_;  // per spec index (the worker's)
+  std::thread spec_thread_;
+  std::mutex spec_mutex_;
+  std::condition_variable spec_cv_;
+  struct SpecJob;
+  std::deque<std::unique_ptr<SpecJob>> spec_queue_;
+  std::vector<std::pair<u64, SDL_GPUGraphicsPipeline*>> spec_made_;
+  bool spec_stop_ = false;
+  bool spec_working_ = false;  // a job taken from the queue, not made yet (under spec_mutex_)
+  std::atomic<bool> spec_hurry_{false};
+  SpecStats spec_stats_;
+  std::string tev_collect_path_;
+  std::unordered_set<std::string> tev_collected_;
   std::unordered_map<u64, SDL_GPUSampler*> samplers_;
   std::unordered_map<u32, Texture> textures_;
   // Released decoded textures, kept for reuse by later textures of the same
@@ -284,6 +368,16 @@ class Renderer {
   bool pass_is_efb_ = false;
   SDL_GPUGraphicsPipeline* bound_pipeline_ = nullptr;
   u32 pushed_uniforms_ = ~0u;
+  // The scissor set in the EFB pass (a new pass starts with its own): set
+  // again only when it changes (~2 times a frame for ~1,000 draws; under
+  // Proton each set is a call through Wine's Vulkan layer).
+  int scissor_[4] = {};
+  bool scissor_valid_ = false;
+  // The pass has all 8 texture slots bound (its first draw binds them all).
+  // Later draws bind only the slots their TEV reads: a slot it does not read
+  // keeps the texture bound before, so a change of which slots are used
+  // does not change the descriptor set (a new one, its writes and binds).
+  bool samplers_bound_ = false;
   // host.z of the TEV shader: the colour pass of a draw with destination
   // alpha (gx::PipelineKey), which outputs the TEV's alpha.
   bool colour_pass_ = false;

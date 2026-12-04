@@ -85,6 +85,7 @@ class Launcher {
 
   app::Settings settings_, saved_settings_;
   std::string settings_path_, settings_problem_;
+  std::string adapted_;  // what was adapted to this PC at start (app::adapt_to_this_pc), for the player
   input::HostInput input_;
   bool input_ok_ = false;
   app::MenuModel model_;

@@ -17,6 +17,30 @@ namespace os {
 // already. 0 if unknown.
 std::uint64_t free_graphics_memory();
 
+// That card's name (e.g. "NVIDIA GeForce RTX 3060"), "" if unknown.
+std::string graphics_card_name();
+
+// The graphics card the game draws with (the one with the most dedicated
+// memory, as Vulkan picks it), for estimating what it can do: its name, PCI
+// vendor (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel), dedicated memory and
+// whether it is built into the processor. Empty where not known.
+struct GraphicsCard {
+  std::string name;
+  std::uint32_t vendor = 0;
+  std::uint64_t dedicated_memory = 0;
+  bool integrated = false;
+};
+GraphicsCard graphics_card();
+
+// Running under Wine or Proton (Linux, the Steam Deck): ntdll has
+// wine_get_version.
+bool under_wine();
+
+// Running on a Steam Deck (LCD or OLED), with Windows or Proton: Steam's
+// SteamDeck=1 in the environment, or the board's product name "Jupiter"
+// (LCD) or "Galileo" (OLED), which Wine passes on from the BIOS too.
+bool steam_deck();
+
 // A display's mode: its device name (Windows: "\\.\DISPLAY1"), resolution
 // and refresh rate in whole Hz.
 struct DisplayMode {

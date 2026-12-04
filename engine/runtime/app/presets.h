@@ -1,23 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Presets: a set of the settings that make the game feel as at the cabinet
-// ("Original") or as VS4 v.2006 Enhanced suggests for a PC ("Recommended"), set with one
-// choice in the menu. A game offers them (Game::presets) or not.
+// ("Original") or as VS4 v.2006 Enhanced suggests for a PC ("Recommended") or a
+// Steam Deck ("Steam Deck"), set with one choice in the menu. A game offers them (Game::presets) or not.
 // The settings a preset sets, and its values, are in presets.cpp,
 // in one table. The automatic video settings (frame pacing, refresh rate,
 // window mode) belong to no preset.
 #pragma once
 
+#include <string>
+
 #include "app/settings.h"
 
 namespace app {
 
-enum class Preset : u8 { Recommended, Original, Custom };
+// SteamDeck is last so that the others keep their numbers; the menus show
+// it in Recommended's place on a Steam Deck (machine_preset).
+enum class Preset : u8 { Recommended, Original, Custom, SteamDeck };
+
+// Its name in the menus: "Recommended", "Original", "Custom", "Steam Deck".
+const char* preset_name(Preset preset);
 
 // Sets `preset`'s settings (Custom: changes nothing).
 void apply_preset(Preset preset, Settings* settings);
 
 // The preset whose settings `settings` has, or Custom (one was changed).
 Preset preset_of(const Settings& settings);
+
+// What this PC's graphics card is estimated to manage, from what it is (no
+// measuring): `score` relative to an RTX 3060 = 100 (known cards by name,
+// others by their memory), and the highest internal resolution Auto should
+// choose (0: no limit). An RTX 3060 keeps 60 fps at 6x, and the work grows
+// with the square of the scale. While playing, Auto lowers it further if
+// frames are missed (auto_resolution_limit).
+struct PcEstimate {
+  int score = 0;
+  u32 auto_limit = 0;   // 1 to 7, or 0: up to 8x
+  bool steam_deck = false;  // told by the system, or its graphics card's name
+  std::string id;       // what the settings were adapted to (Settings::adapted_to): the card, "Steam Deck"
+  std::string summary;  // for the launcher: "NVIDIA GeForce RTX 3060, 12 GB: Auto up to 6x"
+};
+PcEstimate estimate_pc(const std::string& card, u64 dedicated_memory, bool integrated, bool steam_deck = false);
+
+// The preset a first start, and a move to another computer, choose there:
+// Steam Deck on a Steam Deck, else Recommended.
+inline Preset machine_preset(const PcEstimate& pc) { return pc.steam_deck ? Preset::SteamDeck : Preset::Recommended; }
+
+// apply_preset, and with the Recommended and Steam Deck presets Auto's limit
+// for `pc`.
+void apply_preset(Preset preset, Settings* settings, const PcEstimate& pc);
+
+// Settings adapted to another computer `pc` (app::adapt_to_this_pc).
+std::string adapt_to_pc(Settings* settings, const PcEstimate& pc);
 
 }  // namespace app

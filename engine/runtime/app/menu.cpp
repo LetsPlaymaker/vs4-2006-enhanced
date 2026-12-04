@@ -18,7 +18,7 @@
 
 #include "app/menu_theme.h"
 #include "app/menu_widgets.h"
-#include "app/presets.h"
+#include "app/this_pc.h"
 #include "os/utf8.h"
 
 namespace app {
@@ -601,10 +601,19 @@ void Menu::page_game(MenuModel& m) {
 
   if (m.presets) {
     w::section("Preset");
-    static const std::vector<std::string> kPresets = {"Recommended", "Original", "Custom"};  // in the order of Preset
-    int preset = static_cast<int>(preset_of(s));
-    if (w::row_choice({"Preset", "Recommended: widescreen, sharp, free play, screens that wait, your players' names. Original: as at the cabinet. Changing one of these settings makes it Custom."}, &preset, kPresets))
-      apply_preset(static_cast<Preset>(preset), &s);
+    // This PC's own (Recommended, or Steam Deck on one), Original, Custom.
+    const Preset own = machine_preset(this_pc());
+    const std::vector<std::string> presets = {preset_name(own), "Original", "Custom"};
+    const Preset current = preset_of(s);
+    int preset = current == own ? 0 : current == Preset::Original ? 1 : 2;
+    const char* const about =
+        own == Preset::SteamDeck
+            ? "Steam Deck: widescreen, free play, screens that wait, your players' names, at a resolution that keeps "
+              "60 fps on it. Original: as at the cabinet. Changing one of these settings makes it Custom."
+            : "Recommended: widescreen, sharp, free play, screens that wait, your players' names. Original: as at the "
+              "cabinet. Changing one of these settings makes it Custom.";
+    if (w::row_choice({"Preset", about}, &preset, presets))
+      apply_preset_here(preset == 0 ? own : preset == 1 ? Preset::Original : Preset::Custom, &s);
     take_focus();
   }
 
@@ -710,7 +719,7 @@ void Menu::page_video(MenuModel& m) {
   std::vector<std::string> resolutions = {
       "Auto", "1\xC3\x97 (Original)", "2\xC3\x97 (720p)", "3\xC3\x97 (1080p)", "4\xC3\x97 (1440p)", "5\xC3\x97", "6\xC3\x97 (4K)", "7\xC3\x97", "8\xC3\x97 (5K)"};
   // Auto's limit on this computer, once measured (the game lowers it when the graphics card does not keep up).
-  if (s.auto_resolution_limit) resolutions[0] = "Auto (up to " + std::to_string(s.auto_resolution_limit) + "Ã here)";
+  if (s.auto_resolution_limit) resolutions[0] = "Auto (up to " + std::to_string(s.auto_resolution_limit) + "x here)";
   int resolution = static_cast<int>(std::min<u32>(s.internal_resolution, video::Renderer::kMaxScale));
   if (w::row_choice({"Resolution", "How sharply the game draws, as a multiple of the cabinet's 640\xC3\x97" "528. High levels need a strong graphics card."}, &resolution, resolutions))
     s.internal_resolution = static_cast<u32>(resolution);
@@ -1164,8 +1173,9 @@ void Menu::draw_prompt() {
   theme::push_font(theme::Weight::Regular, theme::kHelp);
   const ImVec2 a = ImGui::CalcTextSize(prompt_answers_.c_str());
   theme::pop_font();
-  const float pad = px(28), gap = px(14);
-  const float width = std::max(q.x, a.x) + 2 * pad, height = q.y + gap + a.y + 2 * pad;
+  const float pad = px(28), gap = px(14), bar = progress_ >= 0 ? px(10) : 0;
+  const float width = std::max({q.x, a.x, px(360)}) + 2 * pad,
+              height = q.y + gap + a.y + 2 * pad + (bar > 0 ? gap + bar : 0);
   const ImVec2 min(std::round((io.DisplaySize.x - width) * 0.5f), std::round((io.DisplaySize.y - height) * 0.5f));
   const ImVec2 max = min + ImVec2(width, height);
   dl->AddRectFilled(min, max, theme::alpha(theme::kAsphaltDeep, 0.95f), px(16));
@@ -1178,6 +1188,12 @@ void Menu::draw_prompt() {
   dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(std::round(min.x + (width - a.x) * 0.5f), min.y + pad + q.y + gap),
               theme::kDim, prompt_answers_.c_str());
   theme::pop_font();
+  if (bar > 0) {
+    const ImVec2 from(min.x + pad, min.y + pad + q.y + gap + a.y + gap), to(max.x - pad, from.y + bar);
+    dl->AddRectFilled(from, to, theme::kPanel, bar * 0.5f);
+    const float fill = std::clamp(progress_, 0.0f, 1.0f);
+    if (fill > 0) dl->AddRectFilled(from, ImVec2(from.x + (to.x - from.x) * fill, to.y), theme::kMarquee, bar * 0.5f);
+  }
 }
 
 // The live numbers over the game, while it plays: frame times and a graph,

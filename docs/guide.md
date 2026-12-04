@@ -23,6 +23,10 @@ and why, with a **Build the game** button.
 
 ## Presets
 
+The **Steam Deck** preset (on a Steam Deck in Recommended's place) is Recommended, but for the
+display (full screen as a borderless window), the resolution (automatic, at most 2×) and
+anisotropic filtering (4×); see [Steam Deck](#steam-deck).
+
 | | Recommended | Original |
 |---|---|---|
 | Aspect ratio | the window's (widescreen) | 4:3 |
@@ -149,7 +153,7 @@ league, a **shot** goes back to the main menu.
 | Tactics up / middle / down | Q / E / R | 7 / 8 / 9 |
 | Coin | 5 or C | |
 
-Gamepad (the first is player 1, the second player 2): left stick = lever, A/Cross short pass,
+Gamepad (of the controllers in use, the one connected first is player 1, the next player 2): left stick = lever, A/Cross short pass,
 X/Square long pass, B/Circle shoot, Y/Triangle or RB dash, d-pad left / up / right
 tactics up / middle / down, Start/Options start.
 
@@ -201,6 +205,56 @@ names: Edited data" (Recommended), from the next team selection. On the command 
 The game's options are for that start only (with `--play`, or for the Play button); the settings
 file keeps its own. The game's messages go to `user\log.txt`, a crash report to
 `user\crash-report.txt`.
+
+## Steam Deck
+
+The package for Windows runs on a Steam Deck through Proton (tested on a Steam Deck LCD with Proton
+Experimental). The launcher recognises the Deck and chooses the **Steam Deck** preset by itself:
+Recommended's game settings, Auto up to 2x (it goes down to 1x when frames are missed), 4x
+anisotropic filtering, full screen as a borderless window. Night matches run at a steady 60 fps
+there, with a rare short drop when the floodlit pitch fills the screen.
+
+### Setting it up on the Deck
+
+1. Switch to the **Desktop Mode** (Steam button > Power > Switch to Desktop).
+2. Download the package (`.zip`) from the Releases page and unpack it into a folder of its own,
+   for example `/home/deck/Games/VS4-2006-Enhanced`.
+3. Copy your disc image into that folder's `ISO` folder, the optional ones (Virtua Striker 2002,
+   Virtua Striker 4 of 2005) next to it. The launcher finds them there by itself.
+4. Open Steam: **Games > Add a Non-Steam Game to My Library > Browse**, set the file type to
+   *All Files*, choose `vs4-2006-enhanced.exe` and press **Add Selected Programs**.
+5. In the library, the game's **Properties > Compatibility**: tick *Force the use of a specific
+   Steam Play compatibility tool* and choose **Proton Experimental** (or a current Proton).
+6. Start it. The first time, the launcher downloads the compiler (about 190 MB, so it needs the
+   internet once) and builds the game: this takes some minutes on the Deck. Its first start then
+   prepares the graphics (about half a minute); later starts are quick.
+7. Check that the preset says **Steam Deck**, and press **Play**. With **Start directly** on, the
+   next start goes straight into the game; to see the launcher again, write `--launcher` in the
+   game's **Properties > Launch Options** (and remove it afterwards).
+8. Back in the **Gaming Mode**, the game is in your library under *Non-Steam*.
+
+In the launcher, the stick or d-pad moves, A chooses and L1/R1 change the page.
+
+### Or built on a PC and copied
+
+If the game is already built on your Windows PC, you can copy the whole folder to the Deck (USB
+stick, network) with the disc image in its `ISO` folder, and go on with step 4. The game is not
+built again if your PC's processor has AVX2 and FMA, as the Deck's has (most PCs of the last
+ten years); otherwise the launcher says so and builds it on the Deck. At its first start on the Deck
+the settings are set to the **Steam Deck** preset (a PC's settings would be too much for it): the
+time of day, the match length and so on must be chosen again there. Your controls, names, save
+state and the cabinet's records stay. `user/gpu-cache` (an NVIDIA card's shader cache) is not used
+on the Deck and can be deleted.
+
+### Good to know
+
+- **Controls**: the Deck's own buttons are a gamepad (see [Controls](#controls-defaults)): the left
+  stick is the lever, A short pass, X long pass, B shoot, Y or R1 dash. The Steam button
+  belongs to Steam: open the game's menu with **View + Menu** together (Back+Start).
+- **Refresh rate**: keep the Deck at 60 Hz (Quick Access > Performance) without a frame limit
+  below 60 and without a lowered TDP. An OLED Deck at 90 Hz gets the advice to set 60 Hz.
+- **Steam's performance overlay** (Quick Access > Performance) shows the frame rate; the game's
+  own report of missed frames is in `user/log.txt` (lines `[perf]`).
 
 ## Your files
 
@@ -257,7 +311,7 @@ the same disc image, with one button.
 
 ## Known limits
 
-- Windows only.
+- Windows, or a Steam Deck through Proton (no Linux build of its own).
 - No IC cards (the card readers are switched off) and no play between two cabinets.
 - High resolutions need a strong graphics card (see the README).
 - The players' names on the shirts' backs are planned for after version 1.

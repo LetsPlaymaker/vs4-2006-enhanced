@@ -14,6 +14,15 @@
 // result's class) is, as games branch on it (ops.h).
 #pragma once
 
+// Forced inlining for the floating-point and paired-single helpers: in the
+// large recompiled functions the compiler otherwise leaves many of them as
+// calls (a fifth of the game thread's time in v1.1).
+#if defined(__GNUC__) || defined(__clang__)
+#define PPC_FORCE_INLINE inline __attribute__((always_inline))
+#else
+#define PPC_FORCE_INLINE inline
+#endif
+
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -50,7 +59,7 @@ inline constexpr u32 FPSCR_FPRF = 0x1Fu << 12;  // the result's class: C, then F
 inline constexpr u32 FPRF_QNAN = 0x11, FPRF_NINF = 0x09, FPRF_NN = 0x08, FPRF_ND = 0x18, FPRF_NZ = 0x12;
 inline constexpr u32 FPRF_PZ = 0x02, FPRF_PD = 0x14, FPRF_PN = 0x04, FPRF_PINF = 0x05;
 
-inline u32 classify_double(double d) {
+PPC_FORCE_INLINE u32 classify_double(double d) {
   const u64 i = std::bit_cast<u64>(d);
   const bool negative = (i & DOUBLE_SIGN) != 0;
   const u64 exp = i & DOUBLE_EXP;
@@ -60,7 +69,7 @@ inline u32 classify_double(double d) {
   return negative ? FPRF_NZ : FPRF_PZ;
 }
 
-inline u32 classify_float(float f) {
+PPC_FORCE_INLINE u32 classify_float(float f) {
   const u32 i = std::bit_cast<u32>(f);
   const bool negative = (i & 0x80000000u) != 0;
   const u32 exp = i & FLOAT_EXP;
@@ -72,27 +81,27 @@ inline u32 classify_float(float f) {
 
 inline constexpr double PPC_NAN = std::numeric_limits<double>::quiet_NaN();
 
-inline bool is_snan(double d) {
+PPC_FORCE_INLINE bool is_snan(double d) {
   const u64 i = std::bit_cast<u64>(d);
   return (i & DOUBLE_EXP) == DOUBLE_EXP && (i & DOUBLE_FRAC) != 0 && (i & DOUBLE_QBIT) == 0;
 }
 
-inline double make_quiet(double d) { return std::bit_cast<double>(std::bit_cast<u64>(d) | DOUBLE_QBIT); }
+PPC_FORCE_INLINE double make_quiet(double d) { return std::bit_cast<double>(std::bit_cast<u64>(d) | DOUBLE_QBIT); }
 
-inline double flush_to_zero(double d) {
+PPC_FORCE_INLINE double flush_to_zero(double d) {
   const u64 i = std::bit_cast<u64>(d);
   if ((i & DOUBLE_EXP) == 0) return std::bit_cast<double>(i & DOUBLE_SIGN);
   return d;
 }
 
-inline float flush_to_zero(float f) {
+PPC_FORCE_INLINE float flush_to_zero(float f) {
   const u32 i = std::bit_cast<u32>(f);
   if ((i & FLOAT_EXP) == 0) return std::bit_cast<float>(i & 0x80000000u);
   return f;
 }
 
 // Recomputes the FEX and VX summary bits after a direct FPSCR write.
-inline u32 update_summary(u32 fpscr) {
+PPC_FORCE_INLINE u32 update_summary(u32 fpscr) {
   fpscr &= ~(FPSCR_FEX | FPSCR_VX);
   if (fpscr & FPSCR_VX_ANY) fpscr |= FPSCR_VX;
   if ((fpscr >> 22) & (fpscr & FPSCR_ANY_E)) fpscr |= FPSCR_FEX;
@@ -104,7 +113,7 @@ inline u32 update_summary(u32 fpscr) {
 // double: GCC 12 at -O3 dropped the double -> float -> double round trip of
 // paired-single results in recompiled code (unrounded results, no overflow to
 // infinity, NaN payloads not truncated).
-inline float keep_single(float x) {
+PPC_FORCE_INLINE float keep_single(float x) {
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
   __asm__("" : "+x"(x));
 #elif (defined(__GNUC__) || defined(__clang__)) && defined(__aarch64__)
@@ -114,33 +123,31 @@ inline float keep_single(float x) {
 }
 
 // Rounds to single precision as the Gekko does, honouring FPSCR[NI].
-inline float force_single(u32 fpscr, double value) {
-  if (fpscr & FPSCR_NI) {
-    // If the value before rounding is a subnormal single it is flushed to zero,
-    // even if rounding would have made it normal.
-    constexpr u64 smallest_normal_single = 0x3810000000000000;
-    const u64 without_sign = std::bit_cast<u64>(value) & (DOUBLE_EXP | DOUBLE_FRAC);
-    if (without_sign < smallest_normal_single) {
-      const u32 flushed = static_cast<u32>((std::bit_cast<u64>(value) & DOUBLE_SIGN) >> 32);
-      return std::bit_cast<float>(flushed);
-    }
+PPC_FORCE_INLINE float force_single(u32 fpscr, double value) {
+  // With NI, a value below the smallest normal single before rounding is
+  // flushed to zero, even if rounding would have made it normal. Every other
+  // value rounds to a normal single (or infinity/NaN), so no second test after
+  // the rounding is needed. Compared as doubles: no move to an integer register.
+  if ((fpscr & FPSCR_NI) && std::fabs(value) < 0x1p-126) [[unlikely]] {
+    const u32 flushed = static_cast<u32>((std::bit_cast<u64>(value) & DOUBLE_SIGN) >> 32);
+    return std::bit_cast<float>(flushed);
   }
-  float x = keep_single(static_cast<float>(value));
-  if (fpscr & FPSCR_NI) x = flush_to_zero(x);
-  return x;
+  return keep_single(static_cast<float>(value));
 }
 
-inline double force_double(u32 fpscr, double d) {
-  if (fpscr & FPSCR_NI) d = flush_to_zero(d);
+PPC_FORCE_INLINE double force_double(u32 fpscr, double d) {
+  // NI: subnormal results (and zeros) become zero of the same sign.
+  if ((fpscr & FPSCR_NI) && std::fabs(d) < 0x1p-1022) [[unlikely]]
+    return std::bit_cast<double>(std::bit_cast<u64>(d) & DOUBLE_SIGN);
   return d;
 }
 
 // Single-precision multiplies round frC to a 25-bit mantissa first.
-inline double force_25bit(double d) {
+PPC_FORCE_INLINE double force_25bit(double d) {
   u64 integral = std::bit_cast<u64>(d);
   const u64 exponent = integral & DOUBLE_EXP;
   const u64 fraction = integral & DOUBLE_FRAC;
-  if (exponent == 0 && fraction != 0) {
+  if (exponent == 0 && fraction != 0) [[unlikely]] {
     // Subnormals are "normalized" before rounding, which moves the rounding bit.
     s64 keep_mask = static_cast<s64>(0xFFFFFFFFF8000000ULL);
     u64 round = 0x8000000;
@@ -156,7 +163,7 @@ inline double force_25bit(double d) {
 
 // Arithmetic with PowerPC NaN semantics: operands are checked for NaN in the
 // order frA, frB, frC; an invalid operation produces the default QNaN.
-inline double ni_add(double a, double b) {
+PPC_FORCE_INLINE double ni_add(double a, double b) {
   const double r = a + b;
   if (std::isnan(r)) [[unlikely]] {
     if (std::isnan(a)) return make_quiet(a);
@@ -166,7 +173,7 @@ inline double ni_add(double a, double b) {
   return r;
 }
 
-inline double ni_sub(double a, double b) {
+PPC_FORCE_INLINE double ni_sub(double a, double b) {
   const double r = a - b;
   if (std::isnan(r)) [[unlikely]] {
     if (std::isnan(a)) return make_quiet(a);
@@ -176,7 +183,7 @@ inline double ni_sub(double a, double b) {
   return r;
 }
 
-inline double ni_mul(double a, double b) {
+PPC_FORCE_INLINE double ni_mul(double a, double b) {
   const double r = a * b;
   if (std::isnan(r)) [[unlikely]] {
     if (std::isnan(a)) return make_quiet(a);
@@ -186,7 +193,7 @@ inline double ni_mul(double a, double b) {
   return r;
 }
 
-inline double ni_div(double a, double b) {
+PPC_FORCE_INLINE double ni_div(double a, double b) {
   const double r = a / b;
   if (std::isnan(r)) [[unlikely]] {
     if (std::isnan(a)) return make_quiet(a);
@@ -200,7 +207,7 @@ inline double ni_div(double a, double b) {
 // result is corrected so that it rounds to single only once (see Dolphin's
 // NI_madd_msub for the full derivation).
 template <bool sub, bool single>
-inline double ni_madd_msub(double a, double c, double b) {
+PPC_FORCE_INLINE double ni_madd_msub(double a, double c, double b) {
   double result;
   if constexpr (!single) {
     result = std::fma(a, c, sub ? -b : b);
@@ -212,7 +219,7 @@ inline double ni_madd_msub(double a, double c, double b) {
     const u64 result_bits = std::bit_cast<u64>(result);
     constexpr u64 D_MASK = 0x000000001fffffff;
     constexpr u64 EVEN_TIE = 0x0000000010000000;
-    if ((result_bits & D_MASK) == EVEN_TIE) {
+    if ((result_bits & D_MASK) == EVEN_TIE) [[unlikely]] {
       // Exactly halfway between two singles: use the FMA's rounding error
       // (2Sum) to decide the direction a single rounding would have taken.
       const double a_prime = b_sign - result;
@@ -239,7 +246,7 @@ inline double ni_madd_msub(double a, double c, double b) {
 }
 
 // Load/store conversions (PowerPC Programming Environments Manual; bit-exact).
-inline u32 convert_to_single(u64 x) {
+PPC_FORCE_INLINE u32 convert_to_single(u64 x) {
   const u32 exp = static_cast<u32>((x >> 52) & 0x7ff);
   if (exp > 896 || (x & ~DOUBLE_SIGN) == 0) {
     return static_cast<u32>(((x >> 32) & 0xc0000000) | ((x >> 29) & 0x3fffffff));
@@ -255,14 +262,23 @@ inline u32 convert_to_single(u64 x) {
 }
 
 // Used by psq_st: denormal singles flush to zero.
-inline u32 convert_to_single_ftz(u64 x) {
+PPC_FORCE_INLINE u32 convert_to_single_ftz(u64 x) {
   const u32 exp = static_cast<u32>((x >> 52) & 0x7ff);
   if (exp > 896 || (x & ~DOUBLE_SIGN) == 0)
     return static_cast<u32>(((x >> 32) & 0xc0000000) | ((x >> 29) & 0x3fffffff));
   return static_cast<u32>((x >> 32) & 0x80000000);
 }
 
-inline u64 convert_to_double(u32 value) {
+PPC_FORCE_INLINE u64 convert_to_double_bits(u32 value);
+PPC_FORCE_INLINE u64 convert_to_double(u32 value) {
+  // Every float but a NaN widens to the same double as the manual's bit
+  // formula (denormals too: both normalize them exactly); the host's
+  // conversion would quiet a signalling NaN, so NaNs take the formula.
+  if ((value & 0x7F800000u) != 0x7F800000u) [[likely]]
+    return std::bit_cast<u64>(static_cast<double>(std::bit_cast<float>(value)));
+  return convert_to_double_bits(value);
+}
+PPC_FORCE_INLINE u64 convert_to_double_bits(u32 value) {
   const u64 x = value;
   u64 exp = (x >> 23) & 0xff;
   u64 frac = x & 0x007fffff;

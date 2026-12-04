@@ -52,7 +52,10 @@ RefreshChoice choose_refresh(const RefreshFacts& f, Pacing pacing, bool match_re
   if (pacing != Pacing::Auto) decided += pacing == Pacing::On ? " (set on)" : " (set off)";
   c.log = "refresh: measured " + measured + "; decided " + decided + "; why: " + why;
 
-  if (f.measured == MeasuredRefresh::Fixed && f.vrr_capable) {
+  if (f.steam_deck && f.hz && !multiple) {
+    c.hint = "The Steam Deck's display runs at " + hz + ": set it to 60 Hz for the smoothest picture "
+             "(Quick Access menu, Performance, Refresh Rate).";
+  } else if (f.measured == MeasuredRefresh::Fixed && f.vrr_capable) {
     c.hint = "Your display supports a variable refresh rate, but it is off. Turn it on in your graphics driver "
              "(NVIDIA: G-SYNC, AMD: FreeSync) for the smoothest picture.";
   }

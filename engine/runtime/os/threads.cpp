@@ -10,6 +10,7 @@
 
 #include "os/crash.h"
 #include "os/thread_priority.h"
+#include "os/thread_stats.h"
 #include "ppc/dispatch.h"
 #include "ppc/hooks.h"
 #include "ppc/memory.h"
@@ -161,8 +162,14 @@ void ThreadManager::state(hw::StateIO& io, ppc::Context& ctx) {
   io.section("threads");
   std::vector<std::pair<u32, Owner>> waiting(owners_.begin(), owners_.end());
   std::sort(waiting.begin(), waiting.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  for (auto& [context, owner] : waiting) io(*owner.thread->ctx);
-  io(ctx);
+  const auto context_io = [&io](ppc::Context& c) {
+    ppc::SavedContext s;
+    ppc::to_saved(c, s);
+    io(s);
+    ppc::from_saved(c, s);
+  };
+  for (auto& [context, owner] : waiting) context_io(*owner.thread->ctx);
+  context_io(ctx);
   ctx.exception_return = false;
 }
 
@@ -226,6 +233,7 @@ void ThreadManager::hand_off(HostThread* self, HostThread* next, bool self_exits
   std::unique_lock lock(mutex_);
   copy_global_state(*self->ctx, *next->ctx);
   running_ = next;
+  switches_.fetch_add(1, std::memory_order_relaxed);
   cv_.notify_all();
   if (self_exits) return;
   cv_.wait(lock, [&] { return running_ == self || self->exit_requested; });
@@ -243,7 +251,7 @@ HostThread* ThreadManager::spawn(ppc::Context& from, u32 context) {
 
   // Load the registers OSLoadContext would.
   for (u32 i = 0; i < 32; ++i) c.gpr[i] = read32(context + CTX_GPR + 4 * i);
-  c.cr = read32(context + CTX_CR);
+  ppc::set_cr(c, read32(context + CTX_CR));
   c.lr = read32(context + CTX_LR);
   c.ctr = read32(context + CTX_CTR);
   ppc::set_xer(c, read32(context + CTX_XER));
@@ -252,7 +260,7 @@ HostThread* ThreadManager::spawn(ppc::Context& from, u32 context) {
       c.fpr[i].ps0 = ppc::load_be<u64>(base_ + context + CTX_FPR + 8 * i);
       c.fpr[i].ps1 = ppc::load_be<u64>(base_ + context + CTX_PSF + 8 * i);
     }
-    c.fpscr = read32(context + CTX_FPSCR);
+    ppc::set_fpscr(c, read32(context + CTX_FPSCR));
   }
   for (u32 i = 0; i < 8; ++i) c.spr[ppc::spr::GQR0 + i] = read32(context + CTX_GQR + 4 * i);
   c.msr = read32(context + CTX_SRR1);
@@ -266,6 +274,7 @@ HostThread* ThreadManager::spawn(ppc::Context& from, u32 context) {
 
 void ThreadManager::thread_main(HostThread* t, u32 entry) {
   set_interactive_thread();
+  name_this_thread("game");
   prepare_thread_for_crashes();
   t_self = t;
   {
@@ -304,7 +313,7 @@ void ThreadManager::deliver(ppc::Context& ctx, hw::Exception e) {
   if (!cur || !handler) return;  // the OS has not installed its handlers yet
 
   for (u32 i = 0; i < 32; ++i) write32(cur + CTX_GPR + 4 * i, ctx.gpr[i]);
-  write32(cur + CTX_CR, ctx.cr);
+  write32(cur + CTX_CR, ppc::get_cr(ctx));
   write32(cur + CTX_LR, ctx.lr);
   write32(cur + CTX_CTR, ctx.ctr);
   write32(cur + CTX_XER, ppc::get_xer(ctx));

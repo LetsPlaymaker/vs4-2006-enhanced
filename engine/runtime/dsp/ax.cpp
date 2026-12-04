@@ -13,6 +13,9 @@
 #include <iterator>
 
 #include "dsp/accelerator.h"
+#include "hw/hardware.h"
+#include "os/thread_priority.h"
+#include "os/thread_stats.h"
 #include "ppc/memory.h"
 
 namespace dsp {
@@ -209,11 +212,85 @@ class AxUcode::VoiceAccelerator final : public Accelerator {
 AxUcode::AxUcode(hw::DspDevice& dsp, u32 crc)
     : DspUcode(dsp, crc), crc_(crc), accelerator_(std::make_unique<VoiceAccelerator>(dsp)) {}
 
-AxUcode::~AxUcode() = default;
+AxUcode::~AxUcode() {
+  if (!worker_.joinable()) return;
+  {
+    std::unique_lock lock(worker_mutex_);
+    worker_cv_.wait(lock, [&] { return lists_done_ == lists_; });
+    stop_ = true;
+  }
+  lists_yielded_.store(lists_, std::memory_order_release);  // no yield is sent any more
+  worker_cv_.notify_all();
+  worker_.join();
+}
+
+void AxUcode::start_cmdlist() {
+  if (!worker_.joinable()) {
+    worker_ = std::thread([this] {
+      os::name_this_thread("dsp");
+      os::set_interactive_thread();
+      worker_loop();
+    });
+  }
+  {
+    std::lock_guard lock(worker_mutex_);
+    ++lists_;
+  }
+  worker_cv_.notify_all();
+}
+
+void AxUcode::worker_loop() {
+  for (;;) {
+    u64 list;
+    {
+      std::unique_lock lock(worker_mutex_);
+      worker_cv_.wait(lock, [&] { return stop_ || lists_ > lists_done_; });
+      if (stop_) return;
+      list = lists_done_ + 1;
+    }
+    handle_cmdlist();
+    {
+      std::lock_guard lock(worker_mutex_);
+      lists_done_ = list;
+    }
+    worker_cv_.notify_all();
+    // The yield, under the hardware mutex. The game's thread may hold it
+    // while it waits for this list (finish_cmdlist): it then sends the yield
+    // itself, so only try for the mutex until one of the two has.
+    auto& mutex = dsp_.hardware().mutex();
+    while (lists_yielded_.load(std::memory_order_acquire) < list) {
+      if (mutex.try_lock()) {
+        yield_for(list);
+        mutex.unlock();
+        break;
+      }
+      std::this_thread::yield();
+    }
+  }
+}
+
+void AxUcode::yield_for(u64 list) {
+  if (lists_yielded_.load(std::memory_order_relaxed) >= list) return;
+  lists_yielded_.store(list, std::memory_order_release);
+  dsp_.push_mail(DSP_YIELD, true, kCmdListTicks);
+}
+
+void AxUcode::finish_cmdlist() {
+  if (!worker_.joinable()) return;
+  u64 list;
+  {
+    std::unique_lock lock(worker_mutex_);
+    list = lists_;
+    worker_cv_.wait(lock, [&] { return lists_done_ >= list; });
+  }
+  std::lock_guard lock(dsp_.hardware().mutex());
+  yield_for(list);
+}
 
 void AxUcode::initialize() { dsp_.push_mail(DSP_INIT, true); }
 
 void AxUcode::handle_mail(u32 mail) {
+  finish_cmdlist();
   if (upload_in_progress_) {
     prepare_boot_ucode(mail);
     return;
@@ -228,7 +305,15 @@ void AxUcode::handle_mail(u32 mail) {
       }
       break;
     case MailState::CmdListAddress:
-      if (copy_cmdlist(mail, cmdlist_size_)) handle_cmdlist();
+      if (copy_cmdlist(mail, cmdlist_size_)) {
+        if (dsp_.threaded_ucode()) {
+          cmdlist_size_ = 0;
+          mail_state_ = MailState::NextTask;
+          start_cmdlist();  // the yield comes when it is done
+          break;
+        }
+        handle_cmdlist();
+      }
       cmdlist_size_ = 0;
       dsp_.push_mail(DSP_YIELD, true, kCmdListTicks);
       mail_state_ = MailState::NextTask;

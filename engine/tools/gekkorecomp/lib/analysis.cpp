@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdio>
 #include <deque>
+#include <string_view>
 #include <unordered_set>
 
 namespace recomp {
@@ -364,6 +365,114 @@ struct Block {
   bool reached = false;
 };
 
+// ---- Lanes that hold single-precision values -----------------------------------
+//
+// A lane of a floating-point register "holds a single" when its double is
+// exactly a single-precision value (or a NaN): what a single load, a single
+// or paired-single operation (the runtime rounds their results with
+// force_single), or a quantized load leaves there. For an operation whose
+// operands all hold singles, the Gekko's single-precision arithmetic equals
+// the host's: frC's rounding to 25 bits changes nothing, and a single
+// rounding of the exact result is what the runtime's double computation with
+// its tie correction gives. The runtime's "_k" forms compute so and take the
+// full path for any result that is not a normal finite number (NaN,
+// infinity, a denormal or zero: where NI's flush and NaN propagation decide).
+//
+// Known only within a function, from its instructions: unknown at its entry,
+// after any call, system call or hook, and where a register is written by
+// anything not listed (a double operation, lfd, fctiw...). Interrupts at the
+// back-edges' safe points restore every register as it was.
+struct FpLanes {
+  u32 s0 = 0, s1 = 0;  // bit n: ps0 / ps1 of fN holds a single
+
+  bool meet(const FpLanes& o) {
+    const u32 n0 = s0 & o.s0, n1 = s1 & o.s1;
+    const bool changed = n0 != s0 || n1 != s1;
+    s0 = n0;
+    s1 = n1;
+    return changed;
+  }
+};
+
+bool lane(u32 lanes, u32 r) { return (lanes >> r) & 1; }
+void put(u32& lanes, u32 r, bool single) { lanes = (lanes & ~(1u << r)) | (u32{single} << r); }
+
+bool writes_fpr(Op op) {
+  for (const gekko::FieldDesc& fd : gekko::sig_fields(gekko::op_info(op).sig))
+    if (fd.kind == gekko::FieldKind::Fpr && std::string_view(fd.name) == "frD") return !gekko::is_store(op);
+  return false;
+}
+
+void transfer_lanes(FpLanes& s, u32 raw, Op op, bool hooked) {
+  if (hooked || is_call(op, raw) || op == Op::sc || op == Op::rfi) {
+    s = {};
+    return;
+  }
+  const u32 d = f::frD::get(raw), a = f::frA::get(raw), b = f::frB::get(raw), c = f::frC::get(raw);
+  const FpLanes old = s;
+  switch (op) {
+    case Op::lfs: case Op::lfsu: case Op::lfsx: case Op::lfsux:
+    case Op::psq_l: case Op::psq_lu: case Op::psq_lx: case Op::psq_lux:
+    case Op::fadds: case Op::fsubs: case Op::fmuls: case Op::fdivs: case Op::frsp:
+    case Op::fmadds: case Op::fmsubs: case Op::fnmadds: case Op::fnmsubs:
+    case Op::ps_add: case Op::ps_sub: case Op::ps_mul: case Op::ps_div:
+    case Op::ps_madd: case Op::ps_msub: case Op::ps_nmadd: case Op::ps_nmsub:
+    case Op::ps_muls0: case Op::ps_muls1: case Op::ps_madds0: case Op::ps_madds1:
+    case Op::ps_sum0: case Op::ps_sum1: case Op::ps_rsqrte:
+      put(s.s0, d, true);
+      put(s.s1, d, true);
+      return;
+    case Op::fmr: case Op::fneg: case Op::fabs_: case Op::fnabs:  // ps0 only
+      put(s.s0, d, lane(old.s0, b));
+      return;
+    case Op::fsel:
+      put(s.s0, d, lane(old.s0, c) && lane(old.s0, b));
+      return;
+    case Op::ps_mr: case Op::ps_neg: case Op::ps_abs: case Op::ps_nabs:
+      put(s.s0, d, lane(old.s0, b));
+      put(s.s1, d, lane(old.s1, b));
+      return;
+    case Op::ps_sel:
+      put(s.s0, d, lane(old.s0, c) && lane(old.s0, b));
+      put(s.s1, d, lane(old.s1, c) && lane(old.s1, b));
+      return;
+    case Op::ps_merge00: put(s.s0, d, lane(old.s0, a)); put(s.s1, d, lane(old.s0, b)); return;
+    case Op::ps_merge01: put(s.s0, d, lane(old.s0, a)); put(s.s1, d, lane(old.s1, b)); return;
+    case Op::ps_merge10: put(s.s0, d, lane(old.s1, a)); put(s.s1, d, lane(old.s0, b)); return;
+    case Op::ps_merge11: put(s.s0, d, lane(old.s1, a)); put(s.s1, d, lane(old.s1, b)); return;
+    default:
+      if (writes_fpr(op)) {
+        put(s.s0, d, false);
+        put(s.s1, d, false);
+      }
+      return;
+  }
+}
+
+// Whether every operand lane `op` reads holds a single (and it has a "_k" form).
+bool single_operands(const FpLanes& s, u32 raw, Op op) {
+  const u32 a = f::frA::get(raw), b = f::frB::get(raw), c = f::frC::get(raw), st = f::frS::get(raw);
+  auto both = [&](u32 r) { return lane(s.s0, r) && lane(s.s1, r); };
+  switch (op) {
+    case Op::stfs: case Op::stfsu: case Op::stfsx: case Op::stfsux: return lane(s.s0, st);
+    case Op::psq_st: case Op::psq_stu: case Op::psq_stx: case Op::psq_stux: return both(st);
+    case Op::fadds: case Op::fsubs: case Op::fdivs: return lane(s.s0, a) && lane(s.s0, b);
+    case Op::fmuls: return lane(s.s0, a) && lane(s.s0, c);
+    case Op::fmadds: case Op::fmsubs: case Op::fnmadds: case Op::fnmsubs:
+      return lane(s.s0, a) && lane(s.s0, c) && lane(s.s0, b);
+    case Op::ps_add: case Op::ps_sub: case Op::ps_div: return both(a) && both(b);
+    case Op::ps_mul: return both(a) && both(c);
+    case Op::ps_madd: case Op::ps_msub: case Op::ps_nmadd: case Op::ps_nmsub: return both(a) && both(c) && both(b);
+    case Op::ps_muls0: return both(a) && lane(s.s0, c);
+    case Op::ps_muls1: return both(a) && lane(s.s1, c);
+    case Op::ps_madds0: return both(a) && both(b) && lane(s.s0, c);
+    case Op::ps_madds1: return both(a) && both(b) && lane(s.s1, c);
+    case Op::ps_sum0: return lane(s.s0, a) && lane(s.s1, b) && lane(s.s1, c);
+    case Op::ps_sum1: return lane(s.s0, a) && lane(s.s1, b) && lane(s.s0, c);
+    default: return false;
+  }
+}
+
 }  // namespace
 
 FunctionAnalysis Program::analyze(const Function& fn) const {
@@ -565,6 +674,39 @@ FunctionAnalysis Program::analyze(const Function& fn) const {
       const Op op = a.op(pc);
       if (gekko::op_info(op).cc == gekko::CallConv::MEM) a.accesses[pc] = classify_access(s, raw, op);
       transfer(s, raw, op);
+    }
+  }
+
+  // The lanes holding singles, to a fixpoint over the same blocks (unknown at
+  // the entry and in blocks not reached from it).
+  if (config_->single_operands) {
+    auto hooked = [&](u32 pc) { return config_->hooks.count(pc) != 0; };
+    std::map<u32, FpLanes> lanes_in;
+    std::set<u32> reached = {fn.start};
+    lanes_in[fn.start] = {};
+    std::deque<u32> work = {fn.start};
+    while (!work.empty()) {
+      const Block& b = blocks[work.front()];
+      FpLanes s = lanes_in[work.front()];
+      work.pop_front();
+      for (u32 pc = b.start; pc < b.end; pc += 4) transfer_lanes(s, a.word(pc), a.op(pc), hooked(pc));
+      for (u32 succ : b.successors) {
+        if (reached.insert(succ).second) {
+          lanes_in[succ] = s;
+          work.push_back(succ);
+        } else if (lanes_in[succ].meet(s)) {
+          work.push_back(succ);
+        }
+      }
+    }
+    for (auto& [start, b] : blocks) {
+      FpLanes s = reached.count(start) ? lanes_in[start] : FpLanes{};
+      for (u32 pc = b.start; pc < b.end; pc += 4) {
+        const u32 raw = a.word(pc);
+        const Op op = a.op(pc);
+        if (!hooked(pc) && single_operands(s, raw, op)) a.single_operands.insert(pc);
+        transfer_lanes(s, raw, op, hooked(pc));
+      }
     }
   }
 

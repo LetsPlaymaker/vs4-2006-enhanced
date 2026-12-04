@@ -14,6 +14,47 @@ void reset_context(Context& ctx) {
   ctx.msr = 0x00002032;  // FP | IR | DR
 }
 
+void to_saved(const Context& c, SavedContext& s) {
+  std::memset(&s, 0, sizeof(s));
+  std::memcpy(s.gpr, c.gpr, sizeof(s.gpr));
+  std::memcpy(s.fpr, c.fpr, sizeof(s.fpr));
+  s.cr = get_cr(c);
+  s.lr = c.lr;
+  s.ctr = c.ctr;
+  s.xer_so = c.xer_so;
+  s.xer_ov = c.xer_ov;
+  s.xer_ca = c.xer_ca;
+  s.xer_bc = c.xer_bc;
+  s.fpscr = get_fpscr(c);
+  s.msr = c.msr;
+  s.pc = c.pc;
+  s.reserve_addr = c.reserve_addr;
+  s.reserve = c.reserve;
+  s.exception_return = c.exception_return;
+  std::memcpy(s.sr, c.sr, sizeof(s.sr));
+  std::memcpy(s.spr, c.spr, sizeof(s.spr));
+}
+
+void from_saved(Context& c, const SavedContext& s) {
+  std::memcpy(c.gpr, s.gpr, sizeof(c.gpr));
+  std::memcpy(c.fpr, s.fpr, sizeof(c.fpr));
+  set_cr(c, s.cr);
+  c.lr = s.lr;
+  c.ctr = s.ctr;
+  c.xer_so = s.xer_so;
+  c.xer_ov = s.xer_ov;
+  c.xer_ca = s.xer_ca;
+  c.xer_bc = s.xer_bc;
+  set_fpscr(c, s.fpscr);
+  c.msr = s.msr;
+  c.pc = s.pc;
+  c.reserve_addr = s.reserve_addr;
+  c.reserve = s.reserve;
+  c.exception_return = s.exception_return;
+  std::memcpy(c.sr, s.sr, sizeof(c.sr));
+  std::memcpy(c.spr, s.spr, sizeof(c.spr));
+}
+
 namespace op {
 
 // Locked cache <-> memory DMA, triggered by setting DMA_L[T]. Completes

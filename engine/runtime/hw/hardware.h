@@ -141,6 +141,12 @@ class Hardware {
 
   // --- Time -----------------------------------------------------------------------------
   u64 timebase() const;  // ticks since boot (40.5 MHz), plus any guest adjustment
+  // Reads of the time base and the decrementer by the game (each one reads
+  // the host's clock), for the log.
+  u64 guest_clock_reads() const { return guest_clock_reads_.load(std::memory_order_relaxed); }
+  void count_guest_clock_read() {  // only the game's thread
+    guest_clock_reads_.store(guest_clock_reads_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+  }
   void set_timebase(u64 value);
   // The time base at a time of the host's steady clock (std::chrono::
   // steady_clock, in nanoseconds), and back (the first nanosecond at or
@@ -154,7 +160,9 @@ class Hardware {
   // retraces line up with a 60 Hz display's refreshes (a display frame would
   // otherwise be shown twice every 16.7 seconds). The time base carries on
   // from where it is: no jump. Thread-safe.
-  void set_clock_rate(double rate);
+  // `benchmark`: any rate from 0.25 to 8 (the benchmark's --speed), else the
+  // rates far from real time are refused.
+  void set_clock_rate(double rate, bool benchmark = false);
   double clock_rate() const { return clock_rate_.load(std::memory_order_relaxed); }
 
   // --- Pause --------------------------------------------------------------------------
@@ -189,12 +197,15 @@ class Hardware {
   // without the device lock (the GPU hooks this to let a decoding thread of
   // its own catch up, which may need the lock).
   std::function<void(u32 addr)> before_gpu_read;
+  // Before the game's thread waits for an interrupt (wait_for_interrupt).
+  std::function<void()> before_idle_wait;
 
  private:
   friend class PiDevice;
   u32 mmio_read(u32 addr, u32 size);
   void mmio_write(u32 addr, u32 value, u32 size);
   void gather_write(const u8* bytes, u32 size);
+  void gather_burst();  // the first 32 bytes of ppc::g_gather_pipe into the FIFO
   void update_pending();
   void timer_loop();
   u64 host_ticks() const;
@@ -221,8 +232,7 @@ class Hardware {
   u32 pi_cause_ = INT_RSW_STATE | INT_VI;
   u32 pi_mask_ = 0;
   u32 fifo_base_ = 0, fifo_end_ = 0, fifo_wptr_ = 0;
-  std::array<u8, 64> gather_buffer_{};  // one 32-byte burst plus spill from up to 8-byte writes
-  u32 gather_count_ = 0;
+  // The gather pipe's buffer is ppc::g_gather_pipe (written in place by the game's code).
 
   // Time base: tb = host_ticks - tb_origin_ (+ guest adjustments, and time
   // spent paused)
@@ -235,6 +245,7 @@ class Hardware {
     double rate = 1.0;
   };
   ClockMap clock() const;
+  std::atomic<u64> guest_clock_reads_{0};
   std::atomic<u32> clock_seq_{0};  // odd while set_clock_rate() changes the three below
   std::atomic<u64> clock_anchor_ns_{0}, clock_anchor_ticks_{0};
   std::atomic<double> clock_rate_{1.0};

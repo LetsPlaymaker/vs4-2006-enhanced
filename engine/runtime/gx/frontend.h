@@ -33,6 +33,7 @@
 #include "gx/frame.h"
 #include "gx/transform.h"
 #include "gx/vertex_loader.h"
+#include "gx/vertex_stage.h"
 
 namespace gx {
 
@@ -48,7 +49,18 @@ class Frontend {
 
   // Where finished frames go. Without an output, only register state is
   // tracked (no vertex or texture work is done).
-  void set_output(FrameOutput* output) { output_ = output; }
+  void set_output(FrameOutput* output) {
+    output_ = output;
+    stage_.set_output(output);
+  }
+  // Transforms and assembles the vertices on a thread of their own (see
+  // gx/vertex_stage.h). Before the first draw.
+  void start_split();
+  // Hands what the vertex stage has been given on to it (when the command
+  // stream runs dry).
+  void flush_work() { stage_.flush(); }
+  // Waits until the vertex stage has done all it was given.
+  void wait_for_vertex_stage() { stage_.wait_idle(); }
   // Waits while the output is too far behind (see FrameOutput::wait_for_room).
   void wait_for_output() {
     if (!output_ || output_->has_room()) return;  // the usual case: no clock reads
@@ -79,7 +91,8 @@ class Frontend {
   void bp_write(u8 reg, u32 value);
   void xf_write(u16 address, std::span<const u8> words);
   void indexed_load(u8 opcode, u32 value, const u32* cp);
-  void draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertices, const u32* cp);
+  // `cp_serial`: Decoder::cp_serial() (0: unknown, the registers are compared).
+  void draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertices, const u32* cp, u64 cp_serial = 0);
 
   // CPU access to the EFB (0xC8000000-0xC8FFFFFF). Reads render everything
   // so far and read the EFB back (cached until the next draw).
@@ -87,6 +100,7 @@ class Frontend {
   // The registers in a save state (hw/state.h): BP, XF, TMEM and the TEV's
   // colours; derived state is worked out again.
   void state(hw::StateIO& io) {
+    stage_.wait_idle();
     io(bp_);
     io(bp_mask_);
     xf_.state(io);
@@ -94,7 +108,11 @@ class Frontend {
     io(tev_colors_);
     io(tev_konst_);
     io(input_);
-    if (io.loading()) state_dirty_ = textures_dirty_ = true;
+    if (io.loading()) {
+      state_dirty_ = textures_dirty_ = true;
+      stage_.xf() = xf_;  // idle: its copy of the XF memory
+      stage_.input() = input_;  // and its vertex (the normals it keeps)
+    }
   }
   u32 efb_read(u32 address, u32 alpha_mode);
   void efb_write(u32 address, u32 value);
@@ -111,8 +129,6 @@ class Frontend {
   const Stats& stats() const { return stats_; }
 
  private:
-  struct Viewport;  // viewport and scissor offset mapping for the current draw
-
   Frame& frame();
   void end_frame(bool present);
 
@@ -126,15 +142,10 @@ class Frontend {
   PipelineKey pipeline_key() const;
   void scissor(s32* rect) const;
   u32 efb_width() const { return kEfbWidth + 2 * side_; }
-  bool widen_2d(u32 first_vertex);
-  void extend_edges(u32 first_vertex);
-  void widen_overlay(u32 first_vertex, const DrawState& state);
   PixelFormat pixel_format() const { return static_cast<PixelFormat>(bits(bp_[BP_ZCOMPARE], 0, 3)); }
 
   TextureBinding bind_texture(u32 map, s32* size);
   u32 new_handle() { return next_handle_++; }
-
-  void assemble(u8 primitive, u32 base, u16 count, const Viewport& vp);
 
   MemoryReader read_;
   void* context_;
@@ -145,17 +156,13 @@ class Frontend {
   u64 frames_ = 0;
   // VS4E_GX_DUMP=<frame>: log that frame's draws, copies and clears.
   Stats stats_;
+  VertexStage stage_;
+  // XF memory: written here (for the draw state) and in the vertex stage.
+  void xf_put(u16 address, const u32* values, u32 n);  // into both XF copies
   // Widescreen: pixels added on each side of the EFB (fixed within a frame).
   std::atomic<u32> requested_side_{0};
   u32 side_ = 0;
   bool new_display_frame_ = true;
-  // The latest run of 2D draws that may make up a full-width background, in
-  // game pixels (see widen_2d()), and where its vertices start.
-  struct Run {
-    bool active = false;
-    u32 first_vertex = 0;
-    float left = 0, right = 0, top = 0, bottom = 0;
-  } run_;
   u64 dump_frame_ = ~0ull;
   bool dumping_ = false;
   u32 dumped_state_ = ~0u;
@@ -171,9 +178,6 @@ class Frontend {
   // Per-draw work
   VertexLoader loader_;
   InputVertex input_{};  // kept across vertices: absent normals reuse the last values
-  // GX clip-space positions of the current draw (for culling).
-  std::vector<std::array<float, 4>, UninitAllocator<std::array<float, 4>>> clip_;
-  std::vector<u8> skip_;
 
   // State caching: rebuilt when registers change.
   bool state_dirty_ = true;

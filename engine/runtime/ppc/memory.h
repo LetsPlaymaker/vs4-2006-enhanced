@@ -6,6 +6,7 @@
 // at 0xE0000000. Hardware registers (0xCC000000) are routed to hooks.
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cstring>
 #include <string>
@@ -80,6 +81,9 @@ enum class Mem {
 
 // Hardware registers, or the CPU's window onto the EFB (0xC8000000-0xC8FFFFFF).
 inline bool is_io(u32 addr) { return (addr >> 16) == (IO_BASE >> 16) || (addr >> 24) == 0xC8; }
+// Checked accesses: the I/O page and the EFB both lie in 0xC8000000-0xCCFFFFFF,
+// so one range test decides for everything else (RAM: 0x80000000-...).
+inline bool maybe_io(u32 addr) { return addr - 0xC8000000u < 0x05000000u; }
 inline bool is_gather_pipe(u32 addr) { return (addr & 0xFFFFF000) == GATHER_PIPE_BASE; }
 
 template <typename T>
@@ -112,6 +116,29 @@ inline void store_be(u8* p, T v) {
 u64 io_read(u32 addr, u32 size);
 void io_write(u32 addr, u64 value, u32 size);
 
+// The write-gather pipe's buffer, written in place when a machine is attached
+// (burst set, by hw::Hardware): the game's GX commands, a few bytes each,
+// hundreds of thousands a frame, go in without a call; every 32 bytes `burst`
+// takes one out. Without it, writes go to g_hooks.gather_pipe_write.
+struct GatherPipe {
+  std::array<u8, 64> bytes{};  // one 32-byte burst plus spill from up to 8-byte writes
+  u32 count = 0;
+  void (*burst)() = nullptr;
+};
+extern GatherPipe g_gather_pipe;
+
+template <typename T>
+inline void gather_pipe_write(T value) {
+  GatherPipe& g = g_gather_pipe;
+  if (!g.burst) [[unlikely]] {
+    io_write(GATHER_PIPE_BASE, static_cast<u64>(value), sizeof(T));
+    return;
+  }
+  store_be<T>(g.bytes.data() + g.count, value);
+  g.count += sizeof(T);
+  if (g.count >= 32) [[unlikely]] g.burst();
+}
+
 template <Mem K, typename T>
 inline T read(u8* base, u32 addr) {
   if constexpr (K == Mem::Ram) {
@@ -119,7 +146,7 @@ inline T read(u8* base, u32 addr) {
   } else if constexpr (K == Mem::Mmio || K == Mem::GatherPipe) {
     return static_cast<T>(io_read(addr, sizeof(T)));
   } else {
-    if (is_io(addr)) [[unlikely]]
+    if (maybe_io(addr) && is_io(addr)) [[unlikely]]
       return static_cast<T>(io_read(addr, sizeof(T)));
     return load_be<T>(base + addr);
   }
@@ -129,10 +156,12 @@ template <Mem K, typename T>
 inline void write(u8* base, u32 addr, T value) {
   if constexpr (K == Mem::Ram) {
     store_be<T>(base + addr, value);
-  } else if constexpr (K == Mem::Mmio || K == Mem::GatherPipe) {
+  } else if constexpr (K == Mem::GatherPipe) {
+    gather_pipe_write<T>(value);
+  } else if constexpr (K == Mem::Mmio) {
     io_write(addr, static_cast<u64>(value), sizeof(T));
   } else {
-    if (is_io(addr)) [[unlikely]] {
+    if (maybe_io(addr) && is_io(addr)) [[unlikely]] {
       io_write(addr, static_cast<u64>(value), sizeof(T));
       return;
     }

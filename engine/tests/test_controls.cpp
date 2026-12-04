@@ -11,6 +11,8 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <thread>
+#include <chrono>
 #include <vector>
 
 #include "input/host.h"
@@ -276,7 +278,169 @@ struct VirtualStick {
   void button(int button, bool down) { SDL_SetJoystickVirtualButton(joystick, button, down); }
 };
 
+// A virtual gamepad as SDL knows one (an Xbox pad through XInput, say).
+struct VirtualPad {
+  SDL_JoystickID id = 0;
+  SDL_Joystick* joystick = nullptr;
+  VirtualPad() {
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = "VS4 v.2006 Enhanced test pad";
+    id = SDL_AttachVirtualJoystick(&desc);
+    if (id) joystick = SDL_OpenJoystick(id);
+  }
+  ~VirtualPad() {
+    if (joystick) SDL_CloseJoystick(joystick);
+    if (id) SDL_DetachVirtualJoystick(id);
+  }
+  void button(SDL_GamepadButton b, bool down) { SDL_SetJoystickVirtualButton(joystick, b, down); }
+  void axis(SDL_GamepadAxis a, Sint16 value) { SDL_SetJoystickVirtualAxis(joystick, a, value); }
+};
+
+// Uses a controller once (its last button, down and up), then waits longer
+// than "the same moment".
+template <class Device>
+void touch(HostInput& in, Device& d) {
+  const int last = SDL_GetNumJoystickButtons(d.joystick) - 1;
+  SDL_SetJoystickVirtualButton(d.joystick, last, true);
+  pump(in);
+  in.poll();
+  SDL_SetJoystickVirtualButton(d.joystick, last, false);
+  pump(in);
+  in.poll();
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+}
+
+// Polls for a while (the controls as the last poll read them).
+triforce::Controls poll_for(HostInput& in, int ms) {
+  triforce::Controls c;
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  do {
+    pump(in);
+    c = in.poll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  } while (std::chrono::steady_clock::now() < end);
+  return c;
+}
+
 }  // namespace
+
+TEST_CASE("a controller that never sends input takes no player's place") {
+  const fs::path path = temp_file("players-idle.toml");
+  HostInput in;
+  in.set_control_set(Set::Players);
+  std::string error;
+  REQUIRE_MESSAGE(in.load(path.string(), &error), error);
+  if (!in.init(&error)) {
+    MESSAGE("no joystick support here: " << error);
+    return;
+  }
+  // Connected first, never used (a mapping program's empty virtual pad).
+  VirtualPad idle;
+  VirtualStick used;
+  REQUIRE(idle.joystick);
+  REQUIRE(used.joystick);
+  used.axis(0, 0);
+  used.axis(1, 0);
+  pump(in);
+  in.poll();
+  used.button(0, true);  // short pass
+  pump(in);
+  triforce::Controls c = in.poll();
+  CHECK(c.players[0].short_pass);
+  CHECK_FALSE(c.players[1].short_pass);
+  used.button(0, false);
+  pump(in);
+  in.poll();
+
+  // Once the first one is used it is player 1 again (the order they were
+  // connected in), the other one player 2.
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  touch(in, idle);
+  idle.button(SDL_GAMEPAD_BUTTON_SOUTH, true);  // "a": short pass
+  pump(in);
+  c = in.poll();
+  CHECK(c.players[0].short_pass);
+  CHECK_FALSE(c.players[1].short_pass);
+  idle.button(SDL_GAMEPAD_BUTTON_SOUTH, false);
+  used.button(0, true);
+  pump(in);
+  c = in.poll();
+  CHECK_FALSE(c.players[0].short_pass);
+  CHECK(c.players[1].short_pass);
+}
+
+TEST_CASE("a pad that Windows shows twice (XInput and DirectInput) is one player") {
+  const fs::path path = temp_file("players-mirror.toml");
+  HostInput in;
+  in.set_control_set(Set::Players);
+  std::string error;
+  REQUIRE_MESSAGE(in.load(path.string(), &error), error);
+  if (!in.init(&error)) {
+    MESSAGE("no joystick support here: " << error);
+    return;
+  }
+  // The pad, then the same pad as a plain joystick (connected in either order).
+  VirtualStick shadow;
+  VirtualPad pad;
+  REQUIRE(pad.joystick);
+  REQUIRE(shadow.joystick);
+  shadow.axis(0, 0);
+  shadow.axis(1, 0);
+  pump(in);
+  in.poll();
+  // Every press comes through both, at the same time.
+  auto both = [&](bool down) {
+    pad.button(SDL_GAMEPAD_BUTTON_SOUTH, down);
+    shadow.button(0, down);
+  };
+  both(true);
+  triforce::Controls c = poll_for(in, 300);
+  CHECK(c.players[0].short_pass);
+  CHECK_FALSE(c.players[1].short_pass);  // not player 2 as well
+  both(false);
+  poll_for(in, 50);
+  pad.axis(SDL_GAMEPAD_AXIS_LEFTX, 32767);
+  shadow.axis(0, 32767);
+  c = poll_for(in, 300);
+  CHECK(c.players[0].lever_x == doctest::Approx(1.0f));
+  CHECK(c.players[1].lever_x == 0.0f);
+}
+
+TEST_CASE("two players who press first at the same moment are told apart once their inputs differ") {
+  const fs::path path = temp_file("players-together.toml");
+  HostInput in;
+  in.set_control_set(Set::Players);
+  std::string error;
+  REQUIRE_MESSAGE(in.load(path.string(), &error), error);
+  if (!in.init(&error)) {
+    MESSAGE("no joystick support here: " << error);
+    return;
+  }
+  VirtualStick first, second;
+  REQUIRE(first.joystick);
+  REQUIRE(second.joystick);
+  for (VirtualStick* s : {&first, &second}) {
+    s->axis(0, 0);
+    s->axis(1, 0);
+  }
+  pump(in);
+  in.poll();
+  first.button(0, true);
+  second.button(0, true);
+  poll_for(in, 50);
+  // Player 2 lets go, player 1 holds on: different.
+  second.button(0, false);
+  poll_for(in, 200);
+  second.button(1, true);  // long pass
+  const triforce::Controls c = poll_for(in, 50);
+  CHECK(c.players[0].short_pass);
+  CHECK(c.players[1].long_pass);
+  CHECK_FALSE(c.players[0].long_pass);
+}
 
 TEST_CASE("the players' controls have their own defaults, and keep them in their own file") {
   const fs::path path = temp_file("players.toml");
@@ -353,6 +517,10 @@ TEST_CASE("the first controller is player 1, the second player 2") {
   triforce::Controls c = in.poll();
   CHECK(c.players[0].lever_x == 0.0f);
   CHECK(c.players[1].lever_y == 0.0f);
+  // Each is used once, a moment apart (pressed first at the same moment,
+  // they would count as one controller until their inputs differ).
+  touch(in, first);
+  touch(in, second);
 
   // Player 2's stick: up (an axis that reads up as negative, "-axis1"), and
   // its short pass; player 1's lever to the right.

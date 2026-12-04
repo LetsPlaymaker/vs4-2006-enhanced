@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -120,7 +121,8 @@ constexpr const char* kPlayersConfig = R"(# VS4 v.2006 Enhanced controls for Vir
 # Each control lists the inputs that drive it; every connected device works
 # at once. Controls starting with p1_ are player 1's, p2_ player 2's. The
 # keyboard can drive both players; of the gamepads and other controllers, the
-# first connected is player 1 and the second player 2.
+# first connected is player 1 and the second player 2 (a controller counts once
+# it has been used: one that never sends anything takes no player's place).
 #
 #   [keyboard]  SDL key names: "Left", "A", "Space", "Return", "Left Shift", "F1"
 #   [gamepad]   controllers SDL knows (Xbox, PlayStation, Switch and so on).
@@ -627,6 +629,18 @@ struct HostInput::Impl {
     bool wheel = false;  // SDL says it is a steering wheel
     float sent[3] = {-2.0f, -2.0f, -2.0f};  // the spring, friction and roll last sent
     int axes = 0, buttons = 0, hats = 0;
+    // Which player a controller is: only one that has sent input counts (a
+    // controller that never does, such as a virtual one a mapping program
+    // leaves empty, would otherwise take player 1's place), and one whose
+    // first input came at the same moment as another's is that controller
+    // seen a second time (an Xbox pad that Windows also shows through
+    // DirectInput): it is left out while the other one sends the same.
+    bool active = false;                 // it has sent input
+    std::chrono::steady_clock::time_point first_input{};
+    SDL_JoystickID mirror_of = 0;        // the controller it repeats, or 0
+    std::chrono::steady_clock::time_point apart_since{};  // since when the two differ (one has input, one not)
+    bool apart = false;
+    int reported_player = 0;  // its place as the log last told it
   };
 
   const ControlList* list = &kWheelList;
@@ -635,6 +649,32 @@ struct HostInput::Impl {
   MenuChord menu_chord;
   bool dirty = false;      // bindings changed since load() or save()
   bool keep_file = false;  // the file could not be read nor set aside: never overwritten
+
+  // Whether a button is down, a hat pressed, or a stick pushed well away from
+  // where it rests.
+  static bool any_input(const Device& d) {
+    if (d.gamepad) {
+      for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
+        if (SDL_GetGamepadButton(d.gamepad, static_cast<SDL_GamepadButton>(b))) return true;
+      for (int a = 0; a < SDL_GAMEPAD_AXIS_LEFT_TRIGGER; ++a)
+        if (std::abs(SDL_GetGamepadAxis(d.gamepad, static_cast<SDL_GamepadAxis>(a))) > 24000) return true;
+      return false;
+    }
+    for (int b = 0; b < d.buttons; ++b)
+      if (SDL_GetJoystickButton(d.joystick, b)) return true;
+    for (int h = 0; h < d.hats; ++h)
+      if (SDL_GetJoystickHat(d.joystick, h) != SDL_HAT_CENTERED) return true;
+    for (int a = 0; a < d.axes; ++a) {
+      Sint16 rest = 0;
+      if (SDL_GetJoystickAxisInitialState(d.joystick, a, &rest) && std::abs(SDL_GetJoystickAxis(d.joystick, a) - rest) > 24000)
+        return true;
+    }
+    return false;
+  }
+
+  // Updates which controllers have sent input and which repeat another
+  // (see Device::active).
+  void track_activity(std::chrono::steady_clock::time_point now);
 
   // Gamepads' events come to a window in the background only if SDL is told.
   void apply_background() {
@@ -835,7 +875,9 @@ void HostInput::Impl::open(SDL_JoystickID id) {
   d.buttons = SDL_GetNumJoystickButtons(d.joystick);
   d.hats = SDL_GetNumJoystickHats(d.joystick);
   const char* name = d.gamepad ? SDL_GetGamepadName(d.gamepad) : SDL_GetJoystickName(d.joystick);
-  std::fprintf(stderr, "[input] %s connected: %s\n", d.gamepad ? "gamepad" : "joystick", name ? name : "?");
+  // Its vendor and product (which player it is shows with its first input).
+  std::fprintf(stderr, "[input] %s connected: %s (%04x:%04x)\n", d.gamepad ? "gamepad" : "joystick", name ? name : "?",
+               SDL_GetJoystickVendor(d.joystick), SDL_GetJoystickProduct(d.joystick));
   d.haptic = SDL_OpenHapticFromJoystick(d.joystick);
   if (d.haptic) start_effects(d);
   devices[id] = d;
@@ -850,6 +892,63 @@ void HostInput::Impl::close(SDL_JoystickID id) {
   if (d.gamepad) SDL_CloseGamepad(d.gamepad);
   else if (d.joystick) SDL_CloseJoystick(d.joystick);
   devices.erase(it);
+  // What repeated it is a controller of its own now.
+  for (auto& [other, od] : devices)
+    if (od.mirror_of == id) od.mirror_of = 0;
+}
+
+void HostInput::Impl::track_activity(std::chrono::steady_clock::time_point now) {
+  // Two controllers whose first inputs are this close are one controller.
+  constexpr auto kSameMoment = std::chrono::milliseconds(150);
+  // A repeat whose input differs from the other's this long is a controller
+  // of its own (two players, both pressing first at once). The two views of
+  // one pad differ for a poll or so when a button goes down or up.
+  constexpr auto kApart = std::chrono::milliseconds(100);
+  auto name_of = [](const Device& d) {
+    const char* n = d.gamepad ? SDL_GetGamepadName(d.gamepad) : SDL_GetJoystickName(d.joystick);
+    return n ? n : "?";
+  };
+  std::map<SDL_JoystickID, bool> input;
+  for (const auto& [id, d] : devices) input[id] = any_input(d);
+  // New this time: gamepads first (SDL knows their layout), then in order.
+  std::vector<SDL_JoystickID> fresh;
+  for (const auto& [id, d] : devices)
+    if (!d.active && input[id]) fresh.push_back(id);
+  std::stable_sort(fresh.begin(), fresh.end(),
+                   [&](SDL_JoystickID a, SDL_JoystickID b) { return devices[a].gamepad && !devices[b].gamepad; });
+  // The place in `fresh` (-1: active before this poll).
+  auto order = [&](SDL_JoystickID id) {
+    const auto it = std::find(fresh.begin(), fresh.end(), id);
+    return it == fresh.end() ? std::ptrdiff_t{-1} : it - fresh.begin();
+  };
+  for (const SDL_JoystickID id : fresh) {
+    Device& d = devices[id];
+    d.active = true;
+    d.first_input = now;
+    for (const auto& [other, od] : devices) {
+      if (other == id || !od.active || od.mirror_of || now - od.first_input > kSameMoment) continue;
+      // `od` came first (or is preferred in this same poll): `d` repeats it.
+      if (order(other) > order(id)) continue;
+      d.mirror_of = other;
+      std::fprintf(stderr, "[input] %s repeats %s: left out while they send the same\n", name_of(d), name_of(od));
+      break;
+    }
+  }
+  for (auto& [id, d] : devices) {
+    if (!d.mirror_of) continue;
+    if (input[id] == input[d.mirror_of]) {
+      d.apart = false;
+      continue;
+    }
+    if (!d.apart) {
+      d.apart = true;
+      d.apart_since = now;
+    } else if (now - d.apart_since >= kApart) {
+      std::fprintf(stderr, "[input] %s sends input of its own: a controller of its own\n", name_of(d));
+      d.mirror_of = 0;
+      d.apart = false;
+    }
+  }
 }
 
 // Wheels: a spring and friction on the steering axis, and a constant force
@@ -1029,8 +1128,21 @@ triforce::Controls HostInput::poll() {
     }
   };
   gather(m.config.keyboard, nullptr, 0);
+  // The first controller that has sent input is player 1, the next player 2
+  // (in the order they were connected); a repeat of another is left out.
+  m.track_activity(now);
   int player = 0;
-  for (const auto& [id, d] : m.devices) gather(d.gamepad ? m.config.gamepad : m.config.joystick, &d, ++player);
+  for (auto& [id, d] : m.devices) {
+    // (A wheel cabinet's controls are everyone's: every device counts there.)
+    if (!list.wheel && (!d.active || d.mirror_of)) continue;
+    gather(d.gamepad ? m.config.gamepad : m.config.joystick, &d, ++player);
+    if (d.reported_player != player) {
+      d.reported_player = player;
+      const char* name = d.gamepad ? SDL_GetGamepadName(d.gamepad) : SDL_GetJoystickName(d.joystick);
+      std::fprintf(stderr, "[input] %s (%s) is controller %d%s\n", name ? name : "?", d.gamepad ? "gamepad" : "joystick",
+                   player, list.wheel ? "" : player == 1 ? ": player 1" : player == 2 ? ": player 2" : ": no player");
+    }
+  }
 
   triforce::Controls c;
   if (list.wheel) m.read_wheel(amount, axis[kSteer], dt, c);

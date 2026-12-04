@@ -15,6 +15,10 @@
 #include "os/activity.h"
 #include "os/display.h"
 #include "os/notice.h"
+#include "os/thread_stats.h"
+#include "os/utf8.h"
+#include "video/d3d.h"
+#include "video/tev_config.h"
 
 // SPIR-V, compiled from shaders/ at build time.
 #include "blit_frag.h"
@@ -25,12 +29,17 @@
 #include "sample_frag.h"
 #include "tev_frag.h"
 #include "tev_frag_early.h"
+#include "tev_frag_spec.h"
+#include "tev_frag_spec_early.h"
 #include "tev_vert.h"
+#include "tev_vert_compact.h"
 
 // The same shaders in the Metal Shading Language (see VS4E_METAL_SHADERS).
 #ifdef VS4E_METAL_SHADERS
 extern const unsigned char kTevVertMsl[];
 extern const std::size_t kTevVertMsl_size;
+extern const unsigned char kTevVertCompactMsl[];
+extern const std::size_t kTevVertCompactMsl_size;
 extern const unsigned char kTevFragMsl[];
 extern const std::size_t kTevFragMsl_size;
 extern const unsigned char kTevFragEarlyMsl[];
@@ -47,10 +56,40 @@ extern const unsigned char kPresentFragMsl[];
 extern const std::size_t kPresentFragMsl_size;
 extern const unsigned char kSampleFragMsl[];
 extern const std::size_t kSampleFragMsl_size;
-#define VS4E_SHADER(name) ShaderCode{name, sizeof(name), name##Msl, name##Msl_size}
+#define VS4E_MSL(name) name##Msl, name##Msl_size
 #else
-#define VS4E_SHADER(name) ShaderCode{name, sizeof(name), nullptr, 0}
+#define VS4E_MSL(name) nullptr, 0
 #endif
+#ifdef VS4E_HLSL_SHADERS
+extern const unsigned char kTevVertHlsl[];
+extern const std::size_t kTevVertHlsl_size;
+extern const unsigned char kTevVertCompactHlsl[];
+extern const std::size_t kTevVertCompactHlsl_size;
+extern const unsigned char kTevFragHlsl[];
+extern const std::size_t kTevFragHlsl_size;
+extern const unsigned char kTevFragEarlyHlsl[];
+extern const std::size_t kTevFragEarlyHlsl_size;
+extern const unsigned char kFullscreenVertHlsl[];
+extern const std::size_t kFullscreenVertHlsl_size;
+extern const unsigned char kCopyFragHlsl[];
+extern const std::size_t kCopyFragHlsl_size;
+extern const unsigned char kColorFragHlsl[];
+extern const std::size_t kColorFragHlsl_size;
+extern const unsigned char kBlitFragHlsl[];
+extern const std::size_t kBlitFragHlsl_size;
+extern const unsigned char kPresentFragHlsl[];
+extern const std::size_t kPresentFragHlsl_size;
+extern const unsigned char kSampleFragHlsl[];
+extern const std::size_t kSampleFragHlsl_size;
+extern const unsigned char kTevFragSpecHlsl[];
+extern const std::size_t kTevFragSpecHlsl_size;
+extern const unsigned char kTevFragSpecEarlyHlsl[];
+extern const std::size_t kTevFragSpecEarlyHlsl_size;
+#define VS4E_HLSL(name) name##Hlsl, name##Hlsl_size
+#else
+#define VS4E_HLSL(name) nullptr, 0
+#endif
+#define VS4E_SHADER(name) ShaderCode{name, sizeof(name), VS4E_MSL(name), VS4E_HLSL(name)}
 
 namespace video {
 
@@ -137,6 +176,7 @@ Renderer::Renderer() = default;
 Renderer::~Renderer() {
   if (!device_) return;
   SDL_WaitForGPUIdle(device_);
+  stop_specialised_shaders();
   frame_fences_.clear();
   running_.clear();
   for (auto& [h, t] : textures_) SDL_ReleaseGPUTexture(device_, t.texture);
@@ -147,7 +187,7 @@ Renderer::~Renderer() {
   for (SDL_GPUGraphicsPipeline* p : {copy_pipeline_, present_pipeline_, present_area_pipeline_, capture_pipeline_, read_color_pipeline_,
                                      read_depth_pipeline_})
     if (p) SDL_ReleaseGPUGraphicsPipeline(device_, p);
-  for (SDL_GPUShader* s : {tev_vs_, tev_fs_, tev_fs_early_, fullscreen_vs_, copy_fs_, color_fs_, blit_fs_, present_fs_, sample_fs_})
+  for (SDL_GPUShader* s : {tev_vs_, tev_vs_compact_, tev_fs_, tev_fs_early_, fullscreen_vs_, copy_fs_, color_fs_, blit_fs_, present_fs_, sample_fs_})
     if (s) SDL_ReleaseGPUShader(device_, s);
   for (SDL_GPUSampler* s : {linear_, nearest_})
     if (s) SDL_ReleaseGPUSampler(device_, s);
@@ -183,6 +223,22 @@ SDL_GPUShader* Renderer::shader(const ShaderCode& code, bool fragment, u32 sampl
     info.code_size = code.msl_size;
     info.entrypoint = "main0";  // SPIRV-Cross's name for main
     info.format = SDL_GPU_SHADERFORMAT_MSL;
+  } else if (dxbc_) {
+    std::vector<u8> dxbc;
+    std::string why;
+    if (!code.hlsl || !compile_hlsl(std::string(reinterpret_cast<const char*>(code.hlsl), code.hlsl_size),
+                                    fragment ? "ps_5_1" : "vs_5_1", {}, shader_cache_, &dxbc, &why)) {
+      std::fprintf(stderr, "[video] shader for Direct3D: %s\n", why.c_str());
+      return nullptr;
+    }
+    info.code = dxbc.data();
+    info.code_size = dxbc.size();
+    info.entrypoint = "main";
+    info.format = SDL_GPU_SHADERFORMAT_DXBC;
+    info.stage = fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
+    info.num_samplers = samplers;
+    info.num_uniform_buffers = uniforms;
+    return SDL_CreateGPUShader(device_, &info);
   } else {
     info.code = reinterpret_cast<const Uint8*>(code.spirv);
     info.code_size = code.spirv_size;
@@ -198,18 +254,41 @@ SDL_GPUShader* Renderer::shader(const ShaderCode& code, bool fragment, u32 sampl
 bool Renderer::init(SDL_Window* window, u32 scale, std::string* error) {
   const char* debug_env = std::getenv("VS4E_GPU_DEBUG");
   const bool debug = debug_env && *debug_env && *debug_env != '0';
-  // Vulkan (SPIR-V), or Metal (MSL) on macOS: SDL picks the first backend
-  // that takes one of the formats (Metal before Vulkan).
-  SDL_GPUShaderFormat formats = SDL_GPU_SHADERFORMAT_SPIRV;
+  // Vulkan (SPIR-V) or Direct3D 12 (DXBC, Windows), the one asked for first
+  // and the other when it cannot be had; Metal (MSL) on macOS.
+  auto create = [&](const char* name, bool spirv, bool dxbc, bool msl) {
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, spirv);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXBC_BOOLEAN, dxbc);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, msl);
+    if (name) SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, name);
+    SDL_GPUDevice* device = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return device;
+  };
+  std::string why;
+#ifdef VS4E_HLSL_SHADERS
+  for (int attempt = 0; attempt < 2 && !device_; ++attempt) {
+    const bool d3d = (api_ == GraphicsApi::Direct3D12) == (attempt == 0);
+    device_ = d3d ? create("direct3d12", false, true, false) : create("vulkan", true, false, false);
+    if (!device_) why += std::string(why.empty() ? "" : "; ") + (d3d ? "Direct3D 12: " : "Vulkan: ") + SDL_GetError();
+  }
+#else
+  bool msl = false;
 #ifdef VS4E_METAL_SHADERS
-  formats |= SDL_GPU_SHADERFORMAT_MSL;
+  msl = true;
 #endif
-  device_ = SDL_CreateGPUDevice(formats, debug, nullptr);
+  device_ = create(nullptr, true, false, msl);
+  if (!device_) why = SDL_GetError();
+#endif
   if (!device_) {
-    *error = std::string("could not create a GPU device (Vulkan or Metal is required): ") + SDL_GetError();
+    *error = "could not create a GPU device (Vulkan, Direct3D 12 or Metal is required): " + why;
     return false;
   }
-  msl_ = !(SDL_GetGPUShaderFormats(device_) & SDL_GPU_SHADERFORMAT_SPIRV);
+  msl_ = SDL_GetGPUShaderFormats(device_) == SDL_GPU_SHADERFORMAT_MSL ||
+         !(SDL_GetGPUShaderFormats(device_) & (SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC));
+  dxbc_ = std::string(SDL_GetGPUDeviceDriver(device_)) == "direct3d12";
   free_memory_ = os::free_graphics_memory();
   if (window) {
     if (!SDL_ClaimWindowForGPUDevice(device_, window)) {
@@ -238,6 +317,7 @@ bool Renderer::init(SDL_Window* window, u32 scale, std::string* error) {
   }
 
   tev_vs_ = shader(VS4E_SHADER(kTevVert), false, 0, 0);
+  tev_vs_compact_ = shader(VS4E_SHADER(kTevVertCompact), false, 0, 0);
   tev_fs_ = shader(VS4E_SHADER(kTevFrag), true, 8, 2);
   tev_fs_early_ = shader(VS4E_SHADER(kTevFragEarly), true, 8, 2);
   fullscreen_vs_ = shader(VS4E_SHADER(kFullscreenVert), false, 0, 1);
@@ -246,7 +326,7 @@ bool Renderer::init(SDL_Window* window, u32 scale, std::string* error) {
   blit_fs_ = shader(VS4E_SHADER(kBlitFrag), true, 1, 0);
   sample_fs_ = shader(VS4E_SHADER(kSampleFrag), true, 1, 0);
   present_fs_ = shader(VS4E_SHADER(kPresentFrag), true, 1, 1);
-  if (!tev_vs_ || !tev_fs_ || !tev_fs_early_ || !fullscreen_vs_ || !copy_fs_ || !color_fs_ || !blit_fs_ || !sample_fs_ ||
+  if (!tev_vs_ || !tev_vs_compact_ || !tev_fs_ || !tev_fs_early_ || !fullscreen_vs_ || !copy_fs_ || !color_fs_ || !blit_fs_ || !sample_fs_ ||
       !present_fs_) {
     *error = std::string("could not create shaders: ") + SDL_GetError();
     return false;
@@ -384,13 +464,31 @@ bool Renderer::resize_efb(u32 width) {
 SDL_GPUGraphicsPipeline* Renderer::tev_pipeline(gx::PipelineKey key) {
   if (auto it = tev_pipelines_.find(key.bits); it != tev_pipelines_.end()) return it->second;
   const u32 k = key.bits;
+  SDL_GPUGraphicsPipeline* pipeline = make_tev_pipeline(k, field(k, 22, 1) ? tev_fs_early_ : tev_fs_);
+  if (!pipeline) std::fprintf(stderr, "[video] pipeline %08X: %s\n", k, SDL_GetError());
+  tev_pipelines_.emplace(key.bits, pipeline);
+  if (pipeline && !pipeline_list_.empty()) {
+    // Rare (a few dozen keys per game): remembered at once, so that a crash
+    // or a closed console loses none.
+    if (std::FILE* f = os::fopen_utf8(pipeline_list_, "ab")) {
+      std::fprintf(f, "%08X\n", k);
+      std::fclose(f);
+    }
+  }
+  return pipeline;
+}
 
-  SDL_GPUVertexBufferDescription vb{0, sizeof(gx::Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
+SDL_GPUGraphicsPipeline* Renderer::make_tev_pipeline(u32 k, SDL_GPUShader* fs) const {
+
+  // Whole vertices or compact ones, with the first two texture coordinates
+  // (gx::PipelineKey::kWideVertices).
+  const bool wide = k & gx::PipelineKey::kWideVertices;
+  SDL_GPUVertexBufferDescription vb{0, gx::PipelineKey{k}.vertex_size(), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
   SDL_GPUVertexAttribute attrs[11];
   attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(gx::Vertex, pos)};
   attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(gx::Vertex, color)};
   attrs[2] = {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(gx::Vertex, color) + 4};
-  for (u32 i = 0; i < 8; ++i)
+  for (u32 i = 0; i < (wide ? 8u : 2u); ++i)
     attrs[3 + i] = {3 + i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, static_cast<u32>(offsetof(gx::Vertex, tex) + 12 * i)};
 
   SDL_GPUColorTargetDescription target{};
@@ -408,9 +506,9 @@ SDL_GPUGraphicsPipeline* Renderer::tev_pipeline(gx::PipelineKey key) {
                        (field(k, 16, 1) ? SDL_GPU_COLORCOMPONENT_A : 0);
 
   SDL_GPUGraphicsPipelineCreateInfo p{};
-  p.vertex_shader = tev_vs_;
-  p.fragment_shader = field(k, 22, 1) ? tev_fs_early_ : tev_fs_;
-  p.vertex_input_state = {&vb, 1, attrs, 11};
+  p.vertex_shader = wide ? tev_vs_ : tev_vs_compact_;
+  p.fragment_shader = fs;
+  p.vertex_input_state = {&vb, 1, attrs, wide ? 11u : 5u};
   p.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
   p.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
   p.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;  // culled on the CPU
@@ -431,10 +529,246 @@ SDL_GPUGraphicsPipeline* Renderer::tev_pipeline(gx::PipelineKey key) {
   p.target_info.num_color_targets = 1;
   p.target_info.depth_stencil_format = kDepthFormat;
   p.target_info.has_depth_stencil_target = true;
-  SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device_, &p);
-  if (!pipeline) std::fprintf(stderr, "[video] pipeline %08X: %s\n", k, SDL_GetError());
-  tev_pipelines_.emplace(key.bits, pipeline);
-  return pipeline;
+  return SDL_CreateGPUGraphicsPipeline(device_, &p);
+}
+
+u32 Renderer::prebuild_pipelines(const std::string& shipped, const std::string& remembered) {
+  std::vector<u32> keys;
+  for (const std::string* path : {&shipped, &remembered}) {
+    if (path->empty()) continue;
+    std::FILE* f = os::fopen_utf8(*path, "rb");
+    if (!f) continue;
+    char line[64];
+    while (std::fgets(line, sizeof line, f)) {
+      char* end = nullptr;
+      const unsigned long k = std::strtoul(line, &end, 16);
+      if (end == line || k >= (1ul << 26)) continue;  // comments, blank lines, nonsense
+      keys.push_back(static_cast<u32>(k));
+    }
+    std::fclose(f);
+  }
+  std::sort(keys.begin(), keys.end());
+  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+  u32 made = 0;
+  for (u32 k : keys) {
+    if (tev_pipelines_.count(k)) continue;
+    if (tev_pipeline({k})) ++made;
+  }
+  // Set after the build, so that keys read from the lists aren't appended
+  // again; the remembered list is rewritten here without duplicates.
+  pipeline_list_ = remembered;
+  if (!remembered.empty()) {
+    std::vector<u32> all;
+    for (const auto& [k, p] : tev_pipelines_)
+      if (p) all.push_back(k);
+    std::sort(all.begin(), all.end());
+    std::string text = "# TEV pipeline keys this PC has needed, made at start-up (safe to delete)\n";
+    char buf[16];
+    for (u32 k : all) {
+      std::snprintf(buf, sizeof buf, "%08X\n", k);
+      text += buf;
+    }
+    if (std::FILE* f = os::fopen_utf8(remembered, "wb")) {
+      std::fwrite(text.data(), 1, text.size(), f);
+      std::fclose(f);
+    }
+  }
+  return made;
+}
+
+// ---- Specialised TEV shaders (video/tev_config.h) ---------------------------------------------
+
+struct Renderer::SpecJob {
+  u32 spec, pipeline_key;
+  TevConfig config;
+  bool early;
+};
+
+void Renderer::start_specialised_shaders(const std::string& list) {
+  const char* off = std::getenv("VS4E_NO_SPEC");
+  if (msl_ || (off && *off && *off != '0') || spec_on_) return;
+  spec_on_ = true;
+  // The configurations the game is known to use, first (in the background).
+  u32 listed = 0;
+  if (std::FILE* f = list.empty() ? nullptr : os::fopen_utf8(list, "rb")) {
+    std::string line;
+    for (int ch; (ch = std::fgetc(f)) != EOF;) {
+      if (ch != '\n') {
+        line += static_cast<char>(ch);
+        continue;
+      }
+      u32 key = 0;
+      TevConfig c;
+      if (!line.empty() && line[0] != '#' && parse_tev_config_line(line, &key, &c)) {
+        ask_spec(spec_index(c, field(key, 22, 1)), key);
+        ++listed;
+      }
+      line.clear();
+    }
+    std::fclose(f);
+  }
+  if (listed) std::fprintf(stderr, "[video] specialised TEV shaders: %u listed, made in the background\n", listed);
+  spec_thread_ = std::thread([this] { spec_loop(); });
+}
+
+u32 Renderer::spec_index(const TevConfig& c, bool early) {
+  const u64 h = c.hash() ^ (early ? 1 : 0);
+  auto [from, to] = spec_lookup_.equal_range(h);
+  for (auto it = from; it != to; ++it)
+    if (spec_entries_[it->second].early == early && spec_entries_[it->second].config == c) return it->second;
+  const u32 index = static_cast<u32>(spec_entries_.size());
+  spec_entries_.push_back({c, early});
+  spec_lookup_.emplace(h, index);
+  return index;
+}
+
+void Renderer::ask_spec(u32 spec, u32 pipeline_key) {
+  const u64 key = (u64{spec} << 32) | pipeline_key;
+  if (!spec_asked_.insert(key).second) return;
+  auto job = std::make_unique<SpecJob>();
+  job->spec = spec;
+  job->pipeline_key = pipeline_key;
+  job->config = spec_entries_[spec].config;
+  job->early = spec_entries_[spec].early;
+  {
+    std::lock_guard lock(spec_mutex_);
+    spec_queue_.push_back(std::move(job));
+  }
+  spec_cv_.notify_one();
+}
+
+void Renderer::spec_loop() {
+  os::name_this_thread("shaders");
+  // Below the game's threads: on a PC with few cores the first start makes
+  // hundreds of pipelines (the driver keeps them on disk for the next ones).
+  SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+  bool hurried = false;
+  const auto start = std::chrono::steady_clock::now();
+  u32 made = 0;
+  bool reported = false;
+  for (;;) {
+    if (const bool hurry = spec_hurry_.load(std::memory_order_relaxed); hurry != hurried) {
+      hurried = hurry;
+      SDL_SetCurrentThreadPriority(hurry ? SDL_THREAD_PRIORITY_NORMAL : SDL_THREAD_PRIORITY_LOW);
+    }
+    std::unique_ptr<SpecJob> job;
+    {
+      std::unique_lock lock(spec_mutex_);
+      spec_working_ = false;
+      if (spec_queue_.empty() && !reported && made) {
+        reported = true;
+        std::fprintf(stderr, "[video] specialised TEV shaders: the first %u pipelines made (%.1f s)\n", made,
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+      }
+      spec_cv_.wait(lock, [this] { return spec_stop_ || !spec_queue_.empty(); });
+      if (spec_stop_) return;
+      job = std::move(spec_queue_.front());
+      spec_queue_.pop_front();
+      spec_working_ = true;
+    }
+    SDL_GPUShader*& fs = spec_shaders_[job->spec];
+#ifdef VS4E_HLSL_SHADERS
+    if (!fs && dxbc_) {
+      // Direct3D: the HLSL with the constants as SPIRV-Cross's macros,
+      // compiled (~50 ms) or from the cache.
+      std::vector<std::pair<std::string, std::string>> defines;
+      char value[16];
+      for (std::size_t i = 0; i < TevConfig::kWords; ++i) {
+        std::snprintf(value, sizeof value, "0x%Xu", job->config.words[i]);
+        defines.emplace_back("SPIRV_CROSS_CONSTANT_ID_" + std::to_string(i), value);
+      }
+      const std::string source = job->early ? std::string(reinterpret_cast<const char*>(kTevFragSpecEarlyHlsl), kTevFragSpecEarlyHlsl_size)
+                                            : std::string(reinterpret_cast<const char*>(kTevFragSpecHlsl), kTevFragSpecHlsl_size);
+      std::vector<u8> dxbc;
+      std::string why;
+      if (compile_hlsl(source, "ps_5_1", defines, shader_cache_, &dxbc, &why)) {
+        SDL_GPUShaderCreateInfo info{};
+        info.code = dxbc.data();
+        info.code_size = dxbc.size();
+        info.entrypoint = "main";
+        info.format = SDL_GPU_SHADERFORMAT_DXBC;
+        info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        info.num_samplers = 8;
+        info.num_uniform_buffers = 2;
+        fs = SDL_CreateGPUShader(device_, &info);
+      } else {
+        std::fprintf(stderr, "[video] specialised shader %u for Direct3D: %s\n", job->spec, why.c_str());
+      }
+    }
+#endif
+    if (!fs && !dxbc_) {
+      const std::vector<u32> code = job->early
+                                        ? specialise_tev_spirv(kTevFragSpecEarly, sizeof(kTevFragSpecEarly) / 4, job->config)
+                                        : specialise_tev_spirv(kTevFragSpec, sizeof(kTevFragSpec) / 4, job->config);
+      if (!code.empty()) {
+        SDL_GPUShaderCreateInfo info{};
+        info.code = reinterpret_cast<const Uint8*>(code.data());
+        info.code_size = code.size() * 4;
+        info.entrypoint = "main";
+        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        info.num_samplers = 8;
+        info.num_uniform_buffers = 2;
+        fs = SDL_CreateGPUShader(device_, &info);
+      }
+    }
+    SDL_GPUGraphicsPipeline* pipeline = fs ? make_tev_pipeline(job->pipeline_key, fs) : nullptr;
+    if (!pipeline) std::fprintf(stderr, "[video] specialised pipeline %u/%08X failed: %s\n", job->spec, job->pipeline_key, SDL_GetError());
+    ++made;
+    std::lock_guard lock(spec_mutex_);
+    spec_made_.emplace_back((u64{job->spec} << 32) | job->pipeline_key, pipeline);
+    spec_working_ = false;
+  }
+}
+
+u32 Renderer::specialised_pending() {
+  std::lock_guard lock(spec_mutex_);
+  return static_cast<u32>(spec_queue_.size()) + (spec_working_ ? 1 : 0);
+}
+
+void Renderer::stop_specialised_shaders() {
+  if (!spec_thread_.joinable()) return;
+  {
+    std::lock_guard lock(spec_mutex_);
+    spec_stop_ = true;
+  }
+  spec_cv_.notify_all();
+  spec_thread_.join();
+  for (auto& [key, p] : spec_made_) spec_pipelines_[key] = p;
+  spec_made_.clear();
+  for (auto& [key, p] : spec_pipelines_)
+    if (p) SDL_ReleaseGPUGraphicsPipeline(device_, p);
+  spec_pipelines_.clear();
+  for (auto& [spec, sh] : spec_shaders_)
+    if (sh) SDL_ReleaseGPUShader(device_, sh);
+  spec_shaders_.clear();
+}
+
+SDL_GPUGraphicsPipeline* Renderer::specialised_pipeline(const gx::Frame& f, const gx::DrawState& s) {
+  const bool collect = !tev_collect_path_.empty();
+  if (!spec_on_ && !collect) return nullptr;
+  if (s.uniforms >= frame_spec_.size()) frame_spec_.resize(f.uniforms.size(), {-2, -2});
+  const u32 k = s.pipeline.bits;
+  const bool early = field(k, 22, 1);
+  int& spec = frame_spec_[s.uniforms][early ? 1 : 0];
+  if (spec == -2) {
+    const TevConfig config = tev_config(f.uniforms[s.uniforms]);
+    spec = spec_on_ ? static_cast<int>(spec_index(config, early)) : -1;
+    if (collect) {
+      std::string line = tev_config_line(k, config);
+      if (tev_collected_.insert(line).second) {
+        if (std::FILE* file = os::fopen_utf8(tev_collect_path_, "ab")) {
+          std::fprintf(file, "%s\n", line.c_str());
+          std::fclose(file);
+        }
+      }
+    }
+  }
+  if (spec < 0) return nullptr;
+  const u64 key = (u64{static_cast<u32>(spec)} << 32) | k;
+  if (auto it = spec_pipelines_.find(key); it != spec_pipelines_.end()) return it->second;
+  ask_spec(static_cast<u32>(spec), k);
+  return nullptr;
 }
 
 SDL_GPUGraphicsPipeline* Renderer::clear_pipeline(bool color, bool alpha, bool depth) {
@@ -527,7 +861,7 @@ bool Renderer::upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& f) {
                 img);
     }
   }
-  const u32 vbytes = static_cast<u32>(f.vertices.size() * sizeof(gx::Vertex));
+  const u32 vbytes = static_cast<u32>(f.vertices.size());
   const u32 ibytes = static_cast<u32>(f.indices.size() * sizeof(u32));
   const u32 tbytes = static_cast<u32>(f.texels.size());
   const u32 cbytes = static_cast<u32>(carried_texels_.size());
@@ -628,6 +962,8 @@ void Renderer::begin_efb(SDL_GPUCommandBuffer* cmd) {
   pass_is_efb_ = true;
   bound_pipeline_ = nullptr;
   pushed_uniforms_ = ~0u;
+  scissor_valid_ = false;
+  samplers_bound_ = false;
   SDL_GPUViewport vp{0, 0, static_cast<float>(efb_width_), static_cast<float>(efb_height_), 0.0f, 1.0f};
   SDL_SetGPUViewport(pass_, &vp);
   if (vertex_buffer_) {
@@ -643,6 +979,17 @@ void Renderer::begin_efb(SDL_GPUCommandBuffer* cmd) {
   colour_pass_ = false;
 }
 
+void Renderer::set_scissor(int x, int y, int w, int h) {
+  if (scissor_valid_ && x == scissor_[0] && y == scissor_[1] && w == scissor_[2] && h == scissor_[3]) return;
+  const SDL_Rect scissor{x, y, w, h};
+  SDL_SetGPUScissor(pass_, &scissor);
+  scissor_[0] = x;
+  scissor_[1] = y;
+  scissor_[2] = w;
+  scissor_[3] = h;
+  scissor_valid_ = true;
+}
+
 void Renderer::end_pass() {
   if (pass_) SDL_EndGPURenderPass(pass_);
   pass_ = nullptr;
@@ -656,15 +1003,19 @@ void Renderer::draw(const gx::Frame& f, const gx::DrawCmd& d) {
     ++frame_counts_.no_pipeline;
     return;
   }
+  ++spec_stats_.draws;
+  if (SDL_GPUGraphicsPipeline* spec = specialised_pipeline(f, s)) {
+    pipeline = spec;
+    ++spec_stats_.specialised;
+  }
   ++frame_counts_.draws;
   frame_counts_.indices += d.index_count;
   if (pipeline != bound_pipeline_) {
     SDL_BindGPUGraphicsPipeline(pass_, pipeline);
     bound_pipeline_ = pipeline;
   }
-  SDL_Rect scissor{s.scissor[0] * static_cast<int>(scale_), s.scissor[1] * static_cast<int>(scale_),
-                   s.scissor[2] * static_cast<int>(scale_), s.scissor[3] * static_cast<int>(scale_)};
-  SDL_SetGPUScissor(pass_, &scissor);
+  set_scissor(s.scissor[0] * static_cast<int>(scale_), s.scissor[1] * static_cast<int>(scale_),
+              s.scissor[2] * static_cast<int>(scale_), s.scissor[3] * static_cast<int>(scale_));
 
   SDL_GPUTextureSamplerBinding bindings[8];
   for (u32 i = 0; i < 8; ++i) {
@@ -675,7 +1026,22 @@ void Renderer::draw(const gx::Frame& f, const gx::DrawCmd& d) {
     bindings[i].sampler = sampler(t.mode0, t.mode1, t.native_lod);
     if (!bindings[i].sampler) bindings[i].sampler = linear_;
   }
-  SDL_BindGPUFragmentSamplers(pass_, 0, bindings, 8);
+  if (!samplers_bound_) {
+    SDL_BindGPUFragmentSamplers(pass_, 0, bindings, 8);
+    samplers_bound_ = true;
+  } else {
+    // Runs of the slots this draw reads (texture 0: the TEV does not read it).
+    for (u32 i = 0; i < 8;) {
+      if (!s.textures[i].texture) {
+        ++i;
+        continue;
+      }
+      u32 end = i + 1;
+      while (end < 8 && s.textures[end].texture) ++end;
+      SDL_BindGPUFragmentSamplers(pass_, i, bindings + i, end - i);
+      i = end;
+    }
+  }
   if (s.uniforms != pushed_uniforms_) {
     SDL_PushGPUFragmentUniformData(cmd_, 0, &f.uniforms[s.uniforms],
                                    sizeof(gx::PixelUniforms));
@@ -683,19 +1049,19 @@ void Renderer::draw(const gx::Frame& f, const gx::DrawCmd& d) {
   }
   if (!(s.pipeline.bits & gx::PipelineKey::kDstAlphaTwoPass)) {
     set_colour_pass(false);
-    SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, 0, 0);
+    SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, static_cast<Sint32>(d.base_vertex), 0);
     return;
   }
   // Destination alpha with blending (gx::PipelineKey): the colour, blended
   // with the TEV's alpha, then the constant alpha.
   set_colour_pass(true);
-  SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, 0, 0);
+  SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, static_cast<Sint32>(d.base_vertex), 0);
   SDL_GPUGraphicsPipeline* alpha_pass = tev_pipeline({s.pipeline.bits | gx::PipelineKey::kDstAlphaPass});
   if (!alpha_pass) return;
   SDL_BindGPUGraphicsPipeline(pass_, alpha_pass);
   bound_pipeline_ = alpha_pass;
   set_colour_pass(false);
-  SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, 0, 0);
+  SDL_DrawGPUIndexedPrimitives(pass_, d.index_count, 1, d.first_index, static_cast<Sint32>(d.base_vertex), 0);
 }
 
 void Renderer::set_colour_pass(bool on) {
@@ -711,9 +1077,8 @@ void Renderer::clear(const gx::ClearCmd& c) {
   if (!pipeline) return;
   SDL_BindGPUGraphicsPipeline(pass_, pipeline);
   bound_pipeline_ = pipeline;
-  SDL_Rect scissor{static_cast<int>(c.x * scale_), static_cast<int>(c.y * scale_), static_cast<int>(c.width * scale_),
-                   static_cast<int>(c.height * scale_)};
-  SDL_SetGPUScissor(pass_, &scissor);
+  set_scissor(static_cast<int>(c.x * scale_), static_cast<int>(c.y * scale_), static_cast<int>(c.width * scale_),
+              static_cast<int>(c.height * scale_));
   SDL_GPUCommandBuffer* cmd = cmd_;
   const FullscreenUniforms vs{{0, 0, 1, 1}, {c.z, 0, 0, 0}};
   SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
@@ -967,17 +1332,15 @@ void Renderer::poll_reads(bool wait_all) {
       os::g_main_activity.set("drawing a frame");
     }
     gx::EfbReadback& r = *it->request;
-    r.pixels.assign(std::size_t{gx::kEfbWidth} * gx::kEfbHeight, 0);
+    // Written once (not cleared first): a readback is 1.3 MB, and some
+    // scenes read back several a frame.
+    if (r.pixels.empty()) r.pixels = gx::EfbReadback::take_pixels();
+    r.pixels.resize(std::size_t{gx::kEfbWidth} * gx::kEfbHeight);
     if (const void* p = SDL_MapGPUTransferBuffer(device_, it->transfer, false)) {
-      std::memcpy(r.pixels.data(), p, r.pixels.size() * 4);
+      std::memcpy(r.pixels.data(), p, r.pixels.size() * 4);  // depths: floats (EfbReadback::value())
       SDL_UnmapGPUTransferBuffer(device_, it->transfer);
-      if (r.depth) {
-        for (u32& v : r.pixels) {
-          float d;
-          std::memcpy(&d, &v, 4);
-          v = static_cast<u32>(std::clamp(d * 16777216.0f, 0.0f, 16777215.0f));
-        }
-      }
+    } else {
+      std::fill(r.pixels.begin(), r.pixels.end(), 0u);
     }
     if (read_buffers_.size() < 4) read_buffers_.push_back(it->transfer);
     else SDL_ReleaseGPUTransferBuffer(device_, it->transfer);
@@ -1032,7 +1395,7 @@ void fill_efb_dump(EfbDump* dump, const gx::EfbReadback& color, const gx::EfbRea
   for (std::size_t i = 0; i < std::size_t{w} * h; ++i) {
     const u32 c = i < color.pixels.size() ? color.pixels[i] : 0;
     const u8 a = static_cast<u8>(c >> 24);
-    const u8 z = static_cast<u8>((i < depth.pixels.size() ? depth.pixels[i] : 0) >> 16);
+    const u8 z = static_cast<u8>((i < depth.pixels.size() ? depth.value(i) : 0) >> 16);
     u8* pc = &dump->color.rgba[i * 4];
     pc[0] = static_cast<u8>(c), pc[1] = static_cast<u8>(c >> 8), pc[2] = static_cast<u8>(c >> 16), pc[3] = 255;
     u8* pa = &dump->alpha.rgba[i * 4];
@@ -1054,6 +1417,13 @@ void Renderer::render(const gx::Frame& f, Image* capture_image, bool present_xfb
   }
   failed_frames_ = 0;
   cmd_ = cmd;
+  frame_spec_.clear();
+  if (spec_on_) {
+    std::lock_guard lock(spec_mutex_);
+    for (auto& [key, p] : spec_made_) spec_pipelines_[key] = p;
+    spec_stats_.ready += static_cast<u32>(spec_made_.size());
+    spec_made_.clear();
+  }
 
   std::shared_ptr<gx::EfbReadback> dump_color, dump_depth;
   auto take_efb_dump = [&] {

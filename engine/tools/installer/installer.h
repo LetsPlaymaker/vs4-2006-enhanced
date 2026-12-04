@@ -62,6 +62,11 @@ struct Package {
   // entry), which the package's program runs in its own process.
   bool game_library = false;
   std::string library_suffix;     // ".dll" on Windows
+  // The processor level the games are compiled for on this PC: "x86-64-v3"
+  // when it has AVX2 and FMA (hardware fused multiply-add for the PowerPC's
+  // fmadd family, -7 % game time), else "" (the compiler's default). Set by
+  // load_package; VS4E_CPU=baseline (or a -march level) overrides it.
+  std::string cpu;
   std::vector<GameInfo> games;    // the main game (GP 2) first
 };
 
@@ -71,6 +76,10 @@ fs::path game_path(const Package& package, const GameInfo& game);
 // What the game built by this package says it is (as its --version does):
 // "VS4 v.2006 Enhanced 1.0.4: <title> (<id>), commit 2cd29b2".
 std::string version_line(const Package& package, const GameInfo& game);
+
+// "x86-64-v3" when this PC's processor and system run AVX2, FMA and the rest
+// of that level, else "".
+std::string detect_cpu_level();
 
 // What the built game says it is, or "" if it is not built (or does not start).
 std::string built_version(const Package& package, const GameInfo& game);

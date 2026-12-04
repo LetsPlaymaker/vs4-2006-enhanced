@@ -41,6 +41,10 @@ struct FunctionAnalysis {
   std::set<u32> labels;        // addresses that are branch targets inside the function
   std::map<u32, AccessKind> accesses;    // memory instruction address -> kind
   std::map<u32, JumpTable> jump_tables;  // bctr address -> table
+  // Single-precision arithmetic whose operands are all known to hold single-
+  // precision values (see single_lanes in analysis.cpp): emitted as the
+  // runtime's "_k" form, which computes in the host's single precision.
+  std::set<u32> single_operands;
   std::vector<std::string> warnings;
 
   u32 word(u32 addr) const { return code[(addr - function->start) / 4]; }

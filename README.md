@@ -5,9 +5,10 @@
 > **Fan project. Not affiliated with or endorsed by SEGA. Virtua Striker is a trademark of SEGA.
 > Requires your own copy of the game.**
 
-Play **Virtua Striker 4 Ver.2006** on a Windows PC, from your own disc image, with widescreen,
+Play **Virtua Striker 4 Ver.2006** on a Windows PC or a Steam Deck, from your own disc image, with widescreen,
 high resolutions, free play, screens that wait for you, longer matches and the players' names of the 2006 squads (or your own).
-Since 1.1: a main menu with a **league** of 2 to 8 teams, **15 more countries** and **save states**
+Since 1.1: a main menu with a **league** of 2 to 8 teams, **15 more countries** and **save states**.
+Since 1.2: **faster and smoother** (less work per frame, no more hitches) and better on a Steam Deck
 (see [CHANGELOG.md](CHANGELOG.md)).
 
 The game's code is recompiled into a native PC program. The game is built from **your** disc image on **your** computer:
@@ -23,7 +24,7 @@ used, and the icon is this project's own.
 3. Choose your disc image: *Virtua Striker 4 Ver.2006*, the Export release (game ID `GVSJ8P`), as
    `.iso` or `.gcm`. The launcher checks it and builds the game. The first time it also downloads
    the compiler (about 190 MB); building takes a few minutes.
-4. Pick a preset (**Recommended** or **Original**) and press **Play**. The game runs in the same
+4. Pick a preset (**Recommended** or **Original**; on a Steam Deck **Steam Deck**) and press **Play**. The game runs in the same
    program; with **Start directly** on, the next start goes straight into it (hold Shift for the
    launcher).
 
@@ -31,7 +32,7 @@ When its window opens, the launcher asks GitHub whether there is a newer version
 (it downloads nothing itself; turn it off on the Info page).
 
 [docs/guide.md](docs/guide.md) explains the settings, controls, the names file and the known
-limits.
+limits. **Steam Deck**: see [Steam Deck](docs/guide.md#steam-deck) in the guide for how to set it up there.
 
 ## Your game files
 
@@ -54,7 +55,7 @@ limits.
 
 ## Requirements
 
-- Windows 10 (1809 or later) or 11, 64-bit.
+- Windows 10 (1809 or later) or 11, 64-bit, or a Steam Deck (LCD or OLED) with Proton.
 - A processor with at least 4 cores. As a guide (an estimate, measured on a Ryzen 5 5600X only): a
   Ryzen 5 3600 or Core i5-9400 and newer run the game smoothly; a Ryzen 5 2600 or Core i5-8400 should
   still keep up.
@@ -74,9 +75,9 @@ for every program, possibly in AppData, and have no setting to move it.
 
 ## Download
 
-The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.1-windows-x64.zip`.
+The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.2-windows-x64.zip`.
 
-**Updating from 1.0:** unpack the new package over your old folder (overwrite the files). Your
+**Updating from 1.0 or 1.1:** unpack the new package over your old folder (overwrite the files). Your
 settings, controls, names (`user/`) and the downloaded compiler stay; the launcher builds the game
 again once.
 

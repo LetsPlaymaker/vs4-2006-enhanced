@@ -19,6 +19,8 @@ namespace {
 
 vs4e::Machine* g_machine = nullptr;
 std::string g_path;
+std::string g_load_path;  // --load-state: the file to load from, else g_path
+std::atomic<int> g_loads{0};
 std::atomic<bool> g_save{false}, g_load{false};
 bool g_pause_after = false;
 int g_tries = 0;                 // frames a request has waited
@@ -67,7 +69,7 @@ void do_save(ppc::Context& ctx) {
 }
 
 void do_load(ppc::Context& ctx) {
-  if (g_state.empty() && !read_file(g_path, &g_state)) {
+  if (g_state.empty() && !read_file(g_load_path.empty() ? g_path : g_load_path, &g_state)) {
     g_load = false;
     return report(Event::load_failed, "no save state to load");
   }
@@ -77,6 +79,7 @@ void do_load(ppc::Context& ctx) {
     g_load = false;
     g_state.clear();
     g_state.shrink_to_fit();
+    ++g_loads;
     return report(Event::loaded, "state loaded");
   }
   if (retry && ++g_tries < kLoadTries) return;
@@ -112,8 +115,17 @@ void request_save(bool pause_after) {
 
 void request_load() {
   g_tries = 0;
+  g_load_path.clear();
   g_load = true;
 }
+
+void request_load(const std::string& path) {
+  g_tries = 0;
+  g_load_path = path;
+  g_load = true;
+}
+
+int loads() { return g_loads; }
 
 bool busy() { return g_save || g_load; }
 bool saving() { return g_save; }

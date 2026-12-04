@@ -66,7 +66,11 @@ struct Context {
   u32 gpr[32];
   PairedSingle fpr[32];
 
-  u32 cr;   // 8 fields of 4 bits (LT GT EQ SO), field 0 in the top nibble
+  // CR as its 8 fields, one byte each (LT 8, GT 4, EQ 2, SO 1): a compare
+  // stores one byte and a branch tests one, so the compiler folds the pair
+  // back into one host compare (packed in one word, each compare was a
+  // read-modify-write and each branch a shift). get_cr/set_cr pack it.
+  u8 crf[8];
   u32 lr;
   u32 ctr;
   u8 xer_so;
@@ -92,7 +96,47 @@ struct Context {
 
   u32 sr[16];     // segment registers
   u32 spr[1024];  // every SPR not held in a dedicated field above
+
+  // FPSCR[FPRF] is set lazily: an arithmetic result is only noted here (its
+  // bits, and 1 for a double, 2 for a single), and classified into fpscr when
+  // something reads or changes the FPSCR (ops.h: sync_fpscr). Games rarely
+  // read it, and classifying each result cost ~10 % of the game's time.
+  u64 fprf_bits;
+  u8 fprf_pending;
 };
+
+inline u32 get_cr(const Context& c) {
+  u32 v = 0;
+  for (u32 i = 0; i < 8; ++i) v |= u32{c.crf[i]} << (28 - 4 * i);
+  return v;
+}
+inline void set_cr(Context& c, u32 v) {
+  for (u32 i = 0; i < 8; ++i) c.crf[i] = static_cast<u8>((v >> (28 - 4 * i)) & 0xF);
+}
+
+// The context as save states hold it (CR packed in one word, as before the
+// fields): states saved before stay loadable.
+struct SavedContext {
+  u32 gpr[32];
+  PairedSingle fpr[32];
+  u32 cr;
+  u32 lr;
+  u32 ctr;
+  u8 xer_so;
+  u8 xer_ov;
+  u8 xer_ca;
+  u16 xer_bc;
+  u32 fpscr;
+  u32 msr;
+  u32 pc;
+  u32 reserve_addr;
+  bool reserve;
+  bool exception_return;
+  u32 sr[16];
+  u32 spr[1024];
+};
+void to_saved(const Context& c, SavedContext& s);
+void from_saved(Context& c, const SavedContext& s);
 
 // Constructs a context in the state the Gekko has after reset + IPL.
 void reset_context(Context& ctx);

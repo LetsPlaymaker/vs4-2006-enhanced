@@ -183,6 +183,36 @@ TEST_CASE("AX: a looping PCM voice is mixed to the output, right channel first")
   CHECK(rig.mail() == hw::DspUcode::DSP_YIELD);
 }
 
+TEST_CASE("AX: on a thread of its own, the same mix; the yield once it is done") {
+  Rig rig;
+  rig.dsp->set_threaded_ucode(true);
+  const u32 start = 0x1000;
+  for (u32 i = 0; i < 16; ++i) ppc::store_be<u16>(rig.dsp->aram() + (start + i) * 2, static_cast<u16>(i * 1000 - 7000));
+  write_pcm_voice(rig, start, start + 15, true);
+
+  dsp::AxUcode ax(*rig.dsp, 0x3AD3B7AC);
+  for (int frame = 0; frame < 3; ++frame) {  // each mail waits for the list before
+    run_frame(rig, ax);
+    u32 mail = 0;
+    for (int tries = 0; tries < 2000 && mail != hw::DspUcode::DSP_YIELD; ++tries) {
+      {
+        std::lock_guard lock(rig.hw->mutex());
+        mail = rig.mail();
+      }
+      if (mail != hw::DspUcode::DSP_YIELD) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(mail == hw::DspUcode::DSP_YIELD);
+    for (u32 i = 0; i < dsp::AxUcode::kFrameSamples; ++i) {
+      const s16 s = env(static_cast<s16>((i % 16) * 1000 - 7000));
+      INFO("frame ", frame, " sample ", i);
+      REQUIRE(out_left(rig, i) == s);
+    }
+    std::lock_guard lock(rig.hw->mutex());
+    ax.handle_mail(0xCDD10000);  // MAIL_RESUME: on to the next list
+    CHECK(rig.mail() == hw::DspUcode::DSP_RESUME);
+  }
+}
+
 TEST_CASE("AX: a one-shot voice stops at its end") {
   Rig rig;
   const u32 start = 0x2000;

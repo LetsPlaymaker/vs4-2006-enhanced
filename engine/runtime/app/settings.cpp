@@ -115,6 +115,7 @@ bool read_settings(const std::string& text, const std::string& path, Settings* s
       std::clamp(video["internal_resolution"].value_or(static_cast<int>(s.internal_resolution)), 0, 8));
   s.auto_resolution_limit = static_cast<u32>(
       std::clamp(video["auto_resolution_limit"].value_or(static_cast<int>(s.auto_resolution_limit)), 0, 8));
+  s.adapted_to = video["adapted_to"].value_or(s.adapted_to);
   s.vsync = video["vsync"].value_or(s.vsync);
   // true, false or "auto" (on with a variable refresh rate)
   if (const auto pacing = video["even_pacing"].value<bool>()) s.even_pacing = *pacing ? Pacing::On : Pacing::Off;
@@ -231,7 +232,11 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
       << "\n# The highest resolution Auto chooses on this computer (0: no limit). The game lowers\n"
          "# it by itself when the graphics card does not keep up; set 0 to measure again.\n"
          "auto_resolution_limit = "
-      << s.auto_resolution_limit << "\nvsync = " << (s.vsync ? "true" : "false")
+      << s.auto_resolution_limit
+      << "\n# The computer these settings were made for (its graphics card, or \"Steam Deck\"). On another\n"
+         "# one the game adapts them at start: the preset (Recommended, Steam Deck) and Auto's limit.\n"
+         "adapted_to = "
+      << quoted(s.adapted_to) << "\nvsync = " << (s.vsync ? "true" : "false")
       << "\n"
          "# Show each frame on the game's own 60 Hz tick, as the cabinet's display does: evenly\n"
          "# spaced frames (smoother with FreeSync or G-Sync), about half a frame later.\n"

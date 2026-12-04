@@ -46,6 +46,10 @@ add_executable(test_dsp test_dsp.cpp)
 target_link_libraries(test_dsp PRIVATE vs4e_machine doctest vs4e_warnings)
 add_test(NAME dsp COMMAND test_dsp)
 
+add_executable(test_clock test_clock.cpp)
+target_link_libraries(test_clock PRIVATE vs4e_machine doctest vs4e_warnings)
+add_test(NAME clock COMMAND test_clock)
+
 add_executable(test_pause test_pause.cpp)
 target_link_libraries(test_pause PRIVATE vs4e_machine doctest vs4e_warnings)
 add_test(NAME pause COMMAND test_pause)
@@ -129,7 +133,7 @@ target_link_libraries(test_paths PRIVATE vs4e_settings gekkorecomp_lib doctest v
 add_test(NAME paths COMMAND test_paths)
 
 add_executable(test_installer test_installer.cpp)
-target_link_libraries(test_installer PRIVATE vs4e_installer_lib doctest vs4e_warnings)
+target_link_libraries(test_installer PRIVATE vs4e_installer_lib vs4e_miniz doctest vs4e_warnings)
 if(WIN32)
   target_link_libraries(test_installer PRIVATE ws2_32)
 endif()

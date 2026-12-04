@@ -4,10 +4,18 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <chrono>
 #include <thread>
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
+#endif
 
 #include "analysis.h"
 #include "app/paths.h"
@@ -16,6 +24,7 @@
 #include "disc/disc.h"
 #include "disc/sha1.h"
 #include "dol.h"
+#include "fetch.h"
 #include "os/atomic_file.h"
 #include "process.h"
 #include "sha256.h"
@@ -86,6 +95,22 @@ std::string system_tool(const char* name) {
 std::string system_tool(const char* name) { return name; }
 #endif
 
+// Whether the compiler is fetched without curl.exe and tar.exe. On Windows it
+// is, unless asked otherwise (VS4E_SYSTEM_FETCH=1, and only if Windows has
+// them; Proton/Wine on the Steam Deck has neither): the built-in download and
+// unzip report how far they are, which tar does not, and on a slow disk (a USB
+// hard disk) the unpacking alone can take many minutes.
+bool builtin_fetch() {
+#ifdef _WIN32
+  const char* system = std::getenv("VS4E_SYSTEM_FETCH");
+  if (!system || !*system || *system == '0') return true;
+  std::error_code ec;
+  return !fs::exists(os::utf8_path(system_tool("curl")), ec) || !fs::exists(os::utf8_path(system_tool("tar")), ec);
+#else
+  return false;
+#endif
+}
+
 }  // namespace
 
 bool load_package(const fs::path& home, Package* package, std::string* error) {
@@ -112,6 +137,10 @@ bool load_package(const fs::path& home, Package* package, std::string* error) {
   p.link_group = build["link_group"].value_or(true);
   p.game_library = build["game_library"].value_or(false);
   p.library_suffix = build["library_suffix"].value_or(std::string());
+  if (const char* forced = std::getenv("VS4E_CPU"); forced && *forced)
+    p.cpu = std::string(forced) == "baseline" ? std::string() : std::string(forced);
+  else
+    p.cpu = detect_cpu_level();
   // A package from 1.0.0 lists neither: these are its sources.
   const auto common = build["common_sources"];
   const auto own = build["game_sources"];
@@ -180,20 +209,43 @@ bool find_compiler(const Package& package, const std::string& requested, const R
       const std::string archive_name = package.toolchain_dir + ".zip";
       const fs::path archive = dir / archive_name;
       report.line("Downloading the compiler (once, about 190 MB): " + package.toolchain_url);
-      // -C - resumes a download that was interrupted.
-      const std::vector<std::string> curl = {system_tool("curl"), "-fL", "--retry", "3", "-C", "-",
-                                             "-o", archive_name, package.toolchain_url};
-      ProcessResult download = run_process(curl, utf8(dir));
-      if (download.exit_code == 33) {
-        // 33: the server, or a proxy on the way, ignored the request to resume
-        // (and would every time): download it again from the beginning.
-        fs::remove(archive, ec);
-        download = run_process(curl, utf8(dir));
+      const bool builtin = builtin_fetch();
+      std::string download_error;
+      bool downloaded = false;
+      if (!builtin) {
+        // -C - resumes a download that was interrupted.
+        const std::vector<std::string> curl = {system_tool("curl"), "-fL", "--retry", "3", "-C", "-",
+                                               "-o", archive_name, package.toolchain_url};
+        ProcessResult download = run_process(curl, utf8(dir));
+        if (download.exit_code == 33) {
+          // 33: the server, or a proxy on the way, ignored the request to resume
+          // (and would every time): download it again from the beginning.
+          fs::remove(archive, ec);
+          download = run_process(curl, utf8(dir));
+        }
+        downloaded = download.exit_code == 0;
+        // curl.exe that does not start: the built-in download instead.
+        if (download.exit_code == -1) downloaded = download_file(package.toolchain_url, archive, report.progress, &download_error);
+        else if (!downloaded) download_error = tail(download.output);
+      } else {
+        downloaded = download_file(package.toolchain_url, archive, report.progress, &download_error);
+#ifdef _WIN32
+        // A network the built-in download cannot get through (a proxy it does
+        // not know) may still let Windows' curl.exe through.
+        if (!downloaded && fs::exists(os::utf8_path(system_tool("curl")), ec)) {
+          report.line("Trying the download again with Windows' curl");
+          const ProcessResult again = run_process(
+              {system_tool("curl"), "-fL", "--retry", "3", "-C", "-", "-o", archive_name, package.toolchain_url},
+              utf8(dir));
+          downloaded = again.exit_code == 0;
+          if (!downloaded && again.exit_code != -1) download_error += "\n" + tail(again.output);
+        }
+#endif
       }
-      if (download.exit_code != 0) {
+      if (!downloaded) {
         if (error)
           *error = "cannot download " + package.toolchain_url + " (check the internet connection and run VS4 v.2006 Enhanced again):\n" +
-                   tail(download.output);
+                   download_error;
         return false;
       }
       report.line("Checking the download");
@@ -209,11 +261,23 @@ bool find_compiler(const Package& package, const std::string& requested, const R
       const fs::path unpacking = dir / "unpacking";
       fs::remove_all(unpacking, ec);
       fs::create_directories(unpacking, ec);
-      std::vector<std::string> tar = {system_tool("tar"), "-xf", archive_name, "-C", "unpacking"};
-      for (const std::string& e : package.toolchain_exclude) tar.insert(tar.end(), {"--exclude", e});
-      const ProcessResult r = run_process(tar, utf8(dir));
-      std::string why = r.exit_code != 0 ? tail(r.output) : std::string();
-      if (r.exit_code == 0) {
+      bool unpacked = false;
+      std::string why;
+      if (!builtin) {
+        std::vector<std::string> tar = {system_tool("tar"), "-xf", archive_name, "-C", "unpacking"};
+        for (const std::string& e : package.toolchain_exclude) tar.insert(tar.end(), {"--exclude", e});
+        const ProcessResult r = run_process(tar, utf8(dir));
+        unpacked = r.exit_code == 0;
+        if (!unpacked) why = tail(r.output);
+        if (r.exit_code == -1) {  // tar.exe that does not start
+          fs::remove_all(unpacking, ec);
+          fs::create_directories(unpacking, ec);
+          unpacked = unzip_file(archive, unpacking, package.toolchain_exclude, report.progress, &why);
+        }
+      } else {
+        unpacked = unzip_file(archive, unpacking, package.toolchain_exclude, report.progress, &why);
+      }
+      if (unpacked) {
         fs::remove_all(dir / package.toolchain_dir, ec);
         // A virus scanner looking at the new files can hold the folder for a
         // moment, which makes Windows refuse to move it: try for a while.
@@ -425,8 +489,50 @@ fs::path game_path(const Package& package, const GameInfo& game) {
 }
 
 std::string version_line(const Package& package, const GameInfo& game) {
+  // The commit stays last (why_build and older launchers read it so).
   return "VS4 v.2006 Enhanced " + package.version + ": " + game.title + " (" + game.id + ")" +
-         (package.commit.empty() ? "" : ", commit " + package.commit);
+         (package.cpu.empty() ? "" : ", cpu " + package.cpu) + (package.commit.empty() ? "" : ", commit " + package.commit);
+}
+
+std::string detect_cpu_level() {
+#if defined(__x86_64__) || defined(_M_X64)
+  auto cpuid = [](unsigned leaf, unsigned sub, unsigned r[4]) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    int v[4];
+    __cpuidex(v, static_cast<int>(leaf), static_cast<int>(sub));
+    for (int i = 0; i < 4; ++i) r[i] = static_cast<unsigned>(v[i]);
+#else
+    __cpuid_count(leaf, sub, r[0], r[1], r[2], r[3]);
+#endif
+  };
+  unsigned r[4];
+  cpuid(0, 0, r);
+  const unsigned max_leaf = r[0];
+  if (max_leaf < 7) return "";
+  cpuid(1, 0, r);
+  const unsigned ecx1 = r[2];
+  const bool fma = ecx1 & (1u << 12), movbe = ecx1 & (1u << 22), osxsave = ecx1 & (1u << 27), avx = ecx1 & (1u << 28),
+             f16c = ecx1 & (1u << 29);
+  if (!(fma && movbe && osxsave && avx && f16c)) return "";
+  // The system saves the YMM registers (XCR0 bits 1 and 2).
+  unsigned xcr0;
+#if defined(_MSC_VER) && !defined(__clang__)
+  xcr0 = static_cast<unsigned>(_xgetbv(0));
+#else
+  unsigned edx;
+  __asm__ volatile("xgetbv" : "=a"(xcr0), "=d"(edx) : "c"(0));
+#endif
+  if ((xcr0 & 6) != 6) return "";
+  cpuid(7, 0, r);
+  const unsigned ebx7 = r[1];
+  const bool bmi1 = ebx7 & (1u << 3), avx2 = ebx7 & (1u << 5), bmi2 = ebx7 & (1u << 8);
+  cpuid(0x80000001u, 0, r);
+  const bool lzcnt = r[2] & (1u << 5);
+  if (!(bmi1 && avx2 && bmi2 && lzcnt)) return "";
+  return "x86-64-v3";
+#else
+  return "";
+#endif
 }
 
 namespace {
@@ -465,6 +571,17 @@ std::string why_build(const Package& package, const GameInfo& game) {
   const std::string built_commit = line.find(", commit ") == std::string::npos
                                        ? std::string()
                                        : line.substr(line.find(", commit ") + 9);
+  std::string built_cpu;
+  if (const auto at = line.find(", cpu "); at != std::string::npos) {
+    built_cpu = line.substr(at + 6);
+    built_cpu.resize(std::min(built_cpu.size(), built_cpu.find(',')));
+  }
+  if (line.rfind(prefix, 0) == 0 && (package.commit.empty() || built_commit == package.commit) && built_cpu != package.cpu) {
+    // The same version for another processor (the folder was moved to
+    // another PC): a newer level would not start, an older one is slower.
+    return built_cpu.empty() ? "it was built without this processor's AVX2 and FMA"
+                             : "it was built for another processor (" + built_cpu + ")";
+  }
   if (line.rfind(prefix, 0) == 0 && (package.commit.empty() || built_commit == package.commit)) return "";
   auto described = [](std::string version, const std::string& commit) {
     return commit.empty() ? version : version + ", commit " + commit;
@@ -552,6 +669,7 @@ bool install_game(const Package& package, const GameInfo& game, const std::strin
 
   std::vector<std::string> base = {cxx};
   base.insert(base.end(), package.cxx_flags.begin(), package.cxx_flags.end());
+  if (!package.cpu.empty()) base.push_back("-march=" + package.cpu);
   for (const fs::path& inc : {package.sdk / "include", work / "generated", common}) base.push_back("-I" + utf8(inc));
   base.push_back("-DVS4E_GAME_ID=\"" + game.id + "\"");
   base.push_back("-DVS4E_GAME_TITLE=\"" + game.title + "\"");
@@ -561,6 +679,14 @@ bool install_game(const Package& package, const GameInfo& game, const std::strin
   const std::u8string symbols_path =
       (game.dir / "config" / "symbols.txt").lexically_relative(package.home).generic_u8string();
   base.push_back("-DVS4E_SYMBOLS=\"" + std::string(symbols_path.begin(), symbols_path.end()) + "\"");
+  // Profile-guided optimization: the game's profile, measured in play with
+  // the same recompiled code (tools/pgo), lays out its hot paths (+12 % frame
+  // rate). Functions changed since then are compiled as without it.
+  if (const fs::path profile = game.dir / "pgo.profdata"; fs::exists(profile, ec) && !std::getenv("VS4E_NO_PGO")) {
+    base.push_back("-fprofile-instr-use=" + utf8(profile));
+    base.push_back("-Wno-profile-instr-unprofiled");
+    base.push_back("-Wno-profile-instr-out-of-date");
+  }
   std::vector<std::vector<std::string>> commands;
   std::vector<std::string> objects;
   for (std::size_t i = 0; i < sources.size(); ++i) {
@@ -586,6 +712,44 @@ bool install_game(const Package& package, const GameInfo& game, const std::strin
   });
   if (cancelled()) return fail("cancelled");
   if (!compiled) return fail("compiling failed: " + compile_error);
+
+#ifdef _WIN32
+  // Version information in the game's library, as the launcher has it: what
+  // Windows (Properties, Details) and virus scanners see of it. An unsigned
+  // library without any is what their guessing ("!ml") likes to flag. With
+  // the compiler's own windres; without one the library is built as before.
+  if (package.game_library) {
+    const fs::path bin = fs::path(os::utf8_path(cxx)).parent_path();
+    fs::path windres = bin / "x86_64-w64-mingw32-windres.exe";
+    if (!fs::exists(windres, ec)) windres = bin / "windres.exe";
+    if (fs::exists(windres, ec)) {
+      int v[3] = {0, 0, 0};
+      std::sscanf(package.version.c_str(), "%d.%d.%d", &v[0], &v[1], &v[2]);
+      const std::string numbers = std::to_string(v[0]) + "," + std::to_string(v[1]) + "," + std::to_string(v[2]) + ",0";
+      const std::string file = utf8(game_path(package, game).filename());
+      const std::string rc =
+          "#include <winver.h>\n"
+          "1 VERSIONINFO\nFILEVERSION " + numbers + "\nPRODUCTVERSION " + numbers +
+          "\nFILEFLAGSMASK 0x3fL\nFILEFLAGS 0x0L\nFILEOS VOS_NT_WINDOWS32\nFILETYPE VFT_DLL\nFILESUBTYPE 0x0L\n"
+          "BEGIN\n  BLOCK \"StringFileInfo\"\n  BEGIN\n    BLOCK \"040904b0\"\n    BEGIN\n"
+          "      VALUE \"CompanyName\", \"LetsPlaymaker\"\n"
+          "      VALUE \"FileDescription\", \"VS4 v.2006 Enhanced game, built on this computer from your disc image\"\n"
+          "      VALUE \"FileVersion\", \"" + package.version + "\"\n"
+          "      VALUE \"InternalName\", \"" + game.executable + "\"\n"
+          "      VALUE \"LegalCopyright\", \"Copyright (C) 2026 LetsPlaymaker and others, GPL-3.0-or-later\"\n"
+          "      VALUE \"OriginalFilename\", \"" + file + "\"\n"
+          "      VALUE \"ProductName\", \"VS4 v.2006 Enhanced\"\n"
+          "      VALUE \"ProductVersion\", \"" + package.version + "\"\n"
+          "    END\n  END\n  BLOCK \"VarFileInfo\"\n  BEGIN\n    VALUE \"Translation\", 0x409, 1200\n  END\nEND\n";
+      const fs::path rc_file = work / "version.rc", rc_obj = work / "obj" / "version_rc.o";
+      if (os::write_file_atomically(utf8(rc_file), rc.data(), rc.size())) {
+        const ProcessResult r = run_process({utf8(windres), "-i", utf8(rc_file), "-o", utf8(rc_obj)});
+        if (r.exit_code == 0) objects.push_back(utf8(rc_obj));
+        else report.line("(no version information in the game's library: " + tail(r.output, 200) + ")");
+      }
+    }
+  }
+#endif
 
   // 4. Link, to a temporary name first (the game may be running).
   report.line("Linking");

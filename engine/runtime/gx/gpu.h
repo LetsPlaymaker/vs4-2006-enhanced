@@ -48,9 +48,22 @@ class Gpu : public Sink {
 
   // Decodes on a thread of its own (see above). Before the game starts.
   void set_threaded(bool on);
+  // Threaded decoding: whether the game wakes the sleeping decoding thread
+  // for each 32-byte burst (0), only once 64 KiB wait or the game itself
+  // waits, asleep at most 2 ms (1), or the default (-1: each burst).
+  // Before set_threaded.
+  static void set_batched_wakes(int mode);
+  // "each burst" or "batched (64 KiB...)", for the log (after set_threaded).
+  const char* wake_text() const { return batched_ ? "batched (64 KiB or when the game waits)" : "each burst"; }
 
   u64 frames() const { return copies_.load(std::memory_order_relaxed); }  // EFB copies
   u64 draws() const { return draws_.load(std::memory_order_relaxed); }
+  // Threaded decoding: how often the game woke the decoding thread, and how
+  // often it waited for it (reading the GPU's registers or the EFB).
+  u64 decoder_wakes() const { return wakes_.load(std::memory_order_relaxed); }
+  u64 decoder_drains() const { return drains_.load(std::memory_order_relaxed); }
+  // Of the wakes, those of kick() (batched: as the game was about to wait).
+  u64 decoder_kicks() const { return kicks_.load(std::memory_order_relaxed); }
 
   // CPU access to the EFB (0xC8000000-0xC8FFFFFF).
   u32 efb_read(u32 address) {
@@ -92,6 +105,9 @@ class Gpu : public Sink {
   // all it handed over is decoded; the decoding thread's loop.
   void hand_over(const u8* bytes);
   void drain();
+  // Wakes the decoding thread if it sleeps with work handed over (batched
+  // wakes: before the game waits for anything).
+  void kick();
   void decode_loop();
 
   // PE
@@ -130,7 +146,13 @@ class Gpu : public Sink {
   bool threaded_ = false;
   std::vector<u8> ring_;
   std::atomic<u64> handed_{0}, decoded_{0};
+  // Where the decoding last stood idle: all decoded and handed on to the
+  // vertex stage (frontend_.flush_work()). Until then the decoding thread may
+  // still touch the front end, which the game's EFB peeks use after drain().
+  std::atomic<u64> idle_at_{0};
   std::atomic<bool> decoder_sleeps_{false}, stop_{false};
+  std::atomic<u64> wakes_{0}, drains_{0}, kicks_{0};
+  bool batched_ = false;
   std::mutex ring_mutex_;
   std::condition_variable work_cv_, done_cv_;
   std::thread thread_;

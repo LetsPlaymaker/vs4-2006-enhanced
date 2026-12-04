@@ -9,6 +9,23 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <bit>
+#include <thread>
+#include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
+#include "os/thread_stats.h"
 
 namespace gx {
 
@@ -120,6 +137,7 @@ Gpu::~Gpu() {
   }
   work_cv_.notify_all();
   thread_.join();
+  frontend_.wait_for_vertex_stage();  // what was decoded still reaches the output
 }
 
 // ---- Threaded decoding -------------------------------------------------------------------------
@@ -128,12 +146,30 @@ namespace {
 
 // The ring between the game's thread and the decoding (whole bursts).
 constexpr u64 kRingSize = 32u << 20;
+// Batched wakes: how much may wait before the game wakes the decoding.
+constexpr u64 kBatchBytes = 64u << 10;  // the game hands over ~1 MiB a frame
 
 }  // namespace
+
+namespace {
+int g_batched_wakes = -1;
+bool spin_before_sleep();
+}  // namespace
+
+void Gpu::set_batched_wakes(int mode) { g_batched_wakes = mode; }
 
 void Gpu::set_threaded(bool on) {
   if (!on || threaded_) return;
   threaded_ = true;
+  // Batched only when asked for (user/tuning.txt): since the decoding clears
+  // its sleep flag as it is woken, each burst wakes it ~once a frame anyway
+  // (PC: 5,702 against 5,700 in 90 s), and on the Steam Deck (behind the
+  // frame) the game waited for the GPU in a loop that reads its clock, 1 s
+  // a frame, with the frame's last bytes (under 64 KiB) never decoded.
+  batched_ = g_batched_wakes == 1;
+  // Before the game waits for an interrupt (the GPU's own among them): what
+  // it handed over without a wake-up gets decoded.
+  if (batched_) hw_.before_idle_wait = [this] { kick(); };
   ring_.resize(kRingSize);
   // Where the game looks at how far the GPU has got (the CP's status, read
   // pointer and distance, the PE's token), all it handed over is decoded
@@ -144,7 +180,13 @@ void Gpu::set_threaded(bool on) {
         offset == 0x1000 + PE_TOKEN)
       drain();
   };
-  thread_ = std::thread([this] { decode_loop(); });
+  // The vertex work on a third thread: the game waits only for the
+  // decoding (draw done, tokens), which no longer includes it.
+  frontend_.start_split();
+  thread_ = std::thread([this] {
+    os::name_this_thread("gx decode");
+    decode_loop();
+  });
 }
 
 void Gpu::hand_over(const u8* bytes) {
@@ -155,8 +197,11 @@ void Gpu::hand_over(const u8* bytes) {
   if (handed + 32 - decoded_.load(std::memory_order_acquire) > kRingSize) {
     static u64 times = 0;
     const auto start = std::chrono::steady_clock::now();
+    hw_.begin_host_work();  // the one handing over that takes long (see on_gather_burst)
     std::unique_lock lock(ring_mutex_);
     done_cv_.wait(lock, [&] { return handed + 32 - decoded_.load(std::memory_order_acquire) <= kRingSize; });
+    lock.unlock();
+    hw_.end_host_work();
     if (times++ % 100 == 0)
       std::fprintf(stderr, "[gx] the decoding fell 32 MiB behind: the game waited %.1f ms (%llu times so far)\n",
                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
@@ -164,29 +209,147 @@ void Gpu::hand_over(const u8* bytes) {
   }
   std::memcpy(&ring_[handed % kRingSize], bytes, 32);
   handed_.store(handed + 32, std::memory_order_seq_cst);
-  if (decoder_sleeps_.load(std::memory_order_seq_cst)) {
+  // Batched: the wake-up is a system call (several microseconds under
+  // Proton), and the game hands over 32 bytes at a time, ~140 wake-ups a
+  // frame: only once 64 KiB wait (kick() does the rest).
+  if (decoder_sleeps_.load(std::memory_order_seq_cst) &&
+      (!batched_ || handed + 32 - decoded_.load(std::memory_order_acquire) >= kBatchBytes)) {
     std::lock_guard lock(ring_mutex_);
-    work_cv_.notify_one();
+    // Cleared here, under the lock the decoding thread sets it under: else
+    // every burst until that thread actually runs woke it again (a system
+    // call each: most of the ~200 wake-ups a frame were such repeats).
+    if (decoder_sleeps_.load(std::memory_order_relaxed)) {
+      decoder_sleeps_.store(false, std::memory_order_seq_cst);
+      wakes_.fetch_add(1, std::memory_order_relaxed);
+      work_cv_.notify_one();
+    }
   }
+}
+
+void Gpu::kick() {
+  if (!threaded_) return;
+  // handed_ before decoder_sleeps_, as in hand_over: the decoding thread sets
+  // decoder_sleeps_ before it looks at handed_ a last time.
+  if (handed_.load(std::memory_order_seq_cst) == decoded_.load(std::memory_order_acquire)) return;
+  if (!decoder_sleeps_.load(std::memory_order_seq_cst)) return;
+  std::lock_guard lock(ring_mutex_);
+  if (!decoder_sleeps_.load(std::memory_order_relaxed)) return;
+  decoder_sleeps_.store(false, std::memory_order_seq_cst);
+  wakes_.fetch_add(1, std::memory_order_relaxed);
+  kicks_.fetch_add(1, std::memory_order_relaxed);
+  work_cv_.notify_one();
 }
 
 void Gpu::drain() {
   if (!threaded_) return;
+  // Until the decoding thread stands idle (idle_at_), not only until it has
+  // decoded all: it hands its work on to the vertex stage after that, which
+  // must not run while the game peeks into the EFB (both use the stage's
+  // batch).
   const u64 handed = handed_.load(std::memory_order_relaxed);
-  if (decoded_.load(std::memory_order_acquire) == handed) return;
+  if (idle_at_.load(std::memory_order_acquire) == handed) return;
+  drains_.fetch_add(1, std::memory_order_relaxed);
+  kick();
   std::unique_lock lock(ring_mutex_);
-  done_cv_.wait(lock, [&] { return decoded_.load(std::memory_order_acquire) == handed; });
+  done_cv_.wait(lock, [&] { return idle_at_.load(std::memory_order_acquire) == handed; });
 }
+
+namespace {
+
+// The logical processors this process may run on (its affinity: fewer than
+// the machine's when limited, as by a launcher or the benchmark).
+unsigned usable_processors() {
+#ifdef _WIN32
+  DWORD_PTR process = 0, system = 0;
+  if (GetProcessAffinityMask(GetCurrentProcess(), &process, &system) && process)
+    return static_cast<unsigned>(std::popcount(static_cast<unsigned long long>(process)));
+#endif
+  return std::thread::hardware_concurrency();
+}
+
+// The processor's cores (not their threads), 0 if unknown.
+unsigned physical_cores() {
+#ifdef _WIN32
+  DWORD bytes = 0;
+  GetLogicalProcessorInformation(nullptr, &bytes);
+  std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> info(bytes / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION));
+  if (info.empty() || !GetLogicalProcessorInformation(info.data(), &bytes)) return 0;
+  unsigned cores = 0;
+  for (const auto& i : info)
+    if (i.Relationship == RelationProcessorCore) ++cores;
+  return cores;
+#else
+  return 0;
+#endif
+}
+
+// With 6 or more logical processors on 6 or more cores there is one to spare
+// for a short spin; with fewer, the spin would take time from the game's own
+// thread (2 cores with 4 threads: a third more decoding time, measured; the
+// Steam Deck's 4 cores with 8 threads share them too).
+bool spin_before_sleep() {
+  static const bool spin = [] {
+    const unsigned cores = physical_cores();
+    return usable_processors() >= 6 && (cores == 0 || cores >= 6);
+  }();
+  return spin;
+}
+
+inline void spin_pause() {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
+  _mm_pause();
+#elif defined(__aarch64__)
+  __asm__ volatile("yield");
+#endif
+}
+
+}  // namespace
 
 void Gpu::decode_loop() {
   for (;;) {
     u64 decoded = decoded_.load(std::memory_order_relaxed);
     u64 handed = handed_.load(std::memory_order_acquire);
     if (handed == decoded) {
+      // Nothing more to decode for now: the vertex stage gets what it has
+      // been given so far (before the game is told the decoding caught up).
+      frontend_.flush_work();
       std::unique_lock lock(ring_mutex_);
+      idle_at_.store(decoded, std::memory_order_release);
       done_cv_.notify_all();
-      decoder_sleeps_.store(true, std::memory_order_seq_cst);
-      work_cv_.wait(lock, [&] { return stop_.load() || handed_.load(std::memory_order_seq_cst) != decoded; });
+      if (spin_before_sleep()) {
+        // The game hands over 32 bytes at a time, microseconds apart: waiting
+        // a little for the next ones awake spares it the kernel call that
+        // wakes this thread (and this thread the wake-up's latency) for each.
+        lock.unlock();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(60);
+        for (u32 n = 1; handed_.load(std::memory_order_acquire) == decoded && !stop_.load(std::memory_order_relaxed); ++n) {
+          spin_pause();
+          if (n % 64 == 0 && std::chrono::steady_clock::now() > until) break;
+        }
+        if (handed_.load(std::memory_order_acquire) != decoded) continue;
+        lock.lock();
+      }
+      const auto ready = [&] { return stop_.load() || handed_.load(std::memory_order_seq_cst) != decoded; };
+      // Batched: at most 2 ms asleep with bytes handed over (a game that waits
+      // for the GPU without sleeping, e.g. in a loop on its clock, no longer
+      // waits until it gives up).
+      const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+      // The flag is set again before each wait: whoever wakes this thread
+      // clears it (hand_over, kick), and a wake can come for bytes already
+      // decoded. The game saw the flag set, was held up before it took the
+      // lock, and meanwhile this thread ran, decoded those bytes and went to
+      // sleep again: woken for nothing, it slept on with the flag clear, and
+      // no later burst woke it (the game hung in drain(); seen on 1 core with
+      // 2 threads, 1 run in 2).
+      for (;;) {
+        decoder_sleeps_.store(true, std::memory_order_seq_cst);
+        if (ready()) break;
+        if (batched_) {
+          if (work_cv_.wait_until(lock, until) == std::cv_status::timeout) break;
+        } else {
+          work_cv_.wait(lock);
+        }
+      }
       decoder_sleeps_.store(false, std::memory_order_relaxed);
       if (stop_.load()) return;
       continue;
@@ -317,9 +480,15 @@ void Gpu::cp_reg_write(u32 offset, u16 v) {
 
 void Gpu::on_gather_burst() {
   // The game cannot take interrupts until this returns (see
-  // Hardware::begin_host_work).
-  hw_.begin_host_work();
-  if (!threaded_) frontend_.wait_for_output();  // else the decoding thread waits
+  // Hardware::begin_host_work): counted as host work when it decodes here.
+  // With a decoding thread a burst is handed over in well under a
+  // microsecond, less than the two clock reads that would count it (each
+  // ~0.2 us under Proton, at ~16,000 bursts a frame: 3 ms a frame on a Steam
+  // Deck); its one long wait, a full ring, counts itself (hand_over).
+  if (!threaded_) {
+    hw_.begin_host_work();
+    frontend_.wait_for_output();  // else the decoding thread waits
+  }
   // Without the hardware's lock: the command processor, the pixel engine
   // and the front end belong to the thread running guest code (only it
   // writes the FIFO and their registers), and interrupts are raised through
@@ -331,7 +500,7 @@ void Gpu::on_gather_burst() {
     rw_distance_ += 32;
   }
   run();
-  hw_.end_host_work();
+  if (!threaded_) hw_.end_host_work();
 }
 
 void Gpu::run() {
@@ -428,7 +597,7 @@ void Gpu::bp_write(u8 reg, u32 value) {
 void Gpu::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertices) {
   // Only the thread running the game writes it: no locked add.
   draws_.store(draws_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-  frontend_.draw(primitive, vat, count, vertices, decoder_.cp_regs());
+  frontend_.draw(primitive, vat, count, vertices, decoder_.cp_regs(), decoder_.cp_serial());
 }
 
 }  // namespace gx

@@ -41,13 +41,14 @@ u32 ViDevice::xfb_address() const {
 }
 
 u16 ViDevice::read16(u32 offset) {
-  const u64 t = hw_.timebase() - origin_;
   switch (offset) {
     case VI_BEAM_V: {
+      const u64 t = hw_.timebase() - origin_;  // only the beam reads the clock
       const u32 half_line = static_cast<u32>((t / kTicksPerHalfLine) % kHalfLinesPerFrame);
       return static_cast<u16>(1 + half_line / 2);
     }
     case VI_BEAM_H: {
+      const u64 t = hw_.timebase() - origin_;
       const u64 in_line = t % (2 * kTicksPerHalfLine);
       return static_cast<u16>(1 + in_line * 858 / (2 * kTicksPerHalfLine));
     }

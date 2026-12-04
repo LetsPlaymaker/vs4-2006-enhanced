@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "disc/sha1.h"
+#include "os/thread_stats.h"
 #include "os/utf8.h"
 
 namespace disc {
@@ -51,6 +52,7 @@ void Image::preload() {
   memory_.reset(new (std::nothrow) u8[size_]);
   if (!memory_) return;  // not enough memory: everything stays on the file
   preload_thread_ = std::thread([this] {
+    os::name_this_thread("disc");
 #ifdef _WIN32
     // Low CPU and I/O priority: the game's own reads go first.
     SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);

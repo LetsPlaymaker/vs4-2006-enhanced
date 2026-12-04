@@ -42,6 +42,12 @@ if(vs4 IN_LIST package_games)
   # The names that come with it (the squads around 2006), copied into the
   # user folder the first time (the launcher: Game::ensure_names_file).
   install(FILES ${PROJECT_SOURCE_DIR}/games/vs4/names_wm2006.toml DESTINATION .)
+  # The graphics pipelines the game needs, made at start-up instead of in a
+  # match (video::Renderer::prebuild_pipelines; measured in play).
+  install(FILES ${PROJECT_SOURCE_DIR}/games/vs4/pipelines.txt DESTINATION .)
+  # The TEV configurations it uses, whose specialised shaders are made first
+  # (video/tev_config.h; collected in play with VS4E_COLLECT_TEV=1).
+  install(FILES ${PROJECT_SOURCE_DIR}/games/vs4/tev_configs.txt DESTINATION .)
 endif()
 
 # Compiling and linking a game: the flags the runtime was built with that
@@ -55,8 +61,18 @@ url = \"${VS4E_LLVM_MINGW_URL}\"
 sha256 = \"${VS4E_LLVM_MINGW_SHA256}\"
 dir = \"${VS4E_LLVM_MINGW_DIR}\"
 cxx = \"bin/x86_64-w64-mingw32-clang++.exe\"
-# Only the x86-64 Windows target is needed.
-exclude = [\"*/aarch64-w64-mingw32/*\", \"*/armv7-w64-mingw32/*\", \"*/i686-w64-mingw32/*\", \"*/python/*\"]
+# Only the x86-64 Windows target and the compiler and linker are needed: not
+# the other targets, the debugger, clangd and clang-tidy, the Linux runtime
+# libraries or busybox (5135 files instead of 5836, 324 MB instead of 468 MB).
+exclude = [\"*/aarch64-w64-mingw32/*\", \"*/armv7-w64-mingw32/*\", \"*/i686-w64-mingw32/*\", \"*/python/*\",
+           \"*/bin/aarch64-*\", \"*/bin/armv7-*\", \"*/bin/i686-*\", \"*/bin/arm64ec-*\", \"*/bin/*uwp-*\",
+           \"*/bin/lldb*\", \"*/bin/liblldb.dll\", \"*/bin/libpython3*\", \"*/bin/clangd.exe\", \"*/bin/clang-tidy.exe\",
+           \"*/bin/clang-format.exe\", \"*/bin/llvm-readelf.exe\", \"*/bin/llvm-readobj.exe\", \"*/bin/llvm-objdump.exe\",
+           \"*/bin/llvm-pdbutil.exe\", \"*/bin/llvm-cov.exe\", \"*/bin/llvm-profdata.exe\", \"*/bin/*widl.exe\",
+           \"*/bin/libomp.dll\", \"*/bin/libclang_rt.asan*\", \"*/lib/clang/*/lib/linux/*\",
+           \"*/lib/clang/*/lib/windows/*-i386*\", \"*/lib/clang/*/lib/windows/*-aarch64*\",
+           \"*/lib/clang/*/lib/windows/*-arm.a\", \"*/busybox/*\", \"*/share/*\", \"*/lib/libscanbuild/*\",
+           \"*/lib/libear/*\"]
 ")
   list(APPEND cxx_flags -D_CRT_SECURE_NO_WARNINGS)
   set(cxx_candidates)
@@ -187,6 +203,10 @@ game_sources = ${game_own_toml}
   endforeach()
   install(FILES ${dir}/game.toml ${dir}/recomp.toml ${own} ${headers} DESTINATION sdk/games/${game})
   install(FILES ${dir}/config/symbols.txt DESTINATION sdk/games/${game}/config)
+  # Its profile for profile-guided optimization (tools/pgo), if it has one.
+  if(EXISTS ${dir}/pgo.profdata)
+    install(FILES ${dir}/pgo.profdata DESTINATION sdk/games/${game})
+  endif()
 endforeach()
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/games/common/ DESTINATION sdk/games/common)
 
@@ -204,6 +224,7 @@ install(FILES ${sdl3_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME SDL3-LI
 install(FILES ${sdl3_SOURCE_DIR}/src/hidapi/LICENSE-bsd.txt DESTINATION licenses RENAME SDL3-hidapi-LICENSE.txt)
 install(FILES ${sdl3_SOURCE_DIR}/src/video/yuv2rgb/LICENSE DESTINATION licenses RENAME SDL3-yuv2rgb-LICENSE.txt)
 install(FILES ${PROJECT_SOURCE_DIR}/thirdparty/tomlplusplus/LICENSE DESTINATION licenses RENAME tomlplusplus-LICENSE.txt)
+install(FILES ${PROJECT_SOURCE_DIR}/thirdparty/miniz/LICENSE DESTINATION licenses RENAME miniz-LICENSE.txt)
 install(FILES ${PROJECT_SOURCE_DIR}/thirdparty/gc-fonts/LICENSE DESTINATION licenses RENAME gc-fonts-LICENSE.txt)
 install(FILES ${PROJECT_SOURCE_DIR}/thirdparty/gc-fonts/README.md DESTINATION licenses RENAME gc-fonts-README.md)
 # The menu's typeface (the launcher's too: its install puts the same text in

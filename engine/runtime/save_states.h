@@ -29,6 +29,10 @@ void remove();
 // paused runs the game to the top of its next frame).
 void request_save(bool pause_after = false);
 void request_load();
+// Loads the state in another file instead (the benchmark's, --load-state).
+void request_load(const std::string& path);
+// States loaded since start-up.
+int loads();
 bool busy();    // a request not yet carried out
 bool saving();  // a save not yet carried out
 

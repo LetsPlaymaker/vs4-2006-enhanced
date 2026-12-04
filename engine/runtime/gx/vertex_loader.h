@@ -16,6 +16,8 @@
 
 #include <array>
 #include <bit>
+#include <cstring>
+#include <type_traits>
 
 #include "gx/regs.h"
 
@@ -28,6 +30,24 @@
 #endif
 
 namespace gx {
+
+// Whether two objects hold the same bytes (as memcmp), compared here as
+// 32-bit words (the compiler vectorises it) instead of by the C library's
+// memcmp, which the draw path called for every draw. No padding in T.
+template <class T>
+inline bool same_words(const T& a, const T& b) {
+  static_assert(sizeof(T) % 4 == 0 && std::is_trivially_copyable_v<T>);
+  const unsigned char* pa = reinterpret_cast<const unsigned char*>(&a);
+  const unsigned char* pb = reinterpret_cast<const unsigned char*>(&b);
+  u32 diff = 0;
+  for (std::size_t i = 0; i < sizeof(T); i += 4) {
+    u32 x, y;
+    std::memcpy(&x, pa + i, 4);
+    std::memcpy(&y, pb + i, 4);
+    diff |= x ^ y;
+  }
+  return diff == 0;
+}
 
 struct InputVertex {
   u8 posmtx;                  // position/normal matrix row (position matrices are 4 floats per row)
@@ -48,7 +68,9 @@ class VertexLoader {
   // Configures the loader for vertex attribute table `vat` from the CP
   // registers (indexed by CP register address). Indexed attributes are read
   // from `ram` (guest MEM1, `ram_size` bytes). Cheap when nothing changed.
-  void setup(const u32* cp, u8 vat, const u8* ram, u32 ram_size);
+  // `serial` (not 0) counts the writes to `cp`: unchanged with the same
+  // table and memory, nothing is compared.
+  void setup(const u32* cp, u8 vat, const u8* ram, u32 ram_size, u64 serial = 0);
 
   // Bytes per vertex in the command stream.
   u32 size() const { return size_; }
@@ -61,9 +83,33 @@ class VertexLoader {
   // Decodes one vertex from `src` (after begin()). Attributes the vertex
   // lacks keep their previous values in `v` (normals), or get defaults
   // (colours: white; texture coordinates: 0).
-  GX_INLINE void load(const u8* src, InputVertex& v) const;
+  GX_INLINE void load(const u8* src, InputVertex& v) const { load_impl<false>(src, v, nullptr); }
+  // load(), and the same values written at `out` in the packed form
+  // (VertexStage::unpack()), straight from the registers: packing them from
+  // `v` afterwards read each value back right after its store, wider than it
+  // was stored (a store-forwarding stall per value). Returns the end of what
+  // it wrote.
+  GX_INLINE u8* load_packed(const u8* src, InputVertex& v, u8* out) const { return load_impl<true>(src, v, out); }
 
   bool has_normal() const { return normal_.type != 0; }
+
+  // The parts of an InputVertex that load() writes in this format (the rest
+  // keep what begin() or an earlier draw left): for handing loaded vertices
+  // on in a compact form (gx/vertex_stage.h).
+  struct Layout {
+    bool matrices = false;  // posmtx and texmtx
+    u8 normals = 0;         // vectors: 0, 1 (normal) or 3 (normal, tangent, binormal)
+    bool colors = false;    // both colours
+    u8 tex_mask = 0;        // texture coordinates present (bit per coordinate)
+  };
+  Layout layout() const {
+    Layout l;
+    l.matrices = matrix_flags_ != 0;
+    l.normals = normal_.type == NOT_PRESENT ? 0 : normal_.count == 9 ? 3 : 1;
+    l.colors = colors_present_;
+    for (u32 s = 0; s < num_tex_slots_; ++s) l.tex_mask = static_cast<u8>(l.tex_mask | (1u << tex_slots_[s]));
+    return l;
+  }
 
  private:
   enum : u32 { NOT_PRESENT = 0, DIRECT = 1, INDEX8 = 2, INDEX16 = 3 };
@@ -107,16 +153,34 @@ class VertexLoader {
     const u32 addr = (array_base_[array] + index * array_stride_[array]) & 0x1FFFFFFF;
     return u64{addr} + bytes <= ram_size_ ? ram_ + addr : nullptr;
   }
-  void load_normals(const u8*& src, InputVertex& v) const;
-  GX_INLINE void load_fast(const u8* src, InputVertex& v) const;
-  GX_INLINE void load_colors(const u8*& src, InputVertex& v) const;
+  // Stores a float at `out` (4 bytes, as unpacked).
+  GX_INLINE static void put(u8* out, float f) { std::memcpy(out, &f, 4); }
+  template <bool kPack>
+  GX_INLINE static void read_vec(const u8* p, u32 format, float scale, float* dst, u8* out) {
+    const u32 step = kComponentSize[format];
+    for (u32 k = 0; k < 3; ++k) {
+      const float f = component(p + k * step, format, scale);
+      dst[k] = f;
+      if constexpr (kPack) put(out + 4 * k, f);
+    }
+  }
+  template <bool kPack>
+  GX_INLINE u8* load_impl(const u8* src, InputVertex& v, u8* out) const;
+  template <bool kPack>
+  GX_INLINE u8* load_normals(const u8*& src, InputVertex& v, u8* out) const;
+  template <bool kPack>
+  GX_INLINE u8* load_fast(const u8* src, InputVertex& v, u8* out) const;
+  template <bool kPack>
+  GX_INLINE u8* load_colors(const u8*& src, InputVertex& v, u8* out) const;
 
   // The CP words and memory the setup came from: setup() is skipped while
   // they stay the same (most draws).
-  u32 key_[5 + 32] = {};
+  std::array<u32, 5 + 32> key_ = {};
   const u8* key_ram_ = nullptr;
   u32 key_ram_size_ = 0;
   bool keyed_ = false;
+  u64 key_serial_ = 0;
+  u8 key_vat_ = 0xFF;
 
   u32 size_ = 0;
   u32 matrix_flags_ = 0;  // VCD bits 0-8: position and texture matrix indices present
@@ -139,72 +203,121 @@ class VertexLoader {
   mutable u8 default_texmtx_[8] = {};
 };
 
-GX_INLINE void VertexLoader::load_fast(const u8* src, InputVertex& v) const {
+template <bool kPack>
+GX_INLINE u8* VertexLoader::load_fast(const u8* src, InputVertex& v, u8* out) const {
   constexpr std::array<u8, 4> kWhite{0xFF, 0xFF, 0xFF, 0xFF};
-  v.skip = false;
-  if (pos_.type == INDEX8 && *src == 0xFF) v.skip = true;
-  if (pos_.type == INDEX16 && be16(src) == 0xFFFF) v.skip = true;
+  bool skip = false;
+  if (pos_.type == INDEX8 && *src == 0xFF) skip = true;
+  if (pos_.type == INDEX16 && be16(src) == 0xFFFF) skip = true;
   if (const u8* p = fetch(pos_, ARRAY_POSITION, src, 12)) {
-    v.pos[0] = std::bit_cast<float>(be32(p));
-    v.pos[1] = std::bit_cast<float>(be32(p + 4));
-    v.pos[2] = std::bit_cast<float>(be32(p + 8));
+    for (u32 k = 0; k < 3; ++k) {
+      const float f = std::bit_cast<float>(be32(p + 4 * k));
+      v.pos[k] = f;
+      if constexpr (kPack) put(out + 1 + 4 * k, f);
+    }
   } else {
-    v.skip = true;
+    skip = true;  // the position keeps its last value
+    if constexpr (kPack) std::memcpy(out + 1, v.pos, 12);
+  }
+  v.skip = skip;
+  if constexpr (kPack) {
+    out[0] = skip;
+    out += 13;
   }
   if (color_[0].type != NOT_PRESENT) {
     const u8* p = fetch(color_[0], ARRAY_COLOR0, src, 4);
-    v.color[0] = p ? std::array<u8, 4>{p[0], p[1], p[2], p[3]} : kWhite;
+    const std::array<u8, 4> c = p ? std::array<u8, 4>{p[0], p[1], p[2], p[3]} : kWhite;
+    v.color[0] = c;
     v.color[1] = kWhite;
-  }
-  if (num_tex_slots_) {
-    v.tex[0][0] = v.tex[0][1] = 0.0f;
-    if (const u8* p = fetch(tex_[0], ARRAY_TEX0, src, 8)) {
-      v.tex[0][0] = std::bit_cast<float>(be32(p));
-      v.tex[0][1] = std::bit_cast<float>(be32(p + 4));
+    if constexpr (kPack) {
+      std::memcpy(out, c.data(), 4);
+      std::memcpy(out + 4, kWhite.data(), 4);
+      out += 8;
     }
   }
+  if (num_tex_slots_) {
+    float t[2] = {0.0f, 0.0f};
+    if (const u8* p = fetch(tex_[0], ARRAY_TEX0, src, 8)) {
+      t[0] = std::bit_cast<float>(be32(p));
+      t[1] = std::bit_cast<float>(be32(p + 4));
+    }
+    v.tex[0][0] = t[0];
+    v.tex[0][1] = t[1];
+    if constexpr (kPack) {
+      put(out, t[0]);
+      put(out + 4, t[1]);
+      out += 8;
+    }
+  }
+  return out;
 }
 
-GX_INLINE void VertexLoader::load(const u8* src, InputVertex& v) const {
-  if (fast_) {
-    load_fast(src, v);
-    return;
-  }
+template <bool kPack>
+GX_INLINE u8* VertexLoader::load_impl(const u8* src, InputVertex& v, u8* out) const {
+  if (fast_) return load_fast<kPack>(src, v, out);
   // Matrix indices: from the vertex if present, else the XF registers (set
   // by begin()).
   if (matrix_flags_) {
-    v.posmtx = static_cast<u8>((matrix_flags_ & 1) ? (*src++ & 0x3F) : default_posmtx_);
-    for (u32 i = 0; i < 8; ++i)
-      v.texmtx[i] = static_cast<u8>((matrix_flags_ & (2u << i)) ? (*src++ & 0x3F) : default_texmtx_[i]);
+    const u8 pm = static_cast<u8>((matrix_flags_ & 1) ? (*src++ & 0x3F) : default_posmtx_);
+    v.posmtx = pm;
+    if constexpr (kPack) out[0] = pm;
+    for (u32 i = 0; i < 8; ++i) {
+      const u8 tm = static_cast<u8>((matrix_flags_ & (2u << i)) ? (*src++ & 0x3F) : default_texmtx_[i]);
+      v.texmtx[i] = tm;
+      if constexpr (kPack) out[1 + i] = tm;
+    }
+    if constexpr (kPack) out += 9;
   }
 
   // Position. An index of all ones means "skip this vertex".
-  v.skip = false;
-  if (pos_.type == INDEX8 && *src == 0xFF) v.skip = true;
-  if (pos_.type == INDEX16 && be16(src) == 0xFFFF) v.skip = true;
+  bool skip = false;
+  if (pos_.type == INDEX8 && *src == 0xFF) skip = true;
+  if (pos_.type == INDEX16 && be16(src) == 0xFFFF) skip = true;
   if (const u8* p = fetch(pos_, ARRAY_POSITION, src, pos_bytes_)) {
     const u32 step = kComponentSize[pos_.format];
-    v.pos[0] = component(p, pos_.format, pos_.scale);
-    v.pos[1] = component(p + step, pos_.format, pos_.scale);
-    v.pos[2] = pos_.count == 3 ? component(p + 2 * step, pos_.format, pos_.scale) : 0.0f;
+    const float x = component(p, pos_.format, pos_.scale);
+    const float y = component(p + step, pos_.format, pos_.scale);
+    const float z = pos_.count == 3 ? component(p + 2 * step, pos_.format, pos_.scale) : 0.0f;
+    v.pos[0] = x;
+    v.pos[1] = y;
+    v.pos[2] = z;
+    if constexpr (kPack) {
+      put(out + 1, x);
+      put(out + 5, y);
+      put(out + 9, z);
+    }
   } else {
-    v.skip = true;
+    skip = true;  // the position keeps its last value
+    if constexpr (kPack) std::memcpy(out + 1, v.pos, 12);
+  }
+  v.skip = skip;
+  if constexpr (kPack) {
+    out[0] = skip;
+    out += 13;
   }
 
-  if (normal_.type != NOT_PRESENT) load_normals(src, v);
-  if (colors_present_) load_colors(src, v);
+  if (normal_.type != NOT_PRESENT) out = load_normals<kPack>(src, v, out);
+  if (colors_present_) out = load_colors<kPack>(src, v, out);
 
   // Texture coordinates (begin() zeroed the ones the vertices lack).
   for (u32 s = 0; s < num_tex_slots_; ++s) {
     const u32 i = tex_slots_[s];
     const Attr& t = tex_[i];
     const u32 step = kComponentSize[t.format];
-    v.tex[i][0] = v.tex[i][1] = 0.0f;
+    float c[2] = {0.0f, 0.0f};
     if (const u8* p = fetch(t, ARRAY_TEX0 + i, src, t.count * step)) {
-      v.tex[i][0] = component(p, t.format, t.scale);
-      if (t.count == 2) v.tex[i][1] = component(p + step, t.format, t.scale);
+      c[0] = component(p, t.format, t.scale);
+      if (t.count == 2) c[1] = component(p + step, t.format, t.scale);
+    }
+    v.tex[i][0] = c[0];
+    v.tex[i][1] = c[1];
+    if constexpr (kPack) {
+      put(out, c[0]);
+      put(out + 4, c[1]);
+      out += 8;
     }
   }
+  return out;
 }
 
 GX_INLINE std::array<u8, 4> VertexLoader::read_color(const u8* p, u32 format) {
@@ -230,7 +343,38 @@ GX_INLINE std::array<u8, 4> VertexLoader::read_color(const u8* p, u32 format) {
   }
 }
 
-GX_INLINE void VertexLoader::load_colors(const u8*& src, InputVertex& v) const {
+// Inline in the draw loop (the per-vector helper was a call per normal).
+template <bool kPack>
+GX_INLINE u8* VertexLoader::load_normals(const u8*& src, InputVertex& v, u8* out) const {
+  // Normal (and tangent/binormal). Absent normals keep the last values loaded.
+  const u32 format = normal_.format;
+  const float scale = normal_.scale;
+  const u32 step = kComponentSize[format];
+  const u32 vectors = normal_.count == 9 ? 3 : 1;
+  if (normal_index3_ && normal_.type != DIRECT) {
+    for (u32 k = 0; k < 3; ++k) {
+      // Each index selects a whole NBT entry; take its k-th vector.
+      if (const u8* p = fetch(normal_, ARRAY_NORMAL, src, 9 * step)) {
+        read_vec<kPack>(p + 3 * k * step, format, scale, v.normal[k], out + 12 * k);
+      } else if constexpr (kPack) {
+        std::memcpy(out + 12 * k, v.normal[k], 12);
+      }
+    }
+  } else if (const u8* p = fetch(normal_, ARRAY_NORMAL, src, normal_.count * step)) {
+    read_vec<kPack>(p, format, scale, v.normal[0], out);
+    if (vectors == 3) {
+      read_vec<kPack>(p + 3 * step, format, scale, v.normal[1], out + 12);
+      read_vec<kPack>(p + 6 * step, format, scale, v.normal[2], out + 24);
+    }
+  } else if constexpr (kPack) {
+    std::memcpy(out, v.normal, 12 * vectors);
+  }
+  if constexpr (kPack) out += 12 * vectors;
+  return out;
+}
+
+template <bool kPack>
+GX_INLINE u8* VertexLoader::load_colors(const u8*& src, InputVertex& v, u8* out) const {
   // Colour 0 feeds channel 0 and colour 1 channel 1 when both are present; a
   // lone colour 1 feeds channel 0. Missing colours are white.
   constexpr std::array<u8, 4> kWhite{0xFF, 0xFF, 0xFF, 0xFF};
@@ -243,13 +387,22 @@ GX_INLINE void VertexLoader::load_colors(const u8*& src, InputVertex& v) const {
       present[i] = true;
     }
   }
+  std::array<u8, 4> c0, c1;
   if (present[0]) {
-    v.color[0] = colors[0];
-    v.color[1] = present[1] ? colors[1] : kWhite;
+    c0 = colors[0];
+    c1 = present[1] ? colors[1] : kWhite;
   } else {
-    v.color[0] = present[1] ? colors[1] : kWhite;
-    v.color[1] = kWhite;
+    c0 = present[1] ? colors[1] : kWhite;
+    c1 = kWhite;
   }
+  v.color[0] = c0;
+  v.color[1] = c1;
+  if constexpr (kPack) {
+    std::memcpy(out, c0.data(), 4);
+    std::memcpy(out + 4, c1.data(), 4);
+    out += 8;
+  }
+  return out;
 }
 
 }  // namespace gx

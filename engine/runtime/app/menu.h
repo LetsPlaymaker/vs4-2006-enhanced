@@ -93,6 +93,8 @@ class Menu final : public video::Overlay {
     prompt_ = std::move(question);
     prompt_answers_ = std::move(answers);
   }
+  // Under the prompt, a bar filled to `fraction` (0-1; below 0: none).
+  void set_progress(float fraction) { progress_ = fraction; }
 
   // Shows the live profiler overlay over the game while the menu is closed.
   void set_profiler_overlay(bool on) { overlay_ = on; }
@@ -159,6 +161,7 @@ class Menu final : public video::Overlay {
   bool paused_ = false;
   bool save_hint_ = false;
   std::string prompt_, prompt_answers_;
+  float progress_ = -1;  // under the prompt: a bar (0-1), or none (below 0)
   void draw_prompt();
   bool overlay_ = false;  // the live profiler overlay, while the menu is closed
   bool focus_window_ = false;  // focus the screen's window on its next frame

@@ -16,6 +16,8 @@
 // whole width span the wide EFB.
 #pragma once
 
+#include <algorithm>
+#include <bit>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -49,12 +51,15 @@ struct DefaultInitAllocator : std::allocator<T> {
 };
 
 // A transformed vertex, in the layout the renderer's vertex shader reads.
+// Draws with at most two texture coordinates (98% of GP 2's vertices) keep
+// only the first kCompactVertexSize bytes of it (PipelineKey::kWideVertices).
 struct Vertex {
   float pos[4];     // clip space: x and y in host NDC (+y up) times w; z = EFB depth (0..1) times w
   u32 color[2];     // lit colours, RGBA8 (red in the lowest byte)
   float tex[8][3];  // texture coordinates s, t, q (not yet scaled to texels)
 };
 static_assert(sizeof(Vertex) == 120);
+inline constexpr u32 kCompactVertexSize = 48;  // pos, color and tex[0..1]
 
 // Uniforms of the TEV ubershader (std140: every member is 16-byte aligned).
 // Field meanings follow Dolphin's pixel shader constants.
@@ -92,12 +97,16 @@ struct PipelineKey {
   //         without dual-source blending that takes two passes. (Without
   //         blending one pass writes the constant: the shader outputs it.)
   // bit 24: (renderer only) the second of those passes
+  // bit 25: more than two texture coordinates: the draw's vertices are whole
+  //         (Vertex), else compact (kCompactVertexSize)
   //
   // Blend factors use the GX encoding: 0 zero, 1 one, 2 other colour, 3
   // inverse other colour, 4 src alpha, 5 inverse src alpha, 6 dst alpha, 7
   // inverse dst alpha ("other" is dst for the source factor, src for the dest).
   static constexpr u32 kDstAlphaTwoPass = 1u << 23;
   static constexpr u32 kDstAlphaPass = 1u << 24;
+  static constexpr u32 kWideVertices = 1u << 25;
+  u32 vertex_size() const { return (bits & kWideVertices) ? static_cast<u32>(sizeof(Vertex)) : kCompactVertexSize; }
   bool operator==(const PipelineKey&) const = default;
 };
 
@@ -127,6 +136,10 @@ struct DrawState {
 struct DrawCmd {
   u32 state;  // index into Frame::states
   u32 first_index, index_count;
+  // The draw's first vertex, counted in its own vertex size (its state's
+  // PipelineKey::vertex_size()) from the start of Frame::vertices; its
+  // indices count from there.
+  u32 base_vertex;
 };
 
 // Clears a rectangle of the EFB (after a copy with the clear bit set).
@@ -168,35 +181,6 @@ struct Command {
 // of the EFB, "peeks"). The renderer fills it once the GPU has got there;
 // `urgent` requests are completed before the renderer moves on (the guest
 // thread is waiting for them).
-class EfbReadback {
- public:
-  EfbReadback(bool depth, bool urgent) : depth(depth), urgent(urgent) {}
-  const bool depth, urgent;
-  // kEfbWidth * kEfbHeight values (the game's EFB, without the widescreen
-  // sides): RGBA8 colours (red in the lowest byte) or 24-bit depths. Filled
-  // by the renderer before complete().
-  std::vector<u32> pixels;
-
-  void complete() {
-    std::lock_guard lock(mutex_);
-    done_ = true;
-    cv_.notify_all();
-  }
-  bool ready() {
-    std::lock_guard lock(mutex_);
-    return done_;
-  }
-  void wait() {
-    std::unique_lock lock(mutex_);
-    cv_.wait(lock, [this] { return done_; });
-  }
-
- private:
-  std::mutex mutex_;
-  std::condition_variable cv_;
-  bool done_ = false;
-};
-
 // An allocator that leaves trivially constructible elements uninitialised
 // when a vector grows (vertices are written right after).
 template <typename T>
@@ -218,8 +202,78 @@ struct UninitAllocator : std::allocator<T> {
   }
 };
 
+class EfbReadback {
+ public:
+  using Pixels = std::vector<u32, UninitAllocator<u32>>;
+
+  EfbReadback(bool depth, bool urgent) : depth(depth), urgent(urgent) {}
+  // A readback's pixels (1.3 MB) go back to a few kept for the next ones:
+  // memory allocated new each time was mapped in by the system page by page
+  // as the renderer wrote it, which took longer than the copy itself.
+  ~EfbReadback() {
+    if (pixels.capacity() == 0) return;
+    std::lock_guard lock(pool_mutex());
+    if (pool().size() < 4) pool().push_back(std::move(pixels));
+  }
+  EfbReadback(const EfbReadback&) = delete;
+  EfbReadback& operator=(const EfbReadback&) = delete;
+  // Pixels kept from an earlier readback, or none.
+  static Pixels take_pixels() {
+    std::lock_guard lock(pool_mutex());
+    if (pool().empty()) return {};
+    Pixels p = std::move(pool().back());
+    pool().pop_back();
+    return p;
+  }
+
+  const bool depth, urgent;
+  // kEfbWidth * kEfbHeight values (the game's EFB, without the widescreen
+  // sides): RGBA8 colours (red in the lowest byte) or depths as floats (0..1,
+  // their bits). Filled by the renderer before complete(); read with value().
+  // Depths are turned into 24-bit values only for the pixels read: the game
+  // peeks a few of a readback's 338,000 (it took ~0.4 ms each readback).
+  Pixels pixels;
+
+  // Pixel i: an RGBA8 colour or a 24-bit depth.
+  u32 value(std::size_t i) const {
+    if (!depth) return pixels[i];
+    return static_cast<u32>(std::clamp(std::bit_cast<float>(pixels[i]) * 16777216.0f, 0.0f, 16777215.0f));
+  }
+
+  void complete() {
+    std::lock_guard lock(mutex_);
+    done_ = true;
+    cv_.notify_all();
+  }
+  bool ready() {
+    std::lock_guard lock(mutex_);
+    return done_;
+  }
+  void wait() {
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [this] { return done_; });
+  }
+
+ private:
+  // Never destroyed: readbacks may outlive other statics at exit.
+  static std::mutex& pool_mutex() {
+    static auto* m = new std::mutex;
+    return *m;
+  }
+  static std::vector<Pixels>& pool() {
+    static auto* p = new std::vector<Pixels>;
+    return *p;
+  }
+
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  bool done_ = false;
+};
+
 struct Frame {
-  std::vector<Vertex, UninitAllocator<Vertex>> vertices;
+  // Each draw's vertices, whole or compact (PipelineKey::kWideVertices), at
+  // a multiple of their size (DrawCmd::base_vertex).
+  std::vector<u8, UninitAllocator<u8>> vertices;
   std::vector<u32, UninitAllocator<u32>> indices;
   std::vector<PixelUniforms> uniforms;
   std::vector<DrawState> states;

@@ -11,7 +11,7 @@
 
 #include "app/menu_theme.h"
 #include "app/menu_widgets.h"
-#include "app/presets.h"
+#include "app/this_pc.h"
 #include "os/utf8.h"
 #include "rev_a.h"
 
@@ -61,14 +61,27 @@ void Launcher::load_files() {
   // As the game does: a first start (no file yet) has the recommended preset.
   settings_path_ = os::utf8(game_.user_dir() / kSettingsFile);
   settings_ = app::Settings{};
-  if (!fs::exists(os::utf8_path(settings_path_), ec)) app::apply_preset(app::Preset::Recommended, &settings_);
+  const bool first_start = !fs::exists(os::utf8_path(settings_path_), ec);
+  if (first_start) app::apply_first_start_preset(&settings_);
   settings_problem_.clear();
+  adapted_.clear();
   if (!app::load_settings(settings_path_, &settings_, &settings_problem_)) {
     settings_problem_ = settings_path_ + ": " + settings_problem_ + ". The game keeps it aside and uses its defaults.";
+    saved_settings_ = settings_;
   } else {
     settings_problem_.clear();
+    saved_settings_ = settings_;
+    // Checked at each start: settings made on another computer (the folder
+    // copied, as from a PC to a Steam Deck) are adapted to this one, and
+    // saved so (save_files).
+    if (!first_start) adapted_ = app::adapt_to_this_pc(&settings_);
+    if (settings_.adapted_to != saved_settings_.adapted_to) {
+      std::string error;
+      app::SettingsParts parts;
+      parts.link = false;
+      if (app::save_settings(settings_path_, settings_, &error, parts)) saved_settings_ = settings_;
+    }
   }
-  saved_settings_ = settings_;
 
   input_.set_control_set(input::HostInput::ControlSet::Players);
   std::string error;
@@ -108,6 +121,13 @@ void Launcher::look_in_folders() {
   if (chosen_.empty()) return;
   chosen_from_folder_ = true;
   check_chosen();
+  // Built already (a folder copied from another computer, or the image moved):
+  // the image found takes the remembered one's place, nothing is built again.
+  if (chosen_ok_ && game_.why_build().empty() && game_.adopt_image(chosen_)) {
+    chosen_.clear();
+    chosen_ok_ = false;
+    return;
+  }
   focus_page_ = true;  // on to building
 }
 
@@ -190,26 +210,21 @@ void Launcher::look_for_extras() {
 
 void Launcher::draw_discs() {
   const bool vs2002 = !extra_vs2002_.empty(), rev_a = !extra_rev_a_.empty();
-  auto disc = [](bool required, bool found, const char* name, const char* what, const std::string& path) {
+  auto disc = [](bool required, bool found, const char* name, const char* what) {
     const std::string status = std::string(required ? "Required" : "Optional") + (found ? " - found:  " : " - not found:  ");
     w::text((status + name).c_str(), theme::kBody, found ? theme::kGreen : theme::kFaint, theme::Weight::Bold);
     w::text_wrapped(what, theme::kSmall, theme::kDim);
-    if (found && !path.empty()) w::text_wrapped(path.c_str(), theme::kSmall, theme::kFaint);
-    w::gap(6);
+    w::gap(4);
   };
-  w::section("Your discs", "The optional discs are used from the same folder as the game's image, at each start of "
-                           "the game: one put there later is used without building again.");
+  w::section("Your discs", "Optional discs are read from the game image's folder at each start: no new build.");
   disc(true, true, "Virtua Striker 4 Ver.2006 (Export, GVSJ8P)",
-       "The game is built from it, the 15 added countries too: their squads, kits, flags and select panels.",
-       std::string());
+       "The game is built from it, the 15 added countries too: their squads, kits, flags and select panels.");
   disc(false, vs2002, "Virtua Striker 2002 (GameCube, USA)",
        "The announcer's calls of 10 new countries, and its league background for the league's screens. "
-       "As .iso, .gcm or .ciso.",
-       extra_vs2002_);
+       "As .iso, .gcm or .ciso.");
   disc(false, rev_a, "Virtua Striker 4 of 2005 (Export, Rev A)",
        "The announcer's own calls of 9 new countries, the original select panels, list flags and kit icons of 11, "
-       "and the option Music of 2005 (Sound page). Decrypted, as .iso, .gcm or .bin.",
-       extra_rev_a_);
+       "and the option Music of 2005 (Sound page). Decrypted, as .iso, .gcm or .bin.");
 
   // What the game has with these discs (games/vs4/voices.h: Egypt's and
   // Austria's calls are on the game's disc, Hungary's, Wales' and Kuwait's
@@ -388,11 +403,16 @@ void Launcher::draw_setup() {
     if (w::pill_button("Use another disc image")) choose_image();
   } else {
     w::section("Set up the game");
-    w::text_wrapped(
-        "The game is built from your own disc image of Virtua Striker 4 Ver.2006 (the Export release, GVSJ8P), "
-        "on this computer, once. Nothing from it leaves your computer. The first time, the compiler is "
-        "downloaded too (about 190 MB).",
-        theme::kBody, theme::kDim);
+    if (chosen_ok_)
+      w::text_wrapped("Built once, on this computer; nothing leaves it. The first time, the compiler is downloaded "
+                      "too (about 190 MB).",
+                      theme::kSmall, theme::kDim);
+    else
+      w::text_wrapped(
+          "The game is built from your own disc image of Virtua Striker 4 Ver.2006 (the Export release, GVSJ8P), "
+          "on this computer, once. Nothing from it leaves your computer. The first time, the compiler is "
+          "downloaded too (about 190 MB).",
+          theme::kBody, theme::kDim);
     if (!game_.image().empty() && !game_.image_found())
       problem("The disc image the game was built from is no longer at " + game_.image() + ". Choose it again.");
     w::gap(8);
@@ -421,12 +441,9 @@ void Launcher::draw_setup() {
 void Launcher::found_image() {
   w::text(chosen_from_folder_ ? "Disc image found in the ISO folder" : "Disc image found", theme::kTitle,
           theme::kGreen, theme::Weight::Bold);
-  w::gap(2);
-  w::text_wrapped(chosen_message_.c_str(), theme::kBody, theme::kGreen);
-  w::text_wrapped(chosen_.c_str(), theme::kSmall, theme::kDim);
-  w::gap(10);
+  w::gap(8);
   draw_discs();
-  w::gap(10);
+  w::gap(8);
   if (w::big_button("Build the game", w::Kind::Primary, true, 320)) build(chosen_);
   if (focus_page_) w::focus(w::last_item(), true);
   w::gap(4);
@@ -459,22 +476,41 @@ void Launcher::draw_build() {
 }
 
 void Launcher::draw_ready() {
-  w::section("Preset", "Recommended: widescreen, sharp, free play, screens that wait, longer matches, your players' names. "
-                       "Original: as at the cabinet. Custom: your own choice (Game and Video pages).");
-  const app::Preset current = app::preset_of(settings_);
-  static const char* const kPresets[] = {"Recommended", "Original", "Custom"};
+  const app::Preset own = app::machine_preset(app::this_pc());
+  w::section("Preset", own == app::Preset::SteamDeck
+                           ? "Steam Deck: widescreen, free play, screens that wait, longer matches, your players' names, "
+                             "at a resolution that keeps 60 fps on it. Original: as at the cabinet. Custom: your own "
+                             "choice (Game and Video pages)."
+                           : "Recommended: widescreen, sharp, free play, screens that wait, longer matches, your "
+                             "players' names. Original: as at the cabinet. Custom: your own choice (Game and Video "
+                             "pages).");
+  // What Recommended's (Steam Deck's) Auto resolution goes up to on this PC
+  // (estimated from its graphics card; the game lowers it further if frames
+  // are missed).
+  if (const std::string& pc = app::this_pc().summary; !pc.empty()) {
+    w::text_wrapped(("This PC: " + pc + " (" + app::preset_name(own) + ").").c_str(), theme::kSmall, theme::kDim);
+    w::gap(4);
+  }
+  if (!adapted_.empty()) {
+    w::info_box(adapted_.c_str(), false);
+    w::gap(4);
+  }
+  // This PC's own preset (Recommended, or Steam Deck on one), Original, Custom.
+  const app::Preset shown[] = {own, app::Preset::Original, app::Preset::Custom};
+  const app::Preset preset = app::preset_of(settings_);
+  const app::Preset current = preset == own || preset == app::Preset::Original ? preset : app::Preset::Custom;
   // The widgets take widths in the menu's units (they scale them).
   const float gap = px(12);
   const float width = std::min((ImGui::GetContentRegionAvail().x - 2 * gap) / 3, px(240)) / theme::scale();
   for (int i = 0; i < 3; ++i) {
     if (i > 0) ImGui::SameLine(0, gap);
-    const bool selected = static_cast<int>(current) == i;
-    if (w::big_button(kPresets[i], selected ? w::Kind::Primary : w::Kind::Quiet, true, width)) {
-      if (i == static_cast<int>(app::Preset::Custom)) {
+    const bool selected = current == shown[i];
+    if (w::big_button(app::preset_name(shown[i]), selected ? w::Kind::Primary : w::Kind::Quiet, true, width)) {
+      if (shown[i] == app::Preset::Custom) {
         page_ = Page::Game;
         focus_page_ = true;
       } else {
-        app::apply_preset(static_cast<app::Preset>(i), &settings_);
+        app::apply_preset_here(shown[i], &settings_);
       }
     }
   }

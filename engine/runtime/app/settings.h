@@ -46,6 +46,10 @@ struct Settings {
   // limit: set when the graphics card was measured not to keep up (and
   // lowered again if it still does not).
   u32 auto_resolution_limit = 0;
+  // The computer these settings were last adapted to (app::PcEstimate::id:
+  // its graphics card, or "Steam Deck"); on another one they are adapted at
+  // start (app::adapt_to_this_pc). "" before 1.2.
+  std::string adapted_to;
   bool vsync = true;
   Pacing even_pacing = Pacing::Auto;  // show each frame at the game's next retrace (even, for FreeSync/G-Sync)
   // Without a variable refresh rate, a display whose rate is no multiple of

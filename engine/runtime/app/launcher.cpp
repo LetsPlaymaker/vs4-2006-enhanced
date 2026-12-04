@@ -9,6 +9,7 @@
 #include <exception>
 #include <chrono>
 #include <cstdio>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -24,7 +25,7 @@
 
 #include "app/hang_watch.h"
 #include "app/paths.h"
-#include "app/presets.h"
+#include "app/this_pc.h"
 #include "app/refresh.h"
 #include "app/settings.h"
 #include "audio/wav.h"
@@ -40,8 +41,10 @@
 #include "os/display.h"
 #include "os/notice.h"
 #include "os/printf.h"
+#include "os/profiler.h"
 #include "os/reboot.h"
 #include "os/thread_priority.h"
+#include "os/thread_stats.h"
 #include "os/verbose.h"
 #include "ppc/hooks.h"
 #include "ppc/trace.h"
@@ -51,6 +54,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "app/benchmark.h"
 #include "app/menu.h"
 #include "app/profiler.h"
 #include "audio/host.h"
@@ -64,6 +68,84 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// user/tuning.txt (for tests; no file, the defaults): lines "key = value",
+//   cores = auto | own | shared   the game's threads on a core of their own
+//   wake  = auto | batched | each  how often the game wakes the graphics decoder
+void read_tuning(const fs::path& path) {
+  std::FILE* in = os::fopen_utf8(os::utf8(path), "r");
+  if (!in) return;
+  char line[128];
+  while (std::fgets(line, sizeof line, in)) {
+    char key[32] = {}, value[32] = {};
+    if (std::sscanf(line, " %31[a-z] = %31[a-z]", key, value) != 2) continue;
+    const std::string k = key, v = value;
+    const int mode = v == "auto" ? -1 : (v == "own" || v == "batched") ? 1 : (v == "shared" || v == "each") ? 0 : -2;
+    if (mode == -2) {
+      std::fprintf(stderr, "[tuning] %s: \"%s\" not understood\n", key, value);
+      continue;
+    }
+    if (k == "cores") os::set_core_placement(mode);
+    else if (k == "wake") gx::Gpu::set_batched_wakes(mode);
+    else continue;
+    std::fprintf(stderr, "[tuning] %s = %s (user/tuning.txt)\n", key, value);
+  }
+  std::fclose(in);
+}
+
+// A quick look at what this computer (and its system: Windows or Proton)
+// charges for the things the game does all the time: a clock read (every
+// read of the game's time base), waking another thread and being woken back
+// (the graphics decoder), and plain arithmetic (the processor's own speed).
+// Measured once at start, ~40 ms; for the log, to compare machines.
+std::string probe_system() {
+  using clock = std::chrono::steady_clock;
+  auto us_since = [](clock::time_point t) { return std::chrono::duration<double, std::micro>(clock::now() - t).count(); };
+
+  constexpr int kReads = 100000;
+  auto t = clock::now();
+  long long sink = 0;
+  for (int i = 0; i < kReads; ++i) sink += clock::now().time_since_epoch().count() & 1;
+  const double read_ns = us_since(t) * 1000.0 / kReads;
+
+  constexpr int kTrips = 2000;
+  std::mutex m;
+  std::condition_variable cv;
+  int turn = 0;  // even: the other thread's, odd: this one's
+  std::thread other([&] {
+    for (int i = 0; i < kTrips; ++i) {
+      std::unique_lock lock(m);
+      cv.wait(lock, [&] { return turn == 2 * i + 1; });
+      ++turn;
+      cv.notify_all();
+    }
+  });
+  t = clock::now();
+  for (int i = 0; i < kTrips; ++i) {
+    std::unique_lock lock(m);
+    ++turn;
+    cv.notify_all();
+    cv.wait(lock, [&] { return turn == 2 * i + 2; });
+  }
+  const double trip_us = us_since(t) / kTrips;
+  other.join();
+
+  // Integer and floating-point work, as the translated game code does.
+  t = clock::now();
+  unsigned x = 2463534242u;
+  float f = 1.0f;
+  for (int i = 0; i < 20000000; ++i) {
+    x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+    f = f * 0.999999f + static_cast<float>(x & 0xFF) * 1e-6f;
+  }
+  const double compute_ms = us_since(t) / 1000.0;
+  sink += x + static_cast<long long>(f);
+
+  char text[200];
+  std::snprintf(text, sizeof(text), "clock read %.0f ns, thread wake and back %.1f us, arithmetic %.1f ms%s", read_ns,
+                trip_us, compute_ms, sink == 42 ? " " : "");
+  return text;
+}
+
 // The version and the commit it was built from: "1.0.4 (2cd29b2)" ("+" after
 // the commit: with changes not committed), or the version alone.
 std::string version_text() {
@@ -75,11 +157,13 @@ constexpr const char* kUsage =
     "usage: %s [--iso PATH] [--data-dir PATH] [--timeout SECONDS] [--status SECONDS]\n"
     "          [--fullscreen | --windowed] [--window-mode borderless|fullscreen]\n"
     "          [--aspect auto|4:3|16:9|16:10|21:9] [--resolution auto|1-8]\n"
-    "          [--preset recommended|original] [--set KEY=VALUE]...\n"
+    "          [--preset recommended|original|steamdeck] [--set KEY=VALUE]...\n"
     "          [--headless] [--no-video] [--screenshot FRAME]... [--screenshot-every N] [--efb-dump FRAME]...\n"
     "          [--input SCRIPT] [--input-file PATH] [--free-play] [--test-menu]\n"
     "          [--no-audio] [--volume PERCENT] [--audio-dump PATH] [--game-log]\n"
     "          [--cabinet 1-4] [--lan] [--profile-overlay] [--verbose]\n"
+    "          [--benchmark SECONDS] [--warmup SECONDS] [--load-state PATH] [--save-state-at FRAME]\n"
+    "          [--speed RATE] [--bench-label TEXT] [--bench-csv PATH]\n"
     "          [--version] [--help]\n";
 
 // --help: what the options do, and the exit codes (for a launcher of one's
@@ -92,13 +176,20 @@ constexpr const char* kHelp =
     "  --fullscreen, --windowed, --window-mode borderless|fullscreen\n"
     "                       full screen or a window; how full screen is shown\n"
     "  --resolution auto|1-8  how sharply the game draws (times 640x528; --scale is the same)\n"
-    "  --preset recommended|original  that preset's settings\n"
+    "  --preset recommended|original|steamdeck  that preset's settings\n"
     "  --set KEY=VALUE      any setting of the settings file, e.g. --set camera_distance=1.25;\n"
     "                       SECTION.KEY where a name is in two sections\n"
     "  The settings given here are for this start only: the settings file keeps its own\n"
     "  (changes made in the menu are saved). They apply after the file, in this order:\n"
     "  --preset, --set, then the others.\n"
     "  --version            the version, and the game's ID\n"
+    "\n"
+    "  --benchmark SECONDS  measures that long (after --warmup, 5 s by default), writes\n"
+    "                       benchmark.txt into the data folder, then quits\n"
+    "  --load-state PATH    starts from that save state (the same scene every run)\n"
+    "  --save-state-at FRAME  saves a state at that frame (into the data folder)\n"
+    "  --speed RATE         runs the game's clock RATE times real time (with --no-audio)\n"
+    "  --bench-label TEXT, --bench-csv PATH  a name for the run; a table to add a line to\n"
     "\n"
     "exit codes: 0 ended normally, 1 another problem (see the message), 2 a wrong command\n"
     "line, 3 no disc image found, 4 the image is not this game or not its supported\n"
@@ -151,6 +242,11 @@ struct Options {
   std::optional<int> volume;
   std::optional<int> cabinet;
   std::optional<bool> lan;
+  // The benchmark (app/benchmark.h) and its save state.
+  double benchmark_s = 0, warmup_s = 5, speed = 0;
+  bool profile = false;  // --profile: samples the threads while the benchmark measures
+  std::string load_state, bench_label, bench_csv;
+  std::optional<u64> save_state_at;
 };
 
 // Returns 0 to go on, -1 to end at once (--help), or an exit code.
@@ -202,11 +298,11 @@ int parse_options(const std::vector<std::string>& args, Options& o) {
       o.window_mode = v == "fullscreen" ? WindowMode::Fullscreen : WindowMode::Borderless;
     } else if (a == "--preset" && has_value) {
       const std::string v = argv[++i];
-      if (v != "recommended" && v != "original") {
-        std::fprintf(stderr, "preset %s: give recommended or original\n", v.c_str());
+      if (v != "recommended" && v != "original" && v != "steamdeck") {
+        std::fprintf(stderr, "preset %s: give recommended, original or steamdeck\n", v.c_str());
         return 2;
       }
-      o.preset = v == "original" ? Preset::Original : Preset::Recommended;
+      o.preset = v == "original" ? Preset::Original : v == "steamdeck" ? Preset::SteamDeck : Preset::Recommended;
     } else if (a == "--set" && has_value) {
       // Checked now (a wrong key ends the start at once); applied with the
       // settings.
@@ -222,6 +318,14 @@ int parse_options(const std::vector<std::string>& args, Options& o) {
     else if (a == "--efb-dump" && has_value) o.efb_dumps.insert(std::strtoull(argv[++i], nullptr, 10));
     else if (a == "--profile-overlay") o.profile_overlay = true;
     else if (a == "--headless") o.headless = true;
+    else if (a == "--benchmark" && has_value) o.benchmark_s = std::atof(argv[++i]);
+    else if (a == "--warmup" && has_value) o.warmup_s = std::atof(argv[++i]);
+    else if (a == "--speed" && has_value) o.speed = std::atof(argv[++i]);
+    else if (a == "--load-state" && has_value) o.load_state = argv[++i];
+    else if (a == "--save-state-at" && has_value) o.save_state_at = std::strtoull(argv[++i], nullptr, 10);
+    else if (a == "--bench-label" && has_value) o.bench_label = argv[++i];
+    else if (a == "--bench-csv" && has_value) o.bench_csv = argv[++i];
+    else if (a == "--profile") o.profile = true;
     else if (a == "--test-menu") o.test_menu = true;
     else if (a == "--no-video") o.use_video = false;
     else if (a == "--fullscreen") o.fullscreen = true;
@@ -271,13 +375,13 @@ int parse_options(const std::vector<std::string>& args, Options& o) {
 }
 
 void apply_options(const Options& o, Settings& s) {
-  if (o.preset) apply_preset(*o.preset, &s);
+  if (o.preset) apply_preset_here(*o.preset, &s);
   for (const std::string& set : o.sets) {
     std::string error;
     if (!set_setting(set, &s, &error)) std::fprintf(stderr, "[settings] %s\n", error.c_str());
   }
   if (o.preset || !o.sets.empty()) {
-    std::string what = o.preset ? std::string("preset ") + (*o.preset == Preset::Original ? "original" : "recommended") : "";
+    std::string what = o.preset ? std::string("preset ") + preset_name(*o.preset) : "";
     for (const std::string& set : o.sets) what += (what.empty() ? "" : ", ") + set;
     std::fprintf(stderr, "[settings] for this start: %s\n", what.c_str());
   }
@@ -383,6 +487,7 @@ RefreshFacts refresh_facts(SDL_Window* window, void* native_window, MeasuredRefr
     SDL_free(modes);
   }
   f.vrr_capable = native_window && os::display_supports_vrr(native_window);
+  f.steam_deck = os::steam_deck();
   return f;
 }
 
@@ -587,6 +692,9 @@ void measure_refresh(void* window, const std::atomic<unsigned long long>* shown)
     os::DisplayMode mode;
     if (!window || !os::window_display_mode(window, &mode)) return done(kRefreshUnknown);
     if (mode.hz <= 75) return done(kRefreshFixed);  // at 60 Hz the two look alike, and need nothing
+    // Under Wine (Proton, the Steam Deck) the retraces waited for are only
+    // estimated: what it measures says nothing about the display.
+    if (os::under_wine()) return done(kRefreshUnknown);
     const auto start = std::chrono::steady_clock::now();
     const unsigned long long shown_before = shown->load();
     const bool in_front = g_window_in_front.load();
@@ -841,7 +949,7 @@ int run(const Game& game, int argc, char** argv) {
 #endif
   // With a window the game runs until it is closed; otherwise for 20 seconds.
   const bool windowed = o.use_video && !o.headless;
-  if (o.timeout_s < 0) o.timeout_s = windowed ? 0 : 20;
+  if (o.timeout_s < 0) o.timeout_s = o.benchmark_s > 0 ? static_cast<int>(o.warmup_s + o.benchmark_s) + 180 : windowed ? 0 : 20;
   // Started by the VS4 v.2006 Enhanced launcher (it sets VS4E_LAUNCHER): the player has
   // no command line, so the messages point at the launcher instead.
   const bool from_launcher = std::getenv("VS4E_LAUNCHER") != nullptr;
@@ -858,6 +966,7 @@ int run(const Game& game, int argc, char** argv) {
                         kExitFolderInUse);
   }
   keep_driver_cache_in(user_dir);
+  read_tuning(user_dir / "tuning.txt");
   if (o.image.empty()) o.image = find_image(game, user_dir);
   if (o.image.empty()) {
     if (from_launcher)
@@ -878,8 +987,10 @@ int run(const Game& game, int argc, char** argv) {
   const std::string settings_path = os::utf8(user_dir / game.settings_file);
   static Settings file_settings;
   static std::string settings_problem;
-  // A first start: the game's recommended settings, when it has presets.
-  if (game.presets && !fs::exists(os::utf8_path(settings_path))) apply_preset(Preset::Recommended, &file_settings);
+  // A first start: this PC's preset (Recommended, Steam Deck), when the game
+  // has presets.
+  const bool first_start = !fs::exists(os::utf8_path(settings_path));
+  if (game.presets && first_start) apply_first_start_preset(&file_settings);
   if (!load_settings(settings_path, &file_settings, &error)) {
     // Kept aside, not overwritten by the next save: the player can fix it.
     std::error_code ec;
@@ -895,6 +1006,18 @@ int run(const Game& game, int argc, char** argv) {
     settings_problem = error;
   }
   if (!settings_problem.empty()) std::fprintf(stderr, "[settings] %s\n", settings_problem.c_str());
+  // Made on another computer (copied, as from a PC to a Steam Deck): adapted
+  // to this one, and saved so (the launcher does the same when it starts).
+  if (game.presets && !first_start && settings_problem.empty()) {
+    const std::string adapted_before = file_settings.adapted_to;
+    const std::string adapted = adapt_to_this_pc(&file_settings);
+    if (!adapted.empty()) std::fprintf(stderr, "[settings] %s\n", adapted.c_str());
+    if (file_settings.adapted_to != adapted_before) {
+      std::string why;
+      if (!save_settings(settings_path, file_settings, &why, settings_parts(game)))
+        std::fprintf(stderr, "[settings] not saved: %s\n", why.c_str());
+    }
+  }
   static Settings settings = file_settings;
   apply_options(o, settings);
   static const Settings start_settings = settings;
@@ -937,6 +1060,7 @@ int run(const Game& game, int argc, char** argv) {
   machine.game_state = game.save_state;
   if (game.save_state_ready) machine.state_ready = [&game] { return game.save_state_ready(machine.base()); };
   save_states::attach(&machine, os::utf8(user_dir / "savestate.bin"));
+  if (!o.load_state.empty()) save_states::request_load(o.load_state);
   machine.install(*game.module);
   if (game.set_free_play) game.set_free_play(machine.base(), settings.free_play);
   if (game.set_edited_data) game.set_edited_data(machine.base(), os::utf8(user_dir), settings.edited_data);
@@ -974,6 +1098,9 @@ int run(const Game& game, int argc, char** argv) {
     }
     g_audio_dump = &wav;
   }
+  // The audio mixing (the AX command lists) beside the game's thread, as the
+  // console's DSP: on a Steam Deck ~1 ms of each frame off that thread.
+  machine.hardware().device<hw::DspDevice>()->set_threaded_ucode(true);
   machine.hardware().device<hw::DspDevice>()->set_audio_sink([](const s16* samples, u32 frames, u32 rate) {
 #ifdef VS4E_VIDEO
     if (g_audio_out) g_audio_out->push(samples, frames, rate);
@@ -1006,6 +1133,14 @@ int run(const Game& game, int argc, char** argv) {
                  static_cast<double>(g_render_ns.load()) * 1e-9, static_cast<double>(g_wait_ns.load()) * 1e-9,
                  static_cast<unsigned long long>(machine.exceptions_delivered()),
                  static_cast<unsigned long long>(machine.exception_returns()));
+    std::fprintf(out,
+                 "  threads: %llu switches between the game's threads; gx decoding woken %llu times (%llu as the game waited), "
+                 "waited for %llu times; the game read its clock %llu times\n",
+                 static_cast<unsigned long long>(machine.threads().switches()),
+                 static_cast<unsigned long long>(machine.gpu().decoder_wakes()),
+                 static_cast<unsigned long long>(machine.gpu().decoder_kicks()),
+                 static_cast<unsigned long long>(machine.gpu().decoder_drains()),
+                 static_cast<unsigned long long>(machine.hardware().guest_clock_reads()));
 #ifdef VS4E_VIDEO
     if (g_audio_out)
       std::fprintf(out, "  audio: queue %.0f ms (target %.0f), %llu underruns, %llu overflows, %llu resyncs\n",
@@ -1092,13 +1227,43 @@ int run(const Game& game, int argc, char** argv) {
       SDL_ShowWindow(window);
     }
     static video::Renderer renderer;
+    {
+      // Vulkan; Direct3D 12 only when it cannot be had, or asked for with
+      // VS4E_GRAPHICS_API=direct3d12 (in development: SDL's Direct3D 12
+      // backend makes a uniform buffer for every ~18 of the TEV uniform
+      // pushes, thousands a frame, and its allocation fails after a few
+      // frames; the frame's uniforms in one buffer will fix it).
+      const char* env = std::getenv("VS4E_GRAPHICS_API");
+      const bool d3d = env && std::string(env) == "direct3d12";
+      renderer.set_graphics_api(d3d ? video::GraphicsApi::Direct3D12 : video::GraphicsApi::Vulkan);
+      renderer.set_shader_cache(os::utf8(user_dir / "shader-cache"));
+    }
     if (!renderer.init(window, internal_scale(settings.internal_resolution, 0, settings.supersampling, auto_limit(settings, game)), &error)) {
       return start_failed("The game cannot draw: " + error +
                           "\n\nVS4 v.2006 Enhanced needs a graphics card and driver with Vulkan (Windows and Linux) or Metal "
                           "(macOS). Updating the graphics driver often helps.",
                           kExitNoGraphics);
     }
+    const std::string probe = probe_system();  // before the shaders keep the processor busy
+    {
+      // Every pipeline the game is known to need, made now rather than in the
+      // middle of a match (a first use can stall a frame by 100 ms).
+      const auto start = std::chrono::steady_clock::now();
+      const u32 made = renderer.prebuild_pipelines(os::utf8(executable_dir() / "pipelines.txt"),
+                                                   os::utf8(user_dir / "pipelines.txt"));
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      std::printf("  pipelines: %u made ahead (%.0f ms)\n", made, ms);
+      if (const char* c = std::getenv("VS4E_COLLECT_TEV"); c && *c && *c != '0')
+        renderer.collect_tev_configs(os::utf8(user_dir / "tev_configs.txt"));
+      renderer.start_specialised_shaders(os::utf8(executable_dir() / "tev_configs.txt"));
+    }
     std::printf("  video:  %s%s\n", renderer.driver(), o.headless ? ", headless" : "");
+    std::printf("  system: %s (%u logical processors), %s%s%s; preset for it: %s\n", os::processor_name().c_str(),
+                os::logical_processors(), os::graphics_card_name().c_str(), os::steam_deck() ? ", Steam Deck" : "",
+                os::under_wine() ? ", Wine/Proton" : "", preset_name(machine_preset(this_pc())));
+    std::printf("  probe:  %s\n", probe.c_str());
+    std::printf("  cores:  %s; graphics decoder woken: %s\n", os::core_placement_text().c_str(),
+                machine.gpu().wake_text());
     std::fflush(stdout);
 
     // The player's controls, sound and menu (not when headless: scripted
@@ -1134,11 +1299,60 @@ int run(const Game& game, int argc, char** argv) {
     }
     std::fflush(stdout);
 
+    // The specialised shaders made before the game starts, the player
+    // waiting (a card with a bar from 0.3 s on): from the first frame the
+    // game draws at its best, no ubershader while they are made beside it.
+    // The first start makes them all (on a Steam Deck about half a minute);
+    // later starts take them from the driver's cache on disk, in seconds.
+    if (use_menu) {
+      const u32 total = renderer.specialised_pending();
+      if (total) {
+        renderer.hurry_specialised_shaders(true);
+        const auto start = std::chrono::steady_clock::now();
+        MenuModel waiting;
+        waiting.title = game.title;
+        waiting.settings = &settings;
+        for (u32 pending = total; pending;) {
+          SDL_Event e;
+          while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT) os::end_process(0);
+            // The controllers connected at the start come as events too: not
+            // dropped here, or none is opened until it is plugged in again
+            // (first start on the Steam Deck: no controls until a restart).
+            if (use_input && (e.type == SDL_EVENT_JOYSTICK_ADDED || e.type == SDL_EVENT_JOYSTICK_REMOVED))
+              host_input.handle_event(e);
+          }
+          if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(300)) {
+            const u32 done = total - pending;
+            menu.set_prompt("Preparing the graphics for this computer",
+                            std::to_string(done) + " of " + std::to_string(total) +
+                                " shaders. The first start takes longest; later ones are quick.");
+            menu.set_progress(static_cast<float>(done) / static_cast<float>(total));
+            menu.update(waiting);
+            renderer.redraw();
+          }
+          SDL_Delay(16);
+          pending = renderer.specialised_pending();
+        }
+        renderer.hurry_specialised_shaders(false);
+        menu.set_prompt("", "");
+        menu.set_progress(-1);
+        std::printf("  shaders: %u made before the game started (%.1f s)\n", total,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        std::fflush(stdout);
+      }
+    }
+
     static video::FrameQueue queue;
     machine.gpu().set_output(&queue);
     watch_for_hangs();  // once: the loop below never ends, it quits or restarts
+    // VS4E_PROFILE=START,SECONDS (e.g. as a Steam launch option): where the
+    // processor's time goes, into the log, the raw samples to user/profile_raw.txt.
+    // Or the file user/profile.txt (no launch option needed).
+    os::start_profiler_from_env(os::utf8(user_dir / "profile_raw.txt"), os::utf8(user_dir / "profile.txt"));
     std::thread([] {
       os::set_interactive_thread();
+      os::name_this_thread("game");
       os::prepare_thread_for_crashes();  // as for the game's other threads
       machine.run();
       std::fprintf(stderr, "[vs4e] entry point returned\n");
@@ -1184,6 +1398,12 @@ int run(const Game& game, int argc, char** argv) {
     std::optional<RefreshFacts> refresh_facts_seen;  // at the decision
     int refresh_logged = kRefreshPending;
     bool refresh_switch_failed = false;
+    // Measurements after one counted: a few, then none until the window mode
+    // changes. Each opens the graphics driver's display outputs and waits
+    // for 120 of their refreshes on a thread of its own, which, every 10
+    // seconds through a whole match, could stall a frame now and then.
+    int refresh_rechecks = 0;
+    constexpr int kRefreshRechecks = 3;
     auto exclusive_full_screen = [&] { return settings.fullscreen && settings.window_mode == WindowMode::Fullscreen; };
     // The rate chosen goes to the full screen mode in window mode
     // "fullscreen", else to the desktop; none (turned off): set back.
@@ -1197,6 +1417,8 @@ int run(const Game& game, int argc, char** argv) {
         to = choose_refresh(f, settings.even_pacing, settings.match_refresh_rate).switch_to;
       }
       set_fullscreen_mode(window, exclusive, to);
+      refresh_rechecks = 0;
+      if (first_shown) next_refresh_measure = std::chrono::steady_clock::now() + std::chrono::seconds(3);
       if (!to) restore_refresh_rate();
       else if (!exclusive && !switch_desktop_rate(native_window, to) && !refresh_switch_failed) {
         refresh_switch_failed = true;
@@ -1262,11 +1484,12 @@ int run(const Game& game, int argc, char** argv) {
       // Linked: what the game asks for to stay in step with the host (most
       // 0.2% off real time), never the display's.
       const bool linked = machine.network().linked();
-      const double rate = linked ? std::clamp(hw::g_link_clock_rate.load(std::memory_order_relaxed), 0.997, 1.003)
-                                 : display_clock_rate(window, settings.vsync);
+      const double rate = linked      ? std::clamp(hw::g_link_clock_rate.load(std::memory_order_relaxed), 0.997, 1.003)
+                          : o.speed > 0 ? o.speed  // --speed
+                                        : display_clock_rate(window, settings.vsync);
       if (std::fabs(rate - machine.hardware().clock_rate()) < 1e-7) return;
-      machine.hardware().set_clock_rate(rate);
-      if (linked) return;
+      machine.hardware().set_clock_rate(rate, o.speed > 0);
+      if (linked || o.speed > 0) return;
       const SDL_DisplayMode* mode = window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)) : nullptr;
       std::fprintf(stderr, "[video] the game's clock runs at %.3f%% to match the display (%d/%d, %.3f Hz)\n",
                    rate * 100.0, mode ? mode->refresh_rate_numerator : 0, mode ? mode->refresh_rate_denominator : 0,
@@ -1275,6 +1498,11 @@ int run(const Game& game, int argc, char** argv) {
 
     const fs::path shot_dir = user_dir / "screenshots";
     bool shot_requested = false;
+    // The benchmark (--benchmark): from the first frame after the state was
+    // loaded (--load-state), or the first frame.
+    os::name_this_thread("renderer");
+    std::optional<Benchmark> bench;
+    if (o.benchmark_s > 0) bench.emplace(o.warmup_s, o.benchmark_s);
     bool cursor_hidden = false;
     auto last_present = std::chrono::steady_clock::now();
     bool pause_pressed = false;  // paused with the pause control
@@ -1323,14 +1551,16 @@ int run(const Game& game, int argc, char** argv) {
       if (use_menu) menu.set_profiler_overlay(profiler_overlay);
     };
     auto next_performance_status = std::chrono::steady_clock::now();
-    // Auto's resolution follows the graphics card: when it was a frame behind
-    // in more than a fifth of the frames in two 10 s spans of play in a row
-    // (one alone may be a scene loading), one step lower (not below 2x), kept for the next starts (auto_resolution_limit).
+    // Auto's resolution follows the graphics card: when frames were missed
+    // while it was behind (1 retrace in 20 of a 10 s span of play, or 1 in 50
+    // in two spans in a row), one step lower (not below 2x; with
+    // supersampling, 2 x 2x), kept for the next starts (auto_resolution_limit).
     // VS4E_LOG_GPU_LOAD=1 logs each 10 s (and measures without a window too).
     const bool log_gpu_load = std::getenv("VS4E_LOG_GPU_LOAD") != nullptr;
     video::Renderer::GpuLoad load_from;
     double load_seconds = 0;
-    int load_over = 0;  // spans in a row over a fifth
+    int load_over = 0;  // spans in a row with frames missed
+    u64 load_retraces_from = 0;  // the retrace count at the span's start
     const auto load_start = std::chrono::steady_clock::now();
     auto load_last = load_start;
     // Even frame pacing: the retraces that say when to show each frame, and
@@ -1565,8 +1795,10 @@ int run(const Game& game, int argc, char** argv) {
         }
         const int refresh = g_refresh.load();
         if (first_shown && refresh != kRefreshUnknown && !g_refresh_measuring.load() &&
-            g_window_in_front.load(std::memory_order_relaxed) && last_present >= next_refresh_measure) {
+            g_window_in_front.load(std::memory_order_relaxed) && last_present >= next_refresh_measure &&
+            refresh_rechecks < kRefreshRechecks) {
           next_refresh_measure = last_present + std::chrono::seconds(refresh == kRefreshPending ? 5 : 10);
+          if (refresh != kRefreshPending) ++refresh_rechecks;
           measure_refresh(native_window, &g_rendered);
         }
         if (refresh != refresh_logged && refresh != kRefreshPending) {
@@ -1612,24 +1844,41 @@ int run(const Game& game, int argc, char** argv) {
           if (load_seconds >= 10) {
             const video::Renderer::GpuLoad load = renderer.gpu_load();
             const u64 frames = load.frames - load_from.frames, behind = load.behind - load_from.behind;
+            const u64 retraces = load_retraces_from && info.retrace > load_retraces_from ? info.retrace - load_retraces_from : 0;
+            const u64 missed = retraces > frames ? retraces - frames : 0;
             const u32 scale = renderer.scale();
             if (log_gpu_load)
-              std::fprintf(stderr, "[video] gpu load at %ux: behind in %llu of %llu frames\n", scale,
-                           static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames));
-            load_over = frames && behind * 5 > frames ? load_over + 1 : 0;
-            if (settings.internal_resolution == 0 && now - load_start > std::chrono::seconds(20) && load_over >= 2 &&
-                scale > 2 && !settings.supersampling) {
+              std::fprintf(stderr, "[video] gpu load at %ux: behind in %llu of %llu frames, %llu of %llu retraces missed\n",
+                           scale, static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames),
+                           static_cast<unsigned long long>(missed), static_cast<unsigned long long>(retraces));
+            // Frames missed (the game plays in slow motion: it waits for the
+            // graphics card rather than drop frames) while the card was behind:
+            // 1 in 20 of a span's retraces, or 1 in 50 in two spans in a row.
+            // Behind alone says only that it was still drawing the frame
+            // before (at 4x a fast card is so in a third of the frames, at
+            // full speed): it held the game up when frames were missed too.
+            const bool gpu_bound = frames && behind * 3 > frames;
+            load_over = gpu_bound && missed * 50 > retraces ? load_over + 1 : 0;
+            const bool overloaded = gpu_bound && (missed * 20 > retraces || load_over >= 2);
+            // With supersampling the scale is twice the one chosen: one step
+            // of that lower (2 x 2x at the least).
+            const u32 chosen = settings.supersampling ? scale / 2 : scale;
+            if (settings.internal_resolution == 0 && now - load_start > std::chrono::seconds(20) && overloaded &&
+                chosen > 1u) {
               load_over = 0;
-              settings.auto_resolution_limit = scale - 1;
-              std::fprintf(stderr, "[video] the graphics card was behind in %llu of %llu frames at %ux: Auto now goes up to %ux\n",
-                           static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames), scale, scale - 1);
+              settings.auto_resolution_limit = chosen - 1;
+              const u32 lowered = settings.supersampling ? 2 * (chosen - 1) : chosen - 1;
+              std::fprintf(stderr, "[video] the graphics card was behind in %llu of %llu frames at %ux: Auto now goes up to %ux%s\n",
+                           static_cast<unsigned long long>(behind), static_cast<unsigned long long>(frames), scale,
+                           chosen - 1, settings.supersampling ? " (supersampled)" : "");
               if (use_menu)
-                menu.notify("Resolution lowered to " + std::to_string(scale - 1) +
+                menu.notify("Resolution lowered to " + std::to_string(lowered) +
                                 "x: the graphics card did not keep up (Video page, Resolution).",
                             NoticeKind::Info);
               apply_settings();
             }
             load_from = renderer.gpu_load();
+            load_retraces_from = info.retrace;
             load_seconds = 0;
           }
         } else {
@@ -1644,6 +1893,106 @@ int run(const Game& game, int argc, char** argv) {
         info.texture_bytes = renderer.live_texture_bytes();
         profiler.on_frame(info);
         model.profile = profiler.live();
+        if (o.save_state_at && number == *o.save_state_at) save_states::request_save();
+        {
+          // Seconds of play with clearly fewer frames than retraces, in the log.
+          static PlayLog play_log;
+          Benchmark::Frame pf;
+          pf.present_ns = info.present_ns;
+          pf.finished_ns = info.finished_ns;
+          pf.idle_ns = info.idle_ns;
+          pf.wait_ns = info.wait_ns;
+          pf.render_ns = render_ns;
+          PlayLog::Sample ps;
+          ps.retraces = info.retrace;
+          ps.gpu_behind = renderer.gpu_load().behind;
+          ps.pipelines = info.pipelines;
+          ps.audio_underruns = info.audio_underruns;
+          ps.active = info.active;
+          if (const std::string line = play_log.on_frame(pf, ps); !line.empty()) std::fprintf(stderr, "%s\n", line.c_str());
+        }
+        if (bench) {
+          if (!bench->begun()) {
+            if (o.load_state.empty() || save_states::loads() > 0) {
+              bench->begin(info.present_ns);
+              if (o.profile) {
+                // From the measuring's start (after the warm-up) to its end.
+                std::thread([warmup = o.warmup_s, seconds = o.benchmark_s, raw = os::utf8(user_dir / "profile_raw.txt")] {
+                  std::this_thread::sleep_for(std::chrono::duration<double>(warmup));
+                  os::start_profiler(seconds, raw);
+                }).detach();
+              }
+              std::fprintf(stderr, "[bench] warm-up %.0f s, then measuring %.0f s\n", o.warmup_s, o.benchmark_s);
+            } else if (!save_states::busy()) {
+              std::fprintf(stderr, "[bench] the save state %s was not loaded: no benchmark\n", o.load_state.c_str());
+              stop_outputs();
+              os::end_process(1);
+            }
+          }
+          Benchmark::Counters c;
+          c.retraces = info.retrace;
+          c.draws = machine.gpu().draws();
+          c.vertices = counters.vertices.load(std::memory_order_relaxed);
+          c.draw_ns = counters.draw_ns.load(std::memory_order_relaxed);
+          c.state_ns = counters.state_ns.load(std::memory_order_relaxed);
+          c.texture_ns = counters.texture_ns.load(std::memory_order_relaxed);
+          c.transform_ns = counters.transform_ns.load(std::memory_order_relaxed);
+          const video::Renderer::GpuLoad gpu = renderer.gpu_load();
+          c.gpu_frames = gpu.frames;
+          c.gpu_behind = gpu.behind;
+          Benchmark::Frame bf;
+          bf.present_ns = info.present_ns;
+          bf.finished_ns = info.finished_ns;
+          bf.idle_ns = info.idle_ns;
+          bf.wait_ns = info.wait_ns;
+          bf.render_ns = render_ns;
+          bf.number = number;
+          bf.pipelines = info.pipelines;
+          bf.textures = info.textures;
+          if (bench->on_frame(bf, c)) {
+            const video::Renderer::SpecStats spec = renderer.spec_stats();
+            std::fprintf(stderr, "[video] specialised TEV shaders: %.1f%% of %llu draws, %u pipelines\n",
+                         spec.draws ? 100.0 * static_cast<double>(spec.specialised) / static_cast<double>(spec.draws) : 0.0,
+                         static_cast<unsigned long long>(spec.draws), spec.ready);
+            Benchmark::Setup setup;
+            setup.label = o.bench_label;
+            setup.version = version_text();
+            setup.processor = os::processor_name();
+            setup.logical_processors = os::logical_processors();
+            setup.graphics_card = os::graphics_card_name();
+            setup.driver = renderer.driver();
+            setup.scale = renderer.scale();
+            setup.width = frame->efb_width * setup.scale;
+            setup.height = gx::kEfbHeight * setup.scale;
+            setup.speed = o.speed > 0 ? o.speed : 1.0;
+            const std::string text = bench->report(setup);
+            std::printf("%s", text.c_str());
+            std::fflush(stdout);
+            std::string why;
+            if (!os::write_file_atomically(os::utf8(user_dir / "benchmark.txt"), text.data(), text.size(), &why))
+              std::fprintf(stderr, "[bench] benchmark.txt not written: %s\n", why.c_str());
+            const std::string frames = bench->frames_csv();
+            if (!os::write_file_atomically(os::utf8(user_dir / "frames.csv"), frames.data(), frames.size(), &why))
+              std::fprintf(stderr, "[bench] frames.csv not written: %s\n", why.c_str());
+            if (!o.bench_csv.empty()) {
+              std::error_code ec;
+              const bool fresh = !fs::exists(os::utf8_path(o.bench_csv), ec);
+              if (std::FILE* csv = os::fopen_utf8(o.bench_csv, "ab")) {
+                if (fresh) std::fputs(Benchmark::csv_header().c_str(), csv);
+                std::fputs(bench->csv_line(setup).c_str(), csv);
+                std::fclose(csv);
+              } else {
+                std::fprintf(stderr, "[bench] %s not written\n", o.bench_csv.c_str());
+              }
+            }
+            // The profile (--profile) is printed after its sampling ends.
+            if (o.profile) {
+              std::this_thread::sleep_for(std::chrono::milliseconds(500));
+              while (os::profiler_running()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            quit("benchmark done");
+          }
+        }
       }
       queue.give_back(std::move(frame));
       if (dump_efb) save_efb_dump(shot_dir, number, efb_dump);

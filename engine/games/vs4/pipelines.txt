@@ -1,0 +1,39 @@
+# Virtua Striker 4's graphics pipelines (video::Renderer::prebuild_pipelines): made
+# when the game starts, not at their first use in a match. Collected in play
+# (night and day matches, the attract mode); one key (gx::PipelineKey) a line.
+000000EC
+005FE493
+006F8082
+006F8083
+007F8209
+007F94D3
+008E8459
+009C8419
+009E8459
+00AE8459
+00CE8419
+00CE8459
+00DE8409
+00DE8413
+00DE8419
+00DE8421
+00DE8431
+00DE8459
+00EE8419
+00EE8459
+00FE8459
+018E8459
+019C8419
+019E8459
+01AE8459
+01CE8419
+01CE8459
+01DE8409
+01DE8413
+01DE8419
+01DE8421
+01DE8431
+01DE8459
+01EE8419
+01EE8459
+01FE8459

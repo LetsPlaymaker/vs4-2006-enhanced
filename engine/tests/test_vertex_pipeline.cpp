@@ -72,7 +72,8 @@ constexpr u32 kColorSize[8] = {2, 3, 4, 2, 3, 4, 4, 4};
 
 class Test {
  public:
-  explicit Test(u64 seed) : rng_{seed}, ram_(kRamSize) {
+  explicit Test(u64 seed, bool split = false) : rng_{seed}, ram_(kRamSize) {
+    if (split) frontend_.start_split();  // the vertex stage on its own thread
     // Arrays: every aligned word a modest float, so float attributes are
     // finite whatever the index; integer formats read their bytes.
     for (u32 a = kArrayBase; a < kArrayBase + 16 * kArraySize; a += 4) put32(a, std::bit_cast<u32>(rng_.real(-64, 64)));
@@ -103,14 +104,20 @@ class Test {
     bp(BP_COPY_Y_SCALE, 256);
     bp(BP_EFB_ADDR, 0x00F00000 >> 5);
     bp(BP_TRIGGER_EFB_COPY, 1u << 14);
+    frontend_.wait_for_vertex_stage();
     REQUIRE(!output_.frames.empty());
     const Frame& f = *output_.frames.back();
+    // The indices counted from the start of the vertices (each draw's count
+    // from its base vertex).
+    std::vector<u32> indices(f.indices.begin(), f.indices.end());
+    for (const DrawCmd& d : f.draws)
+      for (u32 i = d.first_index; i < d.first_index + d.index_count; ++i) indices[i] += d.base_vertex;
     Hash h;
-    h.add(f.vertices.data(), f.vertices.size() * sizeof(Vertex));
-    h.add(f.indices.data(), f.indices.size() * sizeof(f.indices[0]));
-    const u64 counts[2] = {f.vertices.size(), f.indices.size()};
+    h.add(f.vertices.data(), f.vertices.size());
+    h.add(indices.data(), indices.size() * sizeof(indices[0]));
+    const u64 counts[2] = {f.vertices.size() / sizeof(Vertex), f.indices.size()};
     h.add(counts, sizeof(counts));
-    vertices_ += f.vertices.size();
+    vertices_ += f.vertices.size() / sizeof(Vertex);
     return h.h;
   }
 
@@ -167,6 +174,7 @@ class Test {
         vertices += counts[d];
       }
       bp(BP_TRIGGER_EFB_COPY, 1u << 14);
+      frontend_.wait_for_vertex_stage();
       const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count();
       best = std::min(best, ns / static_cast<double>(vertices));
       for (auto& f : output_.frames) output_.spare.push_back(std::move(f));
@@ -366,9 +374,9 @@ class Test {
 
 }  // namespace
 
-// The hashes change only on purpose. Last: draws whose triangles are all
-// culled leave no vertices, and draws whose alpha test always passes test
-// depth early, without the test in the shader (2026-10-18).
+// The hashes change only on purpose. Last: draws with at most two texture
+// coordinates keep compact vertices (2026-11-30; with every draw's vertices
+// whole the hashes were the earlier ones).
 TEST_CASE("the vertex pipeline's output does not change") {
   const auto run = [](Test& t, u64* h) {
     h[0] = t.frame(600, 0);    // 4:3
@@ -390,15 +398,20 @@ TEST_CASE("the vertex pipeline's output does not change") {
 #if defined(__x86_64__) || defined(_M_X64)
   // On x86-64, bit for bit what it was (the floating-point results differ
   // on other CPUs, for example where the compiler fuses multiply-adds).
-  CHECK(h[0] == 0x25843781375B8E36ull);
-  CHECK(h[1] == 0x0885CA7572B84872ull);
-  CHECK(h[2] == 0xFCB3A7ED5E4B9D7Full);
-  CHECK(h[3] == 0x9B327121C4674E40ull);
-  CHECK(h[4] == 0x7BDDBBFA86390379ull);
-  CHECK(h[5] == 0x30536AB7D7B1B127ull);
+  CHECK(h[0] == 0xCD1174A0F428E2E9ull);
+  CHECK(h[1] == 0x5D8570EACF576B32ull);
+  CHECK(h[2] == 0x1308CD7EE468E9D8ull);
+  CHECK(h[3] == 0x5F289860BCB2B676ull);
+  CHECK(h[4] == 0x9B810A7AAD3C9D51ull);
+  CHECK(h[5] == 0x343093124CEAC6CFull);
 #else
   MESSAGE("bit-exact values are for x86-64 only; checked for determinism here");
 #endif
+  // With the vertex stage on a thread of its own (as VS4 runs it): the same.
+  Test split(20261015, true);
+  u64 h3[6];
+  run(split, h3);
+  for (int i = 0; i < 6; ++i) CHECK(h[i] == h3[i]);
 }
 
 // Not run by default: test_vertex_pipeline -tc=benchmark --no-skip

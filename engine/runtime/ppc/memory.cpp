@@ -242,7 +242,17 @@ u64 io_read(u32 addr, u32 size) {
   return g_hooks.mmio_read(addr, size);
 }
 
+GatherPipe g_gather_pipe;
+
 void io_write(u32 addr, u64 value, u32 size) {
+  if (is_gather_pipe(addr) && g_gather_pipe.burst) {
+    switch (size) {
+      case 1: gather_pipe_write(static_cast<u8>(value)); return;
+      case 2: gather_pipe_write(static_cast<u16>(value)); return;
+      case 4: gather_pipe_write(static_cast<u32>(value)); return;
+      default: gather_pipe_write(value); return;
+    }
+  }
   if (is_gather_pipe(addr)) {
     u8 bytes[8];
     for (u32 i = 0; i < size; ++i) bytes[i] = static_cast<u8>(value >> (8 * (size - 1 - i)));

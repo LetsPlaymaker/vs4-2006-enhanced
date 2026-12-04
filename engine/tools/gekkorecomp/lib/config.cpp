@@ -65,6 +65,7 @@ bool Config::load(const std::string& path, std::string* error) {
     sda2_base = v;
   }
   interrupt_checks = t["analysis"]["interrupt_checks"].value_or(interrupt_checks);
+  single_operands = t["analysis"]["single_operands"].value_or(single_operands);
   if (auto* arr = t["analysis"]["exception_return"].as_array()) {
     for (const auto& el : *arr) {
       const auto name = el.value<std::string>();

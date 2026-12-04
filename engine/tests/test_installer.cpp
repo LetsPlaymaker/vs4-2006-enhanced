@@ -7,6 +7,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <filesystem>
@@ -36,7 +37,9 @@
 #include <unistd.h>
 #endif
 
+#include "installer/fetch.h"
 #include "installer/installer.h"
+#include "miniz.h"
 #include "test_temp.h"
 
 namespace fs = std::filesystem;
@@ -216,6 +219,7 @@ TEST_CASE("a game built as a library is checked by the file next to it") {
   std::string error;
   REQUIRE_MESSAGE(installer::load_package(home, &p, &error), error);
   REQUIRE(p.game_library);
+  p.cpu.clear();  // as on a processor without AVX2 (load_package looks at this PC's)
   const installer::GameInfo& game = p.games[0];
   CHECK(installer::game_path(p, game) == home / "build" / "game" / "vs4e-game.dll");
   CHECK(installer::version_line(p, game) == "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P)");
@@ -226,6 +230,16 @@ TEST_CASE("a game built as a library is checked by the file next to it") {
   write(home / "build" / "game" / "vs4e-game.dll.version", "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P)\n");
   CHECK(installer::why_build(p, game).empty());
   CHECK(installer::built_version(p, game) == "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P)");
+  // Built for a processor level this PC hasn't (or not for the one it has).
+  write(home / "build" / "game" / "vs4e-game.dll.version",
+        "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P), cpu x86-64-v3\n");
+  CHECK(installer::why_build(p, game) == "it was built for another processor (x86-64-v3)");
+  p.cpu = "x86-64-v3";
+  CHECK(installer::version_line(p, game) == "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P), cpu x86-64-v3");
+  CHECK(installer::why_build(p, game).empty());
+  write(home / "build" / "game" / "vs4e-game.dll.version", "VS4 v.2006 Enhanced 1.0.0: Virtua Striker 4 Ver.2006 (GVSJ8P)\n");
+  CHECK(installer::why_build(p, game) == "it was built without this processor's AVX2 and FMA");
+  p.cpu.clear();
   write(home / "build" / "game" / "vs4e-game.dll.version", "VS4 v.2006 Enhanced 0.9.0: Virtua Striker 4 Ver.2006 (GVSJ8P)\n");
   CHECK(installer::why_build(p, game) == "it was built by VS4 v.2006 Enhanced 0.9.0, and this is VS4 v.2006 Enhanced 1.0.0");
 
@@ -236,7 +250,17 @@ TEST_CASE("a game built as a library is checked by the file next to it") {
   CHECK(installer::game_path(programs, programs.games[0]).filename() == "vs4e-game.exe");
 }
 
+// Windows' curl.exe and tar.exe, which Windows uses only when asked to (the
+// built-in download and unzip are the default there).
+struct SystemFetch {
+#ifdef _WIN32
+  SystemFetch() { _putenv_s("VS4E_SYSTEM_FETCH", "1"); }
+  ~SystemFetch() { _putenv_s("VS4E_SYSTEM_FETCH", ""); }
+#endif
+};
+
 TEST_CASE("a compiler download that cannot be resumed starts again from the beginning") {
+  SystemFetch system_fetch;
   // "abc", whose SHA-256 the error names: all of it came down.
   Server server("abc");
   const installer::Package p = downloading("download_restarted", server.url());
@@ -251,6 +275,7 @@ TEST_CASE("a compiler download that cannot be resumed starts again from the begi
 }
 
 TEST_CASE("a compiler download that fails otherwise is kept, to be resumed") {
+  SystemFetch system_fetch;
   std::string url;
   {
     Server server("abc");
@@ -281,5 +306,82 @@ TEST_CASE("a new package in a folder the player cannot write to says so") {
   }
   CHECK(error.find("(" + std::generic_category().message(EACCES) + ")") != std::string::npos);
   CHECK(error.find(std::generic_category().message(ENOENT)) == std::string::npos);
+}
+#endif
+
+TEST_CASE("exclude patterns match as tar's do") {
+  CHECK(installer::matches_pattern("*/python/*", "llvm-mingw/python/lib/x.py"));
+  CHECK(installer::matches_pattern("*/aarch64-w64-mingw32/*", "llvm-mingw/aarch64-w64-mingw32/lib/a/b.a"));
+  CHECK_FALSE(installer::matches_pattern("*/python/*", "llvm-mingw/bin/python3.dll"));
+  CHECK_FALSE(installer::matches_pattern("*/python/*", "python/x"));
+  CHECK(installer::matches_pattern("a?c", "abc"));
+  CHECK(installer::matches_pattern("*", ""));
+}
+
+TEST_CASE("the built-in unpacking leaves out excluded entries and refuses paths outside its folder") {
+  const fs::path dir = vs4e_test::temp_dir("builtin_unzip");
+  const fs::path archive = dir / "t.zip";
+  {
+    mz_zip_archive zip{};
+    REQUIRE(mz_zip_writer_init_file(&zip, (dir / "t.zip").string().c_str(), 0));
+    REQUIRE(mz_zip_writer_add_mem(&zip, "c/", nullptr, 0, MZ_DEFAULT_COMPRESSION));
+    const std::string text(5000, 'x');
+    REQUIRE(mz_zip_writer_add_mem(&zip, "c/bin/clang.exe", text.data(), text.size(), MZ_DEFAULT_COMPRESSION));
+    REQUIRE(mz_zip_writer_add_mem(&zip, "c/python/x.py", "p", 1, MZ_DEFAULT_COMPRESSION));
+    REQUIRE(mz_zip_writer_finalize_archive(&zip));
+    REQUIRE(mz_zip_writer_end(&zip));
+  }
+  std::string error;
+  std::vector<double> seen;
+  REQUIRE_MESSAGE(
+      installer::unzip_file(archive, dir / "out", {"*/python/*"}, [&](double f) { seen.push_back(f); }, &error), error);
+  REQUIRE(seen.size() >= 3);
+  const double last = seen.back();
+  // By the bytes unpacked, the left-out ones not counted: all of them once
+  // clang.exe is written, and never going back.
+  CHECK(seen[seen.size() - 2] == 1.0);
+  CHECK(std::is_sorted(seen.begin(), seen.end()));
+  CHECK(read(dir / "out" / "c" / "bin" / "clang.exe") == std::string(5000, 'x'));
+  CHECK_FALSE(fs::exists(dir / "out" / "c" / "python"));
+  CHECK(last == 1.0);
+
+  {
+    mz_zip_archive zip{};
+    REQUIRE(mz_zip_writer_init_file(&zip, (dir / "bad.zip").string().c_str(), 0));
+    REQUIRE(mz_zip_writer_add_mem(&zip, "../evil.txt", "e", 1, MZ_DEFAULT_COMPRESSION));
+    REQUIRE(mz_zip_writer_finalize_archive(&zip));
+    REQUIRE(mz_zip_writer_end(&zip));
+  }
+  CHECK_FALSE(installer::unzip_file(dir / "bad.zip", dir / "out2", {}, nullptr, &error));
+  CHECK(error.find("outside") != std::string::npos);
+  CHECK_FALSE(fs::exists(dir / "evil.txt"));
+}
+
+#ifdef _WIN32
+// The installer downloads by itself: by default, and on Proton/Wine, which
+// has no curl.exe or tar.exe.
+TEST_CASE("the built-in download takes the whole file when the server does not resume") {
+  Server server("abc");
+  const installer::Package p = downloading("builtin_download_restarted", server.url());
+  std::string cxx, error;
+  CHECK_FALSE(installer::find_compiler(p, "", kQuiet, &cxx, &error));
+  CHECK(error == "the download's SHA-256 is ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad, "
+                 "expected none");
+  const std::vector<std::string> requests = server.requests();
+  REQUIRE(requests.size() == 1);
+  CHECK(requests[0].find("Range: bytes=1-") != std::string::npos);
+}
+
+TEST_CASE("a built-in download that fails is kept, to be resumed") {
+  std::string url;
+  {
+    Server server("abc");
+    url = server.url();
+  }
+  const installer::Package p = downloading("builtin_download_kept", url);
+  std::string cxx, error;
+  CHECK_FALSE(installer::find_compiler(p, "", kQuiet, &cxx, &error));
+  CHECK(error.starts_with("cannot download " + url));
+  CHECK(read(p.home / "toolchain" / "compiler.zip") == "x");
 }
 #endif

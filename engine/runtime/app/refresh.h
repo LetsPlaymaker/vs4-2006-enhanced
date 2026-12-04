@@ -34,6 +34,7 @@ struct RefreshFacts {
   std::vector<std::uint32_t> rates;  // the rates it offers at its resolution
   bool vrr_capable = false;          // it says (EDID) it can refresh at a variable rate
   bool exclusive = false;            // in full screen, window mode "fullscreen"
+  bool steam_deck = false;           // on a Steam Deck (its rate is set in its own menu)
 };
 
 struct RefreshChoice {

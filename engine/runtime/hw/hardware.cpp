@@ -11,7 +11,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "os/fast_clock.h"
 #include "os/thread_priority.h"
+#include "os/thread_stats.h"
 #include "os/verbose.h"
 #include "ppc/hooks.h"
 #include "ppc/memory.h"
@@ -56,8 +58,8 @@ class PiDevice : public Device {
     io(hw_.fifo_base_);
     io(hw_.fifo_end_);
     io(hw_.fifo_wptr_);
-    io(hw_.gather_buffer_);
-    io(hw_.gather_count_);
+    io(ppc::g_gather_pipe.bytes);
+    io(ppc::g_gather_pipe.count);
     io(error_cause_);
     io(error_address_);
     io(reset_code_);
@@ -111,9 +113,9 @@ class PiDevice : public Device {
       case 0x10: hw_.fifo_end_ = v & kPhysicalMask & 0xFFFFFFE0; break;
       case 0x14:
         hw_.fifo_wptr_ = v & kPhysicalMask & 0xFFFFFFE0;
-        hw_.gather_count_ = 0;
+        ppc::g_gather_pipe.count = 0;
         break;
-      case 0x18: hw_.gather_count_ = 0; break;  // FIFO reset (GXAbortFrame)
+      case 0x18: ppc::g_gather_pipe.count = 0; break;  // FIFO reset (GXAbortFrame)
       case 0x1C: error_cause_ = v & 7; break;
       case 0x20: error_address_ = v; break;
       case 0x24: reset_code_ = v; break;
@@ -212,10 +214,10 @@ u8* Hardware::ram(u32 addr, u32 size) const {
 
 namespace {
 
-u64 steady_now_ns() {
-  const auto now = std::chrono::steady_clock::now().time_since_epoch();
-  return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
-}
+// The host's steady clock, read from the processor's time-stamp counter where
+// it can be (os/fast_clock.h): the game reads its time base thousands of
+// times a frame.
+u64 steady_now_ns() { return os::steady_ns(); }
 
 }  // namespace
 
@@ -258,8 +260,8 @@ u64 Hardware::ns_at_ticks(u64 ticks) const {
 
 u64 Hardware::host_ticks() const { return ticks_at(steady_now_ns()); }
 
-void Hardware::set_clock_rate(double rate) {
-  if (!(rate > 0.9 && rate < 1.1)) rate = 1.0;
+void Hardware::set_clock_rate(double rate, bool benchmark) {
+  if (!(rate > 0.9 && rate < 1.1) && !(benchmark && rate >= 0.25 && rate <= 8.0)) rate = 1.0;
   std::lock_guard lock(mutex_);
   const u64 now = steady_now_ns();
   const u64 ticks = ticks_at(now);
@@ -366,6 +368,7 @@ Exception Hardware::take_exception() {
 }
 
 void Hardware::wait_for_interrupt(u32 timeout_ms) {
+  if (before_idle_wait) before_idle_wait();
   std::unique_lock lock(mutex_);
   idle_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
                     [] { return ppc::g_interrupt_pending.load(std::memory_order_acquire); });
@@ -473,9 +476,17 @@ void Hardware::start() {
   ppc::g_hooks.mmio_read = [](u32 addr, u32 size) { return g_hw->mmio_read(addr, size); };
   ppc::g_hooks.mmio_write = [](u32 addr, u32 value, u32 size) { g_hw->mmio_write(addr, value, size); };
   ppc::g_hooks.gather_pipe_write = [](const u8* bytes, u32 size) { g_hw->gather_write(bytes, size); };
-  ppc::g_hooks.read_timebase = [] { return g_hw->timebase(); };
+  ppc::g_gather_pipe.count = 0;
+  ppc::g_gather_pipe.burst = [] { g_hw->gather_burst(); };
+  ppc::g_hooks.read_timebase = [] {
+    g_hw->count_guest_clock_read();
+    return g_hw->timebase();
+  };
   ppc::g_hooks.write_timebase = [](u64 v) { g_hw->set_timebase(v); };
-  ppc::g_hooks.read_decrementer = [] { return g_hw->decrementer(); };
+  ppc::g_hooks.read_decrementer = [] {
+    g_hw->count_guest_clock_read();
+    return g_hw->decrementer();
+  };
   ppc::g_hooks.write_decrementer = [](u32 v) { g_hw->set_decrementer(v); };
 #ifdef _WIN32
   timeBeginPeriod(1);  // 1 ms timer resolution for the event thread
@@ -484,7 +495,10 @@ void Hardware::start() {
 #ifdef _WIN32
   if (!timer_wake_) timer_wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);  // auto-reset
 #endif
-  timer_thread_ = std::thread([this] { timer_loop(); });
+  timer_thread_ = std::thread([this] {
+    os::name_this_thread("timer");
+    timer_loop();
+  });
 }
 
 void Hardware::stop() {
@@ -498,7 +512,10 @@ void Hardware::stop() {
 #ifdef _WIN32
   timeEndPeriod(1);
 #endif
-  if (g_hw == this) g_hw = nullptr;
+  if (g_hw == this) {
+    g_hw = nullptr;
+    ppc::g_gather_pipe.burst = nullptr;
+  }
 }
 
 u32 Hardware::mmio_read(u32 addr, u32 size) {
@@ -541,15 +558,20 @@ void Hardware::mmio_write(u32 addr, u32 value, u32 size) {
 // The gather pipe is only ever written by the thread running guest code, and
 // its state is only touched from that thread, so it needs no lock.
 void Hardware::gather_write(const u8* bytes, u32 size) {
-  std::memcpy(gather_buffer_.data() + gather_count_, bytes, size);
-  gather_count_ += size;
-  if (gather_count_ < 32) return;
+  ppc::GatherPipe& g = ppc::g_gather_pipe;
+  std::memcpy(g.bytes.data() + g.count, bytes, size);
+  g.count += size;
+  if (g.count >= 32) gather_burst();
+}
+
+void Hardware::gather_burst() {
+  ppc::GatherPipe& g = ppc::g_gather_pipe;
   u8* dst = ram(fifo_wptr_, 32);
-  if (dst) std::memcpy(dst, gather_buffer_.data(), 32);
+  if (dst) std::memcpy(dst, g.bytes.data(), 32);
   if (fifo_wptr_ == fifo_end_) fifo_wptr_ = fifo_base_;
   else fifo_wptr_ += 32;
-  gather_count_ -= 32;
-  std::memmove(gather_buffer_.data(), gather_buffer_.data() + 32, gather_count_);
+  g.count -= 32;
+  std::memcpy(g.bytes.data(), g.bytes.data() + 32, g.count);  // at most 7 bytes, apart
   if (on_gather_burst) on_gather_burst();
 }
 

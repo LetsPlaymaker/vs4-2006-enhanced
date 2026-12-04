@@ -48,6 +48,139 @@ layout(std140, set = 3, binding = 0) uniform PixelBlock {
   uvec4 misc2;         // dst alpha, rgba6, dither, logic op
 };
 
+// The values that choose what the shader does (stages, orders, genmode,
+// alpha test, fog mode, logic op...): the uniforms, or with SPEC
+// specialisation constants, which the renderer sets for each configuration
+// a draw uses (video/tev_config.h; their order is TevConfig::words): the
+// driver then compiles the pipeline as if they were literals and drops
+// every branch and loop the draw does not take.
+#ifdef SPEC
+layout(constant_id = 0) const uint S0 = 0u;
+layout(constant_id = 1) const uint S1 = 0u;
+layout(constant_id = 2) const uint S2 = 0u;
+layout(constant_id = 3) const uint S3 = 0u;
+layout(constant_id = 4) const uint S4 = 0u;
+layout(constant_id = 5) const uint S5 = 0u;
+layout(constant_id = 6) const uint S6 = 0u;
+layout(constant_id = 7) const uint S7 = 0u;
+layout(constant_id = 8) const uint S8 = 0u;
+layout(constant_id = 9) const uint S9 = 0u;
+layout(constant_id = 10) const uint S10 = 0u;
+layout(constant_id = 11) const uint S11 = 0u;
+layout(constant_id = 12) const uint S12 = 0u;
+layout(constant_id = 13) const uint S13 = 0u;
+layout(constant_id = 14) const uint S14 = 0u;
+layout(constant_id = 15) const uint S15 = 0u;
+layout(constant_id = 16) const uint S16 = 0u;
+layout(constant_id = 17) const uint S17 = 0u;
+layout(constant_id = 18) const uint S18 = 0u;
+layout(constant_id = 19) const uint S19 = 0u;
+layout(constant_id = 20) const uint S20 = 0u;
+layout(constant_id = 21) const uint S21 = 0u;
+layout(constant_id = 22) const uint S22 = 0u;
+layout(constant_id = 23) const uint S23 = 0u;
+layout(constant_id = 24) const uint S24 = 0u;
+layout(constant_id = 25) const uint S25 = 0u;
+layout(constant_id = 26) const uint S26 = 0u;
+layout(constant_id = 27) const uint S27 = 0u;
+layout(constant_id = 28) const uint S28 = 0u;
+layout(constant_id = 29) const uint S29 = 0u;
+layout(constant_id = 30) const uint S30 = 0u;
+layout(constant_id = 31) const uint S31 = 0u;
+layout(constant_id = 32) const uint S32 = 0u;
+layout(constant_id = 33) const uint S33 = 0u;
+layout(constant_id = 34) const uint S34 = 0u;
+layout(constant_id = 35) const uint S35 = 0u;
+layout(constant_id = 36) const uint S36 = 0u;
+layout(constant_id = 37) const uint S37 = 0u;
+layout(constant_id = 38) const uint S38 = 0u;
+layout(constant_id = 39) const uint S39 = 0u;
+layout(constant_id = 40) const uint S40 = 0u;
+layout(constant_id = 41) const uint S41 = 0u;
+layout(constant_id = 42) const uint S42 = 0u;
+layout(constant_id = 43) const uint S43 = 0u;
+layout(constant_id = 44) const uint S44 = 0u;
+layout(constant_id = 45) const uint S45 = 0u;
+layout(constant_id = 46) const uint S46 = 0u;
+layout(constant_id = 47) const uint S47 = 0u;
+layout(constant_id = 48) const uint S48 = 0u;
+layout(constant_id = 49) const uint S49 = 0u;
+layout(constant_id = 50) const uint S50 = 0u;
+layout(constant_id = 51) const uint S51 = 0u;
+layout(constant_id = 52) const uint S52 = 0u;
+layout(constant_id = 53) const uint S53 = 0u;
+layout(constant_id = 54) const uint S54 = 0u;
+layout(constant_id = 55) const uint S55 = 0u;
+layout(constant_id = 56) const uint S56 = 0u;
+layout(constant_id = 57) const uint S57 = 0u;
+layout(constant_id = 58) const uint S58 = 0u;
+layout(constant_id = 59) const uint S59 = 0u;
+layout(constant_id = 60) const uint S60 = 0u;
+layout(constant_id = 61) const uint S61 = 0u;
+layout(constant_id = 62) const uint S62 = 0u;
+layout(constant_id = 63) const uint S63 = 0u;
+layout(constant_id = 64) const uint S64 = 0u;
+layout(constant_id = 65) const uint S65 = 0u;
+layout(constant_id = 66) const uint S66 = 0u;
+layout(constant_id = 67) const uint S67 = 0u;
+layout(constant_id = 68) const uint S68 = 0u;
+layout(constant_id = 69) const uint S69 = 0u;
+layout(constant_id = 70) const uint S70 = 0u;
+layout(constant_id = 71) const uint S71 = 0u;
+layout(constant_id = 72) const uint S72 = 0u;
+uvec4 c_stage(uint i) {
+  switch (i) {
+    case 0u: return uvec4(S0, S1, S2, S48);
+    case 1u: return uvec4(S3, S4, S5, S49);
+    case 2u: return uvec4(S6, S7, S8, S50);
+    case 3u: return uvec4(S9, S10, S11, S51);
+    case 4u: return uvec4(S12, S13, S14, 0u);
+    case 5u: return uvec4(S15, S16, S17, 0u);
+    case 6u: return uvec4(S18, S19, S20, 0u);
+    case 7u: return uvec4(S21, S22, S23, 0u);
+    case 8u: return uvec4(S24, S25, S26, 0u);
+    case 9u: return uvec4(S27, S28, S29, 0u);
+    case 10u: return uvec4(S30, S31, S32, 0u);
+    case 11u: return uvec4(S33, S34, S35, 0u);
+    case 12u: return uvec4(S36, S37, S38, 0u);
+    case 13u: return uvec4(S39, S40, S41, 0u);
+    case 14u: return uvec4(S42, S43, S44, 0u);
+    case 15u: return uvec4(S45, S46, S47, 0u);
+    default: return uvec4(0u);
+  }
+}
+uvec4 c_order(uint i) {
+  switch (i) {
+    case 0u: return uvec4(S52, S60, 0u, 0u);
+    case 1u: return uvec4(S53, S61, 0u, 0u);
+    case 2u: return uvec4(S54, S62, 0u, 0u);
+    case 3u: return uvec4(S55, S63, 0u, 0u);
+    case 4u: return uvec4(S56, S64, 0u, 0u);
+    case 5u: return uvec4(S57, S65, 0u, 0u);
+    case 6u: return uvec4(S58, S66, 0u, 0u);
+    case 7u: return uvec4(S59, S67, 0u, 0u);
+    default: return uvec4(0u);
+  }
+}
+const uvec4 C_MISC = uvec4(S68, S69, S70, S71);
+const uvec4 C_MISC2 = uvec4(0u, 0u, 0u, S72);
+#define CFG_STAGE(i) c_stage(i)
+#define CFG_ORDER(i) c_order(i)
+#define CFG_GENMODE C_MISC.x
+#define CFG_ALPHA_TEST C_MISC.y
+#define CFG_FOG_PARAM3 ((misc.z & ~0x00F00000u) | C_MISC.z)
+#define CFG_FOG_RANGE_BASE ((misc.w & ~0x400u) | C_MISC.w)
+#define CFG_MISC2_W C_MISC2.w
+#else
+#define CFG_STAGE(i) stages[i]
+#define CFG_ORDER(i) orders[i]
+#define CFG_GENMODE misc.x
+#define CFG_ALPHA_TEST misc.y
+#define CFG_FOG_PARAM3 misc.z
+#define CFG_FOG_RANGE_BASE misc.w
+#define CFG_MISC2_W misc2.w
+#endif
+
 // Set by the renderer.
 layout(std140, set = 3, binding = 1) uniform HostBlock {
   vec4 host;  // x: EFB scale (host pixels per EFB pixel), y: widescreen side (EFB pixels),
@@ -68,7 +201,7 @@ int idot(ivec3 a, ivec3 b) {
 
 // Samples texture map `map` at fixed-point texel coordinates (1/128 texel).
 ivec4 sample_tex(uint map, ivec2 uv) {
-  vec2 coords = vec2(uv) / (vec2(texsize[map].xy) * 128.0);
+  precise vec2 coords = vec2(uv) / (vec2(texsize[map].xy) * 128.0);  // precise: the specialised shaders round as the ubershader
   vec4 c;
   switch (map) {
     case 0u: c = texture(tex0, coords); break;
@@ -85,7 +218,7 @@ ivec4 sample_tex(uint map, ivec2 uv) {
 
 // Colour channel swap table `s`.
 ivec4 swizzle(uint s, ivec4 c) {
-  uint a = orders[s * 2u].y, b = orders[s * 2u + 1u].y;
+  uint a = CFG_ORDER(s * 2u).y, b = CFG_ORDER(s * 2u + 1u).y;
   return ivec4(c[bitfieldExtract(a, 0, 2)], c[bitfieldExtract(a, 2, 2)], c[bitfieldExtract(b, 0, 2)],
                c[bitfieldExtract(b, 2, 2)]);
 }
@@ -178,7 +311,7 @@ bool alpha_compare(int a, int b, uint mode) {
 }
 
 void main() {
-  uint genmode = misc.x;
+  uint genmode = CFG_GENMODE;
   uint num_stages = bitfieldExtract(genmode, 10, 4);  // stages - 1
   uint num_texgens = bitfieldExtract(genmode, 0, 4);
 
@@ -193,21 +326,22 @@ void main() {
   ivec2 uv[8] = ivec2[8](ivec2(0), ivec2(0), ivec2(0), ivec2(0), ivec2(0), ivec2(0), ivec2(0), ivec2(0));
   for (int i = 0; i < int(min(num_texgens, 8u)); ++i) {
     vec3 t = v_tex[i];
-    vec2 st = t.z == 0.0 ? t.xy : t.xy / t.z;
-    uv[i] = ivec2(st * vec2(tcscale[i].xy) * 128.0);
+    precise vec2 st = t.z == 0.0 ? t.xy : t.xy / t.z;
+    precise vec2 scaled = st * vec2(tcscale[i].xy) * 128.0;
+    uv[i] = ivec2(scaled);
   }
 
   for (uint stage = 0u; stage <= num_stages; ++stage) {
-    uint cc = stages[stage].x;
-    uint ac = stages[stage].y;
-    uint order = orders[stage >> 1].x;
+    uint cc = CFG_STAGE(stage).x;
+    uint ac = CFG_STAGE(stage).y;
+    uint order = CFG_ORDER(stage >> 1).x;
     if ((stage & 1u) == 1u) order >>= 12;
 
     // ---- Texturing (with indirect coordinates) ----
     if (num_texgens != 0u) {
       uint tc = bitfieldExtract(order, 3, 3);
       ivec2 fixed_uv = uv[tc < num_texgens ? tc : 0u];
-      uint tevind = stages[stage].z;
+      uint tevind = CFG_STAGE(stage).z;
       if (tevind != 0u) {
         uint bt = bitfieldExtract(tevind, 0, 2);
         uint fmt = bitfieldExtract(tevind, 2, 2);
@@ -216,7 +350,7 @@ void main() {
         uint matrix_index = bitfieldExtract(tevind, 9, 2);
         uint matrix_id = bitfieldExtract(tevind, 11, 2);
         ivec2 indtevtrans = ivec2(0);
-        uint iref = stages[bt].w;
+        uint iref = CFG_STAGE(bt).w;
         if (iref != 0u) {
           uint itc = bitfieldExtract(iref, 0, 3);
           ivec2 iuv = uv[itc < num_texgens ? itc : 0u];
@@ -284,7 +418,7 @@ void main() {
     } else {
       g_ras = ivec4(0);
     }
-    uint ksel = orders[stage >> 1].y;
+    uint ksel = CFG_ORDER(stage >> 1).y;
     uint kc = (stage & 1u) == 0u ? bitfieldExtract(ksel, 4, 5) : bitfieldExtract(ksel, 14, 5);
     uint ka = (stage & 1u) == 0u ? bitfieldExtract(ksel, 9, 5) : bitfieldExtract(ksel, 19, 5);
     g_konst = ivec4(konst[kc].rgb, konst[ka].a);
@@ -338,12 +472,12 @@ void main() {
   }
 
   ivec4 result;
-  result.rgb = g_reg[bitfieldExtract(stages[num_stages].x, 22, 2)].rgb;
-  result.a = g_reg[bitfieldExtract(stages[num_stages].y, 22, 2)].a;
+  result.rgb = g_reg[bitfieldExtract(CFG_STAGE(num_stages).x, 22, 2)].rgb;
+  result.a = g_reg[bitfieldExtract(CFG_STAGE(num_stages).y, 22, 2)].a;
   result &= 255;
 
   // ---- Alpha test ----
-  uint at = misc.y;
+  uint at = CFG_ALPHA_TEST;
   if (at != 0u) {
     bool c0 = alpha_compare(result.a, alpha_ref.x, bitfieldExtract(at, 16, 3));
     bool c1 = alpha_compare(result.a, alpha_ref.y, bitfieldExtract(at, 19, 3));
@@ -360,7 +494,7 @@ void main() {
   if (result.a == 1) result.a = 0;
 
   // ---- Fog ----
-  uint fog_param3 = misc.z;
+  uint fog_param3 = CFG_FOG_PARAM3;
   uint fog_fn = bitfieldExtract(fog_param3, 21, 3);
   if (fog_fn != 0u) {
     int zcoord = clamp(int(gl_FragCoord.z * 16777216.0), 0, 0xFFFFFF);
@@ -370,7 +504,7 @@ void main() {
     } else {
       ze = fog_f.x * float(zcoord) / 16777216.0;  // orthographic
     }
-    if (bitfieldExtract(misc.w, 10, 1) != 0u) {  // range adjustment
+    if (bitfieldExtract(CFG_FOG_RANGE_BASE, 10, 1) != 0u) {  // range adjustment
       float offset = (2.0 * ((gl_FragCoord.x / host.x - host.y) / fog_f.w)) - 1.0 - fog_f.z;
       float findex = clamp(9.0 - abs(offset) * 9.0, 0.0, 9.0);
       uint lo = uint(findex), hi = lo + 1u;
@@ -390,7 +524,7 @@ void main() {
   }
 
   // ---- Logic ops (approximated; only the ones that ignore the framebuffer) ----
-  uint logic = misc2.w;
+  uint logic = CFG_MISC2_W;
   if ((logic & 16u) != 0u) {
     switch (logic & 15u) {
       case 0u: result = ivec4(0); break;              // clear

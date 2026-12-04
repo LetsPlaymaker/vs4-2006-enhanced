@@ -59,6 +59,9 @@ class Game {
 
   // An image of the game in the package's ISO/ or private/ folder, or "".
   std::string image_in_folders() const;
+  // Remembers `image` (already checked) as the game's disc image; false if
+  // it cannot be written.
+  bool adopt_image(const std::string& image);
   // Whether `path` is the supported image: false with the reason, for the
   // player (another game, another version or region, damaged, compressed).
   bool check_image(const std::string& path, std::string* message) const;

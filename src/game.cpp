@@ -53,6 +53,13 @@ std::string Game::image_in_folders() const {
   return "";
 }
 
+bool Game::adopt_image(const std::string& image) {
+  std::string error;
+  if (!app::remember_image(user_dir(), info().id, image, &error)) return false;
+  refresh();
+  return image_found_;
+}
+
 bool Game::check_image(const std::string& path, std::string* message) const {
   if (installer::identify_image(package_, path) != &info()) {
     std::string why = installer::why_not_supported(package_, path);

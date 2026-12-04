@@ -36,6 +36,7 @@ add_library(vs4e_machine STATIC
   gx/texture.cpp
   gx/transform.cpp
   gx/vertex_loader.cpp
+  gx/vertex_stage.cpp
   hw/ai.cpp
   hw/di.cpp
   hw/dsp.cpp
@@ -50,10 +51,13 @@ add_library(vs4e_machine STATIC
   os/boot.cpp
   os/crash.cpp
   os/display.cpp
+  os/fast_clock.cpp
   os/notice.cpp
   os/printf.cpp
+  os/profiler.cpp
   os/reboot.cpp
   os/thread_priority.cpp
+  os/thread_stats.cpp
   os/threads.cpp
   triforce/baseboard.cpp
   triforce/io_ports.cpp
@@ -144,7 +148,7 @@ if(VS4E_PACKAGE)
 endif()
 
 # The launcher the games share: settings, window, sound, controls, menu.
-add_library(vs4e_app STATIC app/launcher.cpp app/hang_watch.cpp)
+add_library(vs4e_app STATIC app/launcher.cpp app/hang_watch.cpp app/this_pc.cpp)
 target_link_libraries(vs4e_app
   PUBLIC vs4e_machine vs4e_settings
   PRIVATE vs4e_warnings)
@@ -152,7 +156,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/git_commit.cmake)
 vs4e_git_commit(${PROJECT_SOURCE_DIR} vs4e_commit)
 target_compile_definitions(vs4e_app PRIVATE VS4E_ENGINE_VERSION="${PROJECT_VERSION}" VS4E_ENGINE_COMMIT="${vs4e_commit}")
 if(VS4E_BUILD_VIDEO)
-  target_sources(vs4e_app PRIVATE app/menu.cpp app/menu_theme.cpp app/menu_widgets.cpp app/profiler.cpp)
+  target_sources(vs4e_app PRIVATE app/menu.cpp app/menu_theme.cpp app/menu_widgets.cpp app/profiler.cpp app/benchmark.cpp)
   target_link_libraries(vs4e_app PUBLIC vs4e_video vs4e_input vs4e_audio imgui)
   target_compile_definitions(vs4e_app PRIVATE VS4E_VIDEO)
   # The menu's typeface (thirdparty/fonts/mplus-rounded-1c), embedded.

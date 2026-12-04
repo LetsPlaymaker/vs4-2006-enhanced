@@ -102,6 +102,7 @@ std::size_t Decoder::run(std::span<const u8> data, bool in_display_list) {
           length = 6;
           if (left < length) return pos;
           cp_[p[1]] = be32(p + 2);
+          ++cp_serial_;
           if (!cp_register_used(p[1])) report_ignored_register("CP", p[1], be32(p + 2));
           vertex_sizes_.fill(0);
           sink_.cp_write(p[1], be32(p + 2));

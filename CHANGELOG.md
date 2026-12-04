@@ -1,5 +1,135 @@
 # Changes
 
+## 1.2 (2026-12-04)
+
+The big one: **performance**. The game's own work per frame is about a third lower, the graphics
+card does up to a third more, and the hitches are gone. Update from 1.1: unpack over your old
+folder (your settings, names and the compiler stay); the launcher builds the game again once.
+
+### Smoother
+
+- **No more hitches when something new comes into view**: the graphics pipelines the game uses are
+  made when it starts (a list comes with the game; each PC remembers the ones it needed), not in
+  the middle of a match, where one could hold a frame up for a tenth of a second.
+- **No more checks of the display while playing**: the refresh rate was measured again every 10
+  seconds through a whole match, which could hold a frame up now and then (seen as a jerk in a fast
+  camera pan). Now a few times after the start, and again when the window mode changes.
+
+### Faster: the processor
+
+- **Built for your processor**: on a PC with AVX2 and FMA (most since about 2013-2015, the Steam
+  Deck too) the game is compiled for them, with the hardware's fused multiply-add for the
+  PowerPC's own; a folder moved to another PC is built again for its processor.
+- **Profile-guided optimisation**: the game comes with a profile of how it runs, measured in play,
+  and the compiler lays out the busiest code by it (the same disc image always becomes the same
+  code, so it fits every PC).
+- The PowerPC's floating-point and paired-single operations are compiled into the game's code
+  instead of being called, and its graphics commands go straight into the FIFO.
+- Together: the game's work per frame 7.9 -> 5.4 ms on the test PC (Ryzen 5 5600X), and the frame
+  rate it could reach 91 -> 128.
+
+### Faster: the graphics card
+
+- **Specialised shaders**: the GameCube's pixel pipeline (TEV) was drawn by one shader that works
+  out each pixel's stages as it goes; now each combination the game uses gets a shader of its own,
+  with everything it does not need left out. They are made before the game starts ("Preparing the
+  graphics for this computer", with a bar): on the first start after installing that takes a while
+  (on a Steam Deck about half a minute), later starts take them from the graphics driver's cache in
+  seconds. So the game draws at its best from its first frame. On the test PC (RTX 3060): 6x 54 ->
+  60 fps, 8x 29 -> 38 fps.
+- **Fewer calls to the graphics driver**, which count most on the Steam Deck (there each goes
+  through Proton's Vulkan layer): a change of pipeline keeps the textures and constants bound
+  before it (a small change to SDL's Vulkan backend, see `THIRD-PARTY-NOTICES.md`), a draw binds
+  only the textures it reads, and the scissor is set only when it changes. Readbacks of the
+  picture (the game peeks at its depth) turn only the pixels read and keep their memory. The
+  renderer's processor time a frame about a third lower (test PC: 3.2-3.5 -> 2.1-2.2 ms).
+- **Smaller vertices**: draws with at most two texture coordinates (98% of them) hand the
+  graphics card 48 bytes a vertex instead of 120, which leaves less to copy each frame and less
+  memory traffic for the graphics card (on the Steam Deck it shares the memory with the
+  processor). The renderer another tenth lower (test PC: 2.3 -> 2.0-2.2 ms a frame).
+
+### Resolution "Auto"
+
+- **The Recommended preset looks at your graphics card** and sets how far Auto may go (the
+  launcher shows it: "This PC: ..."), from an RTX 4090 (6x) and an RTX 3060 (4x) to the Steam
+  Deck (2x) and Intel's built-in graphics (1x).
+- **Auto lowers the resolution when frames are missed** while the graphics card is behind (it
+  waited for the card to be behind in a fifth of the frames, which a card a little too slow never
+  was: the game then played in slow motion now and then), with supersampling too.
+
+### Steam Deck
+
+- **A preset of its own, "Steam Deck"**: on a Steam Deck (LCD or OLED, with Proton or Windows) the
+  launcher and the menu offer it in Recommended's place: Recommended's game settings, Auto up to 2x
+  (lowered to 1x if frames are missed), 4x anisotropic filtering, full screen as a borderless
+  window. The Deck is recognised by Steam's `SteamDeck=1`, its board ("Jupiter", "Galileo") or its
+  graphics' names (the OLED's "AMD Custom GPU 0932" was not known before, which made Auto go up to
+  5x there).
+- **Settings copied to another computer are adapted at each start**: the settings remember the
+  computer they were made for. A folder copied from a PC to the Deck (or back, or from before 1.2
+  to the Deck) gets that machine's preset, all of it: "Steam Deck detected: the Steam Deck preset
+  is set." Another graphics card in a PC keeps your settings; Auto's limit becomes the card's, and
+  a fixed resolution above it becomes Auto. The launcher says what it changed.
+- **The game builds on the Deck itself**: Proton has no `curl.exe` and no `tar.exe`, so the
+  compiler could not be downloaded there ("cannot download ... check the internet connection").
+  Where Windows lacks them, the launcher now downloads (WinHTTP) and unpacks it (miniz) by itself.
+- **A built game is not built again only because its disc image moved**: a folder copied to
+  another computer remembered an image path that does not exist there, and the launcher offered
+  to build the game anew. Now it takes the image in the `ISO` folder and goes straight to Play.
+- Auto now lowers the resolution down to 1x (before: 2x at the least).
+- Under Proton the display's refresh is not "measured" (Wine only estimates its retraces), and a
+  Deck running at 90 Hz gets the advice to set it to 60 Hz.
+- The graphics thread's short spin needs 6 cores of their own now (the Deck's 4 cores with 8
+  threads share them with the game).
+- **The game's code gets a core of its own** on processors with 3 or 4 cores of two threads each
+  (the Deck): the graphics decoding and the renderer run on the other cores, not on the game's
+  core's second thread, which slowed it down. On such processors the game also wakes the graphics
+  thread far less often (a wake-up costs some 20 times as much under Proton as on Windows).
+  `user\log.txt` says what was chosen ("cores:").
+- The launcher's resolution list showed a broken character in "Auto (up to 2x here)".
+- The launcher's build page is shorter: once your disc images are found it no longer shows their
+  paths, so **Build the game** stays on the screen (on the Deck it was almost below its edge).
+
+### Installing
+
+- **A bar for the compiler's download and unpacking**: on Windows the launcher now downloads the
+  compiler and unpacks it by itself (as on the Steam Deck), and the bar shows how far it is. With
+  `tar.exe` the bar stayed empty while unpacking, which on a slow disk (a USB hard disk) took many
+  minutes and looked as if the launcher hung. `curl.exe` is tried once if the download fails;
+  `VS4E_SYSTEM_FETCH=1` uses `curl.exe` and `tar.exe` as before.
+- **Less of the compiler is unpacked**: the tools for other targets, the debugger, clangd,
+  clang-tidy and the Linux runtime libraries are left out (5135 files instead of 5836, 324 MB
+  instead of 468 MB).
+
+### Controllers
+
+- **A controller becomes player 1 or 2 once it is used**: one that never sends anything (an empty
+  virtual pad of a mapping program such as x360ce, DS4Windows or Steam Input) no longer takes player
+  1's place, and a pad that Windows shows twice (as an XInput pad and again through DirectInput)
+  is one player, not player 1 and player 2 at once. An Xbox pad was reported to work in the launcher
+  but not in the game that way. With two controllers, the one connected first is still player 1.
+- `user\log.txt` says which controller is which player ("... is controller 1: player 1"), with
+  each controller's vendor and product.
+
+### Virus scanners
+
+- The game's library, built on your computer, now carries version information like the launcher
+  (name, version, licence). Unsigned programs without any are what the guessing of some virus
+  scanners likes to flag (Defender's "Wacatac.B!ml" was reported).
+
+### Reports
+
+- `user\log.txt` names the processor and graphics card, and has a line for every second of play
+  in which frames were missed, with what held them up (processor, graphics card, waiting) and how
+  much processor time the game, the graphics decoding and the renderer took a frame: please add it
+  when you report stutters or slow motion.
+- `VS4E_PROFILE=START,SECONDS` (an environment variable, on the Steam Deck a launch option:
+  `VS4E_PROFILE=60,30 %command%`) samples where the processor's time goes, from START seconds on
+  for SECONDS seconds, into `user\log.txt` and `user\profile_raw.txt`. A file `user\profile.txt`
+  with `START,SECONDS` does the same without a launch option. While it holds a thread it no longer
+  takes memory or reads outside that thread's stack (under Proton the game crashed as sampling
+  began).
+
 ## 1.1 (2026-11-23)
 
 The big ones: a **main menu with a league** for 2 to 8 teams, **15 more countries**, **save

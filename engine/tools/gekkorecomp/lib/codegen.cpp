@@ -123,9 +123,12 @@ class FunctionEmitter {
       return;
     }
     switch (info.cc) {
-      case gekko::CallConv::CTX:
-        line(std::string("::ppc::op::") + info.id + "(ctx" + args_of(raw, info.sig) + ");");
+      case gekko::CallConv::CTX: {
+        // Operands known to hold singles: the host's single precision ("_k").
+        const char* known = a_.single_operands.count(pc) ? "_k" : "";
+        line(std::string("::ppc::op::") + info.id + known + "(ctx" + args_of(raw, info.sig) + ");");
         return;
+      }
       case gekko::CallConv::BASE:
         line(std::string("::ppc::op::") + info.id + "(ctx, base" + args_of(raw, info.sig) + ");");
         return;
@@ -135,7 +138,8 @@ class FunctionEmitter {
       case gekko::CallConv::MEM: {
         const auto it = a_.accesses.find(pc);
         const AccessKind kind = it == a_.accesses.end() ? AccessKind::Checked : it->second;
-        line(std::string("::ppc::op::") + info.id + "<::ppc::Mem::" + access_kind_name(kind) +
+        const char* known = a_.single_operands.count(pc) ? "_k" : "";  // a single stored
+        line(std::string("::ppc::op::") + info.id + known + "<::ppc::Mem::" + access_kind_name(kind) +
              ">(ctx, base" + args_of(raw, info.sig) + ");");
         return;
       }

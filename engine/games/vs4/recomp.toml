@@ -28,6 +28,15 @@ exception_return = ["OSLoadContext"]
 address = 0x801C6270
 function = "OSIdleWait"
 
+# The wait for the GPU's draw done after each frame (fn_801FC5B0: "while (!done)
+# { if (OSGetTime() - start > timeout) ... }", the flag set by its draw-done
+# callback): each round waits for an interrupt (at most 4 ms) instead of reading
+# the clock without end, a core busy for nothing (and on a Steam Deck the power
+# that CPU and GPU share). The time-out still counts: OSGetTime follows.
+[[hook]]
+address = 0x801FC5D8
+function = "OSIdleWait"
+
 # v1.1 extra teams (games/vs4/teams.h): the team select's per-team data, 65 teams in the
 # game (80609970: 0x18 bytes a team, 80609F88: a float a team), moved to spare memory with
 # room for 128: each "lis rX, 0x8061" + "addi rY, rX, ..." that forms one of the two addresses.

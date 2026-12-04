@@ -77,6 +77,9 @@ struct Config {
   std::optional<u32> sda_base;
   std::optional<u32> sda2_base;
   bool interrupt_checks = true;
+  // Single-precision arithmetic on operands known to hold singles computed in
+  // the host's single precision (FunctionAnalysis::single_operands).
+  bool single_operands = true;
   // Functions that can end an exception handler (OSLoadContext): after a call
   // to one, the caller returns if the runtime set ctx.exception_return.
   std::set<std::string> exception_return;

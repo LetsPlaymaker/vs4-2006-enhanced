@@ -222,14 +222,14 @@ TEST_CASE_FIXTURE(Fixture, "compares and condition register") {
   op::cmpi(c, 3, 3, 1);
   CHECK(cr_field(c, 3) == 8u);
 
-  c.cr = 0;
+  set_cr(c, 0);
   c.gpr[4] = 0x12345678;
   op::mtcrf(c, 0x81, 4);
-  CHECK(c.cr == 0x10000008u);
+  CHECK(get_cr(c) == 0x10000008u);
   op::mfcr(c, 5);
   CHECK(c.gpr[5] == 0x10000008u);
 
-  c.cr = 0;
+  set_cr(c, 0);
   set_cr_bit(c, 0, 1);
   set_cr_bit(c, 5, 1);
   op::crand(c, 10, 0, 5);
@@ -605,4 +605,171 @@ TEST_CASE_FIXTURE(Fixture, "interpreter runs a small function") {
   interpret(c, base, fn);
   CHECK(c.gpr[3] == 55u);
   CHECK(c.ctr == 0u);
+}
+
+TEST_CASE("lfs widening: the host's conversion matches the manual's formula") {
+  // Every 32-bit pattern (NaNs take the formula in both).
+  u64 mismatches = 0;
+  for (u64 v = 0; v <= 0xFFFFFFFFull; ++v) {
+    const u32 x = static_cast<u32>(v);
+    if (fp::convert_to_double(x) != fp::convert_to_double_bits(x)) ++mismatches;
+  }
+  CHECK(mismatches == 0u);
+}
+
+TEST_CASE("Checked accesses: the range test covers the I/O page and the EFB") {
+  for (u64 v = 0; v <= 0xFFFFFFFFull; v += 0x1000) {
+    const u32 a = static_cast<u32>(v);
+    if (is_io(a)) CHECK(maybe_io(a));
+  }
+  CHECK(is_io(0xCC00FFFCu));
+  CHECK(is_io(0xC8FFFFFFu));
+  CHECK_FALSE(maybe_io(0x80000000u));
+  CHECK_FALSE(maybe_io(0xC7FFFFFFu));
+}
+
+namespace {
+
+// Singles for the "_k" comparison: any bit pattern (NaN, infinity, denormal,
+// zero), values close to one another (sums that cancel, ties when rounded),
+// short mantissas (exact products, sums exactly halfway between singles), and
+// the edges of the normal range (NI's flush).
+struct SingleSource {
+  u64 state = 0x9E3779B97F4A7C15ull;
+  u32 next() {
+    state ^= state << 13, state ^= state >> 7, state ^= state << 17;
+    return static_cast<u32>(state >> 16);
+  }
+  double operator()() {
+    const u32 r = next();
+    u32 b;
+    switch (r % 8) {
+      case 0: b = next(); break;
+      case 1: b = (next() & 0x80FFFFFFu) | ((120u + next() % 16) << 23); break;   // around 1
+      case 2: b = (next() & 0x807F0000u) | ((124u + next() % 8) << 23); break;    // 7-bit mantissas
+      case 3: b = (next() & 0x807FFFC0u) | ((1u + next() % 4) << 23); break;      // the smallest normals
+      case 4: b = (next() & 0x80000FFFu) | (next() % 2 ? 0x00800000u : 0); break; // denormals, near them
+      case 5: b = (next() & 0x80000000u) | ((100u + next() % 60) << 23) | (1u << (next() % 23)); break;
+      case 6: b = (next() & 0x807FFFFFu) | ((250u + next() % 5) << 23); break;    // near overflow
+      default: b = (next() & 0x80600000u) | ((126u + next() % 3) << 23); break;   // 2-bit mantissas
+    }
+    return single_bits(b);
+  }
+};
+
+template <typename Fast, typename Full>
+u64 compare_k(Fast fast, Full full, bool paired, u64 rounds) {
+  SingleSource next;
+  u64 differences = 0;
+  for (u64 i = 0; i < rounds; ++i) {
+    Context a{};
+    reset_context(a);
+    a.fpscr = (i & 1) ? fp::FPSCR_NI : 0;
+    for (u32 r = 1; r <= 4; ++r) {
+      const double v0 = next();
+      a.fpr[r].set_both(v0, paired ? next() : v0);
+    }
+    // Operands that are one another: x + x, x - x, x * x...
+    if (i % 16 == 0) a.fpr[3] = a.fpr[2];
+    const u32 rc = (i >> 1) & 1;
+    Context b = a;
+    fast(a, rc);
+    full(b, rc);
+    if (std::memcmp(a.fpr, b.fpr, sizeof(a.fpr)) || std::memcmp(a.crf, b.crf, sizeof(a.crf)) ||
+        a.fprf_bits != b.fprf_bits || a.fprf_pending != b.fprf_pending || a.fpscr != b.fpscr)
+      ++differences;
+  }
+  return differences;
+}
+
+}  // namespace
+
+TEST_CASE("single precision on known singles (_k) equals the full forms") {
+  constexpr u64 kRounds = 2000000;
+  using namespace op;
+#define K3(NAME) CHECK(compare_k([](Context& c, u32 rc) { NAME##_k(c, 1, 2, 3, rc); }, \
+                                 [](Context& c, u32 rc) { NAME(c, 1, 2, 3, rc); }, false, kRounds) == 0)
+#define K4(NAME, PAIRED) CHECK(compare_k([](Context& c, u32 rc) { NAME##_k(c, 1, 2, 3, 4, rc); }, \
+                                         [](Context& c, u32 rc) { NAME(c, 1, 2, 3, 4, rc); }, PAIRED, kRounds) == 0)
+#define P3(NAME) CHECK(compare_k([](Context& c, u32 rc) { NAME##_k(c, 1, 2, 3, rc); }, \
+                                 [](Context& c, u32 rc) { NAME(c, 1, 2, 3, rc); }, true, kRounds) == 0)
+  K3(fadds);
+  K3(fsubs);
+  K3(fdivs);
+  K3(fmuls);
+  K4(fmadds, false);
+  K4(fmsubs, false);
+  K4(fnmadds, false);
+  K4(fnmsubs, false);
+  P3(ps_add);
+  P3(ps_sub);
+  P3(ps_div);
+  P3(ps_mul);
+  P3(ps_muls0);
+  P3(ps_muls1);
+  K4(ps_madd, true);
+  K4(ps_msub, true);
+  K4(ps_nmadd, true);
+  K4(ps_nmsub, true);
+  K4(ps_madds0, true);
+  K4(ps_madds1, true);
+  K4(ps_sum0, true);
+  K4(ps_sum1, true);
+#undef K3
+#undef K4
+#undef P3
+}
+
+TEST_CASE("fused multiply-adds on known singles: exactly halfway between two singles") {
+  // a * c + b with c a power of two and b half a unit of a's last place (or
+  // three halves, or a little more or less): the result is a tie, or just
+  // beside one, for the single rounding. The full form decides it with its
+  // tie correction, the "_k" form by the host's single-precision rounding.
+  SingleSource src;
+  u64 differences = 0, fast = 0;
+  for (u64 i = 0; i < 2000000; ++i) {
+    const float r = static_cast<float>(src());
+    if (!std::isfinite(r) || std::fabs(r) < 0x1p-100f || std::fabs(r) > 0x1p100f) continue;
+    const int scale = static_cast<int>(src.next() % 16) - 8;
+    const float ulp = std::nextafter(std::fabs(r), INFINITY) - std::fabs(r);
+    static constexpr float kSteps[] = {0.5f, 1.5f, 0.5f + 0x1p-23f, 0.5f - 0x1p-24f, -0.5f, 2.5f};
+    const float b = ulp * kSteps[src.next() % 6] * ((src.next() & 1) ? 1.0f : -1.0f);
+    Context x{};
+    reset_context(x);
+    x.fpscr = (i & 1) ? fp::FPSCR_NI : 0;
+    x.fpr[2].fill(static_cast<double>(std::ldexp(r, -scale)));
+    x.fpr[3].fill(static_cast<double>(std::ldexp(1.0f, scale)));
+    x.fpr[4].fill(static_cast<double>(b));
+    Context y = x;
+    switch (i % 4) {
+      case 0: op::fmadds_k(x, 1, 2, 3, 4, 0), op::fmadds(y, 1, 2, 3, 4, 0); break;
+      case 1: op::fmsubs_k(x, 1, 2, 3, 4, 0), op::fmsubs(y, 1, 2, 3, 4, 0); break;
+      case 2: op::ps_madd_k(x, 1, 2, 3, 4, 0), op::ps_madd(y, 1, 2, 3, 4, 0); break;
+      default: op::fnmsubs_k(x, 1, 2, 3, 4, 0), op::fnmsubs(y, 1, 2, 3, 4, 0); break;
+    }
+    if (op::detail::plain_single(static_cast<float>(x.fpr[1].d0()))) ++fast;
+    if (std::memcmp(x.fpr, y.fpr, sizeof(x.fpr)) || x.fprf_bits != y.fprf_bits) ++differences;
+  }
+  CHECK(differences == 0u);
+  CHECK(fast > 1000000u);
+}
+
+TEST_CASE_FIXTURE(Fixture, "stores of known singles (_k) write the full forms' bits") {
+  SingleSource next;
+  const u32 a = 0x80003000;
+  c.gpr[3] = a;
+  c.gpr[4] = 8;
+  u64 differences = 0;
+  for (u64 i = 0; i < 4000000; ++i) {
+    const double v0 = next(), v1 = next();
+    c.fpr[1].set_both(v0, v1);
+    c.spr[spr::GQR0] = 0;  // float, no scaling
+    op::stfs<Mem::Ram>(c, base, 1, 3, 0);
+    op::stfs_k<Mem::Ram>(c, base, 1, 3, 4);
+    op::psq_st<Mem::Ram>(c, base, 1, 3, 16, 0, 0);
+    op::psq_stx_k<Mem::Ram>(c, base, 1, 3, 4, 0, 0);  // at a + 8
+    if (load_be<u32>(base + a) != load_be<u32>(base + a + 4)) ++differences;
+    if (load_be<u64>(base + a + 16) != load_be<u64>(base + a + 8)) ++differences;
+  }
+  CHECK(differences == 0u);
 }

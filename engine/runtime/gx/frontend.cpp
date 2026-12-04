@@ -148,20 +148,27 @@ class ScopeTimer {
   u64 start_;
 };
 
-// A draw's time, and the part of it from the transform's start: three clock
-// reads a draw.
+// A draw's time, and the part of it from the transform's start: measured
+// for one draw in 8 and counted 8 times (three clock reads for each of the
+// ~10,000 draws a frame were 4 % of the decoding thread's time).
 class DrawTimer {
  public:
-  explicit DrawTimer(Frontend::Stats& stats) : stats_(stats), start_(ticks()) {}
+  static constexpr u32 kEvery = 8;
+  explicit DrawTimer(Frontend::Stats& stats) : stats_(stats), on_(++count_ % kEvery == 0), start_(on_ ? ticks() : 0) {}
   ~DrawTimer() {
+    if (!on_) return;
     const u64 end = ticks();
-    add(stats_.draw_ns, ticks_to_ns(end - start_));
-    if (transform_) add(stats_.transform_ns, ticks_to_ns(end - transform_));
+    add(stats_.draw_ns, kEvery * ticks_to_ns(end - start_));
+    if (transform_) add(stats_.transform_ns, kEvery * ticks_to_ns(end - transform_));
   }
-  void transform_starts() { transform_ = ticks(); }
+  void transform_starts() {
+    if (on_) transform_ = ticks();
+  }
 
  private:
+  static inline u32 count_ = 0;  // only the decoding thread draws
   Frontend::Stats& stats_;
+  bool on_;
   u64 start_, transform_ = 0;
 };
 
@@ -198,24 +205,9 @@ float fog_float(u32 sign, u32 exp, u32 mant) { return std::bit_cast<float>((sign
 
 }  // namespace
 
-// Maps GX clip space to host clip space for the current viewport and
-// scissor offset: x/y in EFB pixels become host NDC (+y up), z becomes the
-// EFB depth (0..1). Linear in the clip coordinates, so the host still
-// clips (and interpolates) correctly. With widescreen, the host's NDC span
-// the wide EFB (x0 includes the added side).
-struct Frontend::Viewport {
-  float wd, ht, zrange, farz, x0, y0;
-  float efb_width;
-  void apply(const float* clip, float* out) const {
-    const float w = clip[3];
-    out[0] = (clip[0] * wd + x0 * w) * (2.0f / efb_width) - w;
-    out[1] = w - (clip[1] * ht + y0 * w) * (2.0f / kEfbHeight);
-    out[2] = (clip[2] * zrange + farz * w) * (1.0f / 16777216.0f);
-    out[3] = w;
-  }
-};
 
-Frontend::Frontend(MemoryReader read, void* context) : read_(read), context_(context), tmem_(kTmemSize, 0) {
+Frontend::Frontend(MemoryReader read, void* context)
+    : read_(read), context_(context), stage_(stats_.transform_ns), tmem_(kTmemSize, 0) {
   if (const char* env = std::getenv("VS4E_GX_DUMP")) dump_frame_ = std::strtoull(env, nullptr, 10);
   if (const char* env = std::getenv("VS4E_EFB_SYNC")) efb_sync_ = *env && *env != '0';
   bp_[BP_GENMODE] = 0;
@@ -223,7 +215,19 @@ Frontend::Frontend(MemoryReader read, void* context) : read_(read), context_(con
   bp_[BP_BLENDMODE] = 0x18;  // colour and alpha update
 }
 
-Frontend::~Frontend() = default;
+Frontend::~Frontend() { stage_.stop(); }
+
+void Frontend::start_split() {
+  // Not with the debugging aids that look at a draw's results at once.
+  if (dump_frame_ != ~0ull || efb_sync_ || std::getenv("VS4E_NO_SPLIT")) return;
+  stage_.start_thread();
+}
+
+void Frontend::xf_put(u16 address, const u32* values, u32 n) {
+  for (u32 i = 0; i < n; ++i) xf_.write(static_cast<u16>(address + i), values[i]);
+  stage_.xf_write(address, values, n);
+  if (stage_.batch_full()) stage_.flush();
+}
 
 Frame& Frontend::frame() {
   if (!frame_) {
@@ -239,7 +243,6 @@ Frame& Frontend::frame() {
     state_dirty_ = true;
     textures_dirty_ = true;
     dumping_ = frames_ == dump_frame_;
-    run_.active = false;
     dumped_state_ = ~0u;
     if (dumping_) std::fprintf(stderr, "[gx] ---- frame %llu ----\n", static_cast<unsigned long long>(frames_));
   }
@@ -251,9 +254,7 @@ void Frontend::end_frame(bool present) {
   f.number = frames_;
   f.dump = dumping_;
   if (present) {
-    f.finished_ns = static_cast<u64>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
-            .count());
+    // (finished_ns: set by the vertex stage, as it hands the frame on)
     ++frames_;
     new_display_frame_ = true;
     peeks_[0].requested = peeks_[1].requested = false;
@@ -291,7 +292,12 @@ void Frontend::end_frame(bool present) {
   } else {
     f.xfb = 0;
   }
-  if (output_) output_->submit(std::move(frame_));
+  if (output_) {
+    // At most one more frame waiting in the vertex stage: the renderer's
+    // queue, which paces the game, only sees frames once they are submitted.
+    stage_.wait_for_frames_below(2);
+    stage_.submit(std::move(frame_));
+  }
   frame_.reset();
 }
 
@@ -306,7 +312,7 @@ u32 Frontend::efb_read(u32 address, u32 alpha_mode) {
     auto r = std::make_shared<EfbReadback>(depth, urgent);
     Frame& f = frame();
     f.readbacks.push_back(r);
-    f.commands.push_back({Command::Type::Readback, static_cast<u32>(f.readbacks.size() - 1)});
+    stage_.command(f, {Command::Type::Readback, static_cast<u32>(f.readbacks.size() - 1)});
     stats_.readbacks.fetch_add(1, std::memory_order_relaxed);
     return r;
   };
@@ -335,9 +341,9 @@ u32 Frontend::efb_read(u32 address, u32 alpha_mode) {
     }
     if (!peeks.current) return 0;
   }
-  const std::vector<u32>& pixels = peeks.current->pixels;
+  const auto& pixels = peeks.current->pixels;
   if (pixels.size() != std::size_t{kEfbWidth} * kEfbHeight) return 0;
-  const u32 v = pixels[y * kEfbWidth + x];
+  const u32 v = peeks.current->value(y * kEfbWidth + x);
   if (depth) return v & 0xFFFFFF;
   // RGBA8 (red lowest) to what the game reads: ARGB.
   u32 color = (v & 0xFF00FF00) | ((v >> 16) & 0xFF) | ((v & 0xFF) << 16);
@@ -400,15 +406,26 @@ void Frontend::bp_write(u8 reg, u32 value) {
 }
 
 void Frontend::xf_write(u16 address, std::span<const u8> words) {
+  u32 values[64];  // handed on in runs of up to 64 words
+  u32 n = 0;
+  u16 run_address = address;
   for (std::size_t i = 0; i + 4 <= words.size(); i += 4) {
     const u32 addr = address + static_cast<u32>(i / 4);
     if (addr >= XF_END) break;  // not round into the matrices
-    xf_.write(static_cast<u16>(addr), be32(words.data() + i));
-    if (addr >= XF_REGISTERS && !xf_register_used(addr)) report_ignored_register("XF", addr, be32(words.data() + i));
+    const u32 value = be32(words.data() + i);
+    if (n == 64) {
+      xf_put(run_address, values, n);
+      run_address = static_cast<u16>(addr);
+      n = 0;
+    }
+    values[n++] = value;
+    if (addr >= XF_REGISTERS && !xf_register_used(addr)) report_ignored_register("XF", addr, value);
     // The draw state reads only the viewport among the XF registers (the fog
-    // range): the matrix index each mesh sets needs no new state.
-    if (addr >= XF_VIEWPORT && addr < XF_VIEWPORT + 6) state_dirty_ = true;
+    // range) and the number of texture coordinates (the vertex size): the
+    // matrix index each mesh sets needs no new state.
+    if ((addr >= XF_VIEWPORT && addr < XF_VIEWPORT + 6) || addr == XF_NUM_TEXGENS) state_dirty_ = true;
   }
+  if (n) xf_put(run_address, values, n);
 }
 
 void Frontend::indexed_load(u8 opcode, u32 value, const u32* cp) {
@@ -423,7 +440,9 @@ void Frontend::indexed_load(u8 opcode, u32 value, const u32* cp) {
     std::fprintf(stderr, "[gx]  indexed load %02X: array %u index %u, %u words to XF %03X from %08X%s\n", opcode, array,
                  index, count, address, base + index * stride, src ? "" : " (unreadable)");
   if (!src) return;
-  for (u32 i = 0; i < count; ++i) xf_.write(static_cast<u16>(address + i), be32(src + 4 * i));
+  u32 values[16];  // count is at most 16
+  for (u32 i = 0; i < count; ++i) values[i] = be32(src + 4 * i);
+  xf_put(static_cast<u16>(address), values, count);
 }
 
 void Frontend::load_tlut() {
@@ -506,7 +525,7 @@ void Frontend::efb_copy(u32 trigger) {
       it->second.last_used = frames_;
       c.dest = it->second.handle;
       f.copies.push_back(c);
-      f.commands.push_back({Command::Type::Copy, static_cast<u32>(f.copies.size() - 1)});
+      stage_.command(f, {Command::Type::Copy, static_cast<u32>(f.copies.size() - 1)});
       f.xfb = c.dest;
       f.xfb_width = c.width;
       f.xfb_height = c.height;
@@ -532,7 +551,7 @@ void Frontend::efb_copy(u32 trigger) {
       it->second.last_used = frames_;
       c.dest = it->second.handle;
       f.copies.push_back(c);
-      f.commands.push_back({Command::Type::Copy, static_cast<u32>(f.copies.size() - 1)});
+      stage_.command(f, {Command::Type::Copy, static_cast<u32>(f.copies.size() - 1)});
       textures_dirty_ = true;  // a texture at the destination now reads the copy
     }
   }
@@ -579,7 +598,7 @@ void Frontend::clear(u32 x, u32 y, u32 width, u32 height) {
   efb_changed();
   Frame& f = frame();
   f.clears.push_back(c);
-  f.commands.push_back({Command::Type::Clear, static_cast<u32>(f.clears.size() - 1)});
+  stage_.command(f, {Command::Type::Clear, static_cast<u32>(f.clears.size() - 1)});
 }
 
 // ---- Draw state --------------------------------------------------------------------------------
@@ -786,9 +805,10 @@ u32 Frontend::draw_state() {
   }
 
   state_.pipeline = pipeline_key();
+  if (xf_.num_texgens() > 2) state_.pipeline.bits |= PipelineKey::kWideVertices;
   scissor(state_.scissor);
   build_uniforms(uniforms_);
-  if (f.uniforms.empty() || std::memcmp(&f.uniforms.back(), &uniforms_, sizeof(uniforms_)) != 0) f.uniforms.push_back(uniforms_);
+  if (f.uniforms.empty() || !same_words(f.uniforms.back(), uniforms_)) f.uniforms.push_back(uniforms_);
   state_.uniforms = static_cast<u32>(f.uniforms.size() - 1);
   if (f.states.empty() || !(f.states.back() == state_)) f.states.push_back(state_);
   state_index_ = static_cast<u32>(f.states.size() - 1);
@@ -909,7 +929,7 @@ u64 Frontend::memory_hash(const u8* data, u32 address, u32 size) {
 
 // ---- Draws ---------------------------------------------------------------------------------------
 
-void Frontend::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertices, const u32* cp) {
+void Frontend::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertices, const u32* cp, u64 cp_serial) {
   if (!output_ || count == 0) return;
   DrawTimer timer(stats_);
   Frame& f = frame();
@@ -918,59 +938,62 @@ void Frontend::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertice
   const s32* sc = f.states[state].scissor;
   if (sc[2] == 0 || sc[3] == 0) return;
 
-  loader_.setup(cp, vat, ram_, ram_size_);
+  loader_.setup(cp, vat, ram_, ram_size_, cp_serial);
   const u32 stride = loader_.size();
   if (std::size_t{stride} * count > vertices.size()) return;
 
   const u32 off = bp_[BP_SCISSOR_OFFSET];
-  const Viewport vp{xf_.viewport_wd(),
-                    xf_.viewport_ht(),
-                    xf_.viewport_zrange(),
-                    xf_.viewport_farz(),
-                    xf_.viewport_x() - static_cast<float>(bits(off, 0, 9) << 1) + static_cast<float>(side_),
-                    xf_.viewport_y() - static_cast<float>(bits(off, 10, 9) << 1),
-                    static_cast<float>(efb_width())};
+  const DrawViewport vp{xf_.viewport_wd(),
+                        xf_.viewport_ht(),
+                        xf_.viewport_zrange(),
+                        xf_.viewport_farz(),
+                        xf_.viewport_x() - static_cast<float>(bits(off, 0, 9) << 1) + static_cast<float>(side_),
+                        xf_.viewport_y() - static_cast<float>(bits(off, 10, 9) << 1),
+                        static_cast<float>(efb_width())};
 
-  const u32 base = static_cast<u32>(f.vertices.size());
-  f.vertices.resize(base + count);
-  clip_.resize(count);
-  skip_.resize(count);
+  // Loaded here (guest memory is read only on this thread), transformed and
+  // assembled by the vertex stage.
   const u32 mia = xf_.reg(XF_MATRIX_INDEX_A), mib = xf_.reg(XF_MATRIX_INDEX_B);
-  TransformedVertex t{};  // an emboss generator may read a later, not yet written coordinate
-  timer.transform_starts();
   add(stats_.vertices, count);
-  xf_.prepare();
   loader_.begin(mia, mib, input_);
-  xf_.begin(t);
+  VertexStage::DrawHeader h{};
+  h.frame = &f;
+  h.state = state;
+  h.count = count;
+  h.primitive = primitive;
+  h.carry_textures = true;
+  h.wide = f.states[state].pipeline.bits & PipelineKey::kWideVertices;
+  for (const TextureBinding& tb : f.states[state].textures)
+    if (tb.texture && (tb.mode0 & 3) == 0) h.carry_textures = false;  // clamped in s
+  h.cull = genmode_cull_mode(bp_[BP_GENMODE]);
+  h.line_point = bp_[BP_LINE_POINT_WIDTH];
+  h.side = side_;
+  h.vp = vp;
+  h.layout = loader_.layout();
+  h.posmtx = input_.posmtx;
+  std::memcpy(h.texmtx, input_.texmtx, 8);
+  u8* const packed = stage_.begin_draw(h, VertexStage::max_packed_size(h.layout) * count);
+  u8* out = packed;
   std::string matrices;  // VS4E_GX_DUMP: the first vertices' matrix rows
   for (u32 i = 0; i < count; ++i) {
-    loader_.load(vertices.data() + std::size_t{i} * stride, input_);
+    out = loader_.load_packed(vertices.data() + std::size_t{i} * stride, input_, out);
     if (dumping_ && i < 6)
       matrices += " " + std::to_string(input_.posmtx) + "/" + std::to_string(input_.texmtx[0]) +
                   (input_.skip ? "(skip)" : "");
-    xf_.transform(input_, t);
-    Vertex& v = f.vertices[base + i];
-    vp.apply(t.clip, v.pos);
-    v.color[0] = t.color[0];
-    v.color[1] = t.color[1];
-    std::memcpy(v.tex, t.tex, sizeof(v.tex));
-    std::memcpy(clip_[i].data(), t.clip, sizeof(t.clip));
-    skip_[i] = input_.skip;
   }
+  stage_.end_draw(static_cast<u32>(out - packed));
+  efb_changed();  // (VS4E_EFB_SYNC: before knowing whether it drew anything)
+  if (stage_.batch_full()) stage_.flush();
+  if (!dumping_) return;
 
-  const u32 first = static_cast<u32>(f.indices.size());
-  assemble(primitive, base, count, vp);
-  if (side_ && f.indices.size() > first) {
-    if (xf_.perspective()) {
-      run_.active = false;
-      widen_overlay(base, f.states[state]);
-    } else if (!widen_2d(base)) {
-      extend_edges(base);
-    }
-  }
-  const u32 added = static_cast<u32>(f.indices.size()) - first;
-
-  if (dumping_) {
+  // VS4E_GX_DUMP: the draw's results, once the stage has made them.
+  stage_.set_keep_last(true);
+  stage_.wait_idle();
+  stage_.set_keep_last(false);
+  const VertexStage::LastDraw& last = stage_.last_draw();
+  const u32 base = last.base, added = last.added;
+  const std::vector<Vertex>& vs = last.vertices;  // from base on
+  {
     if (state != dumped_state_) {
       dumped_state_ = state;
       const DrawState& s = f.states[state];
@@ -1014,38 +1037,39 @@ void Frontend::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertice
                    xf_.f(XF_PROJECTION + 1), xf_.f(XF_PROJECTION + 2), xf_.f(XF_PROJECTION + 3),
                    xf_.f(XF_PROJECTION + 4), xf_.f(XF_PROJECTION + 5));
     }
-    const Vertex& v = f.vertices[base];
+    if (vs.empty()) return;
+    const Vertex& v = vs[0];
     const float w = v.pos[3] != 0.0f ? v.pos[3] : 1.0f;
     // The draw's extent in game pixels (after any widescreen stretch).
     float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
-    for (std::size_t i = base; i < f.vertices.size(); ++i) {
-      const float vw = f.vertices[i].pos[3] != 0.0f ? f.vertices[i].pos[3] : 1.0f;
-      lo = std::min(lo, f.vertices[i].pos[0] / vw);
-      hi = std::max(hi, f.vertices[i].pos[0] / vw);
+    for (const Vertex& x : vs) {
+      const float vw = x.pos[3] != 0.0f ? x.pos[3] : 1.0f;
+      lo = std::min(lo, x.pos[0] / vw);
+      hi = std::max(hi, x.pos[0] / vw);
     }
     const float half = static_cast<float>(efb_width()) * 0.5f, side = static_cast<float>(side_);
     std::string zs;
-    for (std::size_t i = base; i < f.vertices.size() && i < base + 4u; ++i) {
+    for (std::size_t i = 0; i < vs.size() && i < last.clip.size(); ++i) {
       char z[48];
-      std::snprintf(z, sizeof(z), " %.9g/%.9g", f.vertices[i].pos[2], clip_[i - base][2]);
+      std::snprintf(z, sizeof(z), " %.9g/%.9g", vs[i].pos[2], last.clip[i][2]);
       zs += z;
     }
     std::fprintf(stderr, "[gx]    depth/clip z:%s\n", zs.c_str());
     std::string ts;
-    for (std::size_t i = base; i < f.vertices.size() && i < base + 4u; ++i) {
+    for (std::size_t i = 0; i < vs.size() && i < 4u; ++i) {
       char t[64];
-      std::snprintf(t, sizeof(t), " (%g,%g,%g)", f.vertices[i].tex[0][0], f.vertices[i].tex[0][1], f.vertices[i].tex[0][2]);
+      std::snprintf(t, sizeof(t), " (%g,%g,%g)", vs[i].tex[0][0], vs[i].tex[0][1], vs[i].tex[0][2]);
       ts += t;
     }
     std::string ps;
-    for (std::size_t i = base; i < f.vertices.size() && i < base + 4u; ++i) {
+    for (std::size_t i = 0; i < vs.size() && i < 4u; ++i) {
       char p[96];
-      const float* q = f.vertices[i].pos;
+      const float* q = vs[i].pos;
       std::snprintf(p, sizeof(p), " (%.6g,%.6g,%.6g,%.6g)", q[0], q[1], q[2], q[3]);
       ps += p;
     }
     std::string is;
-    for (u32 i = first; i < first + added && i < first + 6; ++i) is += " " + std::to_string(f.indices[i]);
+    for (const u32 index : last.indices) is += " " + std::to_string(index);
     std::fprintf(stderr, "[gx]    pos:%s indices:%s (base %u)\n", ps.c_str(), is.c_str(), base);
     std::fprintf(stderr,
                  "[gx]    VCD %08X/%08X VAT %08X/%08X/%08X; matrix rows (pos/tex0):%s; XF colors %u "
@@ -1062,295 +1086,6 @@ void Frontend::draw(u8 primitive, u8 vat, u16 count, std::span<const u8> vertice
                  (hi + 1.0f) * half - side, v.pos[0] / w, v.pos[1] / w, v.pos[2] / w, v.pos[3], v.color[0], v.color[1],
                  v.tex[0][0], v.tex[0][1], v.tex[0][2]);
   }
-  if (added == 0) {
-    f.vertices.resize(base);  // nothing refers to them: not uploaded
-    return;
-  }
-  efb_changed();
-
-  // Extend the previous draw if nothing else happened in between.
-  if (!f.commands.empty() && f.commands.back().type == Command::Type::Draw) {
-    DrawCmd& last = f.draws[f.commands.back().index];
-    if (last.state == state && last.first_index + last.index_count == first) {
-      last.index_count += added;
-      return;
-    }
-  }
-  f.draws.push_back({state, first, added});
-  f.commands.push_back({Command::Type::Draw, static_cast<u32>(f.draws.size() - 1)});
-}
-
-// Widescreen, for 2D (orthographic) draws: 2D that spans the game's whole
-// width (a background, a fade) is stretched over the wide EFB, unless it
-// already covers it. Backgrounds are often drawn as a row of tiles, one draw
-// each, so a run of draws of the same height, each starting where the last
-// one ended, counts as one. Returns true if it stretched.
-bool Frontend::widen_2d(u32 first_vertex) {
-  Frame& f = frame();
-  // Orthographic, so w is 1 and x/y are NDC.
-  float x0 = std::numeric_limits<float>::max(), x1 = std::numeric_limits<float>::lowest();
-  float y0 = x0, y1 = x1;
-  for (std::size_t i = first_vertex; i < f.vertices.size(); ++i) {
-    const float* p = f.vertices[i].pos;
-    x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]);
-    y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
-  }
-  // In game pixels.
-  const float half_width = static_cast<float>(efb_width()) * 0.5f, side = static_cast<float>(side_);
-  const float left = (x0 + 1.0f) * half_width - side, right = (x1 + 1.0f) * half_width - side;
-  const float top = (1.0f - y1) * (kEfbHeight * 0.5f), bottom = (1.0f - y0) * (kEfbHeight * 0.5f);
-
-  Run& run = run_;
-  if (run.active && std::abs(left - run.right) <= 1.0f && std::abs(top - run.top) <= 1.0f &&
-      std::abs(bottom - run.bottom) <= 1.0f) {
-    run.right = std::max(run.right, right);
-  } else {
-    run = {true, first_vertex, left, right, top, bottom};
-  }
-  const float width = static_cast<float>(kEfbWidth);
-  const bool spans = run.left <= 1.0f && run.right >= width - 1.0f;
-  const bool covers_wide = run.left <= -side && run.right >= width + side;
-  if (!spans || covers_wide) return false;
-  // Mapping the game's 640 pixels onto the whole wide EFB scales NDC x.
-  // (Edges extended on the run's first draws end up off the sides.)
-  const float scale = static_cast<float>(efb_width()) / width;
-  for (std::size_t i = run.first_vertex; i < f.vertices.size(); ++i) f.vertices[i].pos[0] *= scale;
-  run.active = false;
-  return true;
-}
-
-// Widescreen, for other 2D draws: they keep their place, but one that
-// reaches the game's left or right screen edge (a banner running off the
-// side) is continued to the wide EFB's edge with its edge's texels, so that
-// it does not end short of it. Each pair of neighbouring vertices on the
-// edge gets a quad out to the wide edge, their attributes copied.
-void Frontend::extend_edges(u32 first_vertex) {
-  Frame& f = frame();
-  const u32 end = static_cast<u32>(f.vertices.size());
-  const float half_width = static_cast<float>(efb_width()) * 0.5f, side = static_cast<float>(side_);
-  const float width = static_cast<float>(kEfbWidth);
-  auto game_x = [&](const Vertex& v) { return (v.pos[0] + 1.0f) * half_width - side; };  // w is 1
-  float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
-  for (u32 i = first_vertex; i < end; ++i) {
-    lo = std::min(lo, game_x(f.vertices[i]));
-    hi = std::max(hi, game_x(f.vertices[i]));
-  }
-  auto extend = [&](float edge, float out_ndc) {
-    std::vector<u32>& on_edge = scratch_;
-    on_edge.clear();
-    for (u32 i = first_vertex; i < end; ++i)
-      if (std::abs(game_x(f.vertices[i]) - edge) < 1.0f) on_edge.push_back(i);
-    if (on_edge.size() < 2) return;
-    std::sort(on_edge.begin(), on_edge.end(), [&](u32 a, u32 b) { return f.vertices[a].pos[1] < f.vertices[b].pos[1]; });
-    for (std::size_t k = 0; k + 1 < on_edge.size(); ++k) {
-      const Vertex a = f.vertices[on_edge[k]], b = f.vertices[on_edge[k + 1]];
-      if (b.pos[1] - a.pos[1] < 1e-4f) continue;
-      Vertex a_out = a, b_out = b;
-      a_out.pos[0] = b_out.pos[0] = out_ndc;
-      const u32 q = static_cast<u32>(f.vertices.size());
-      f.vertices.insert(f.vertices.end(), {a_out, a, b_out, b});
-      f.indices.insert(f.indices.end(), {q, q + 1, q + 2, q + 1, q + 3, q + 2});
-    }
-  };
-  if (lo <= 0.5f && lo > -side) extend(lo, -1.0f);
-  if (hi >= width - 0.5f && hi < width + side) extend(hi, 1.0f);
-}
-
-// Widescreen, for 3D (perspective) draws: a full-screen overlay drawn with
-// the 3D projection (a flat draw facing the camera, so every vertex has the
-// same w) that spans exactly the game's width, such as GP 2's rain and the
-// fade at the end of its attract mode's demo race, is widened to the wide EFB
-// as 2D is. (Large particles near the camera also face it, but don't end at
-// the game's screen edges.) If its textures repeat, its texture coordinates
-// carry on across the added sides, so the pattern keeps its size; otherwise
-// it is stretched.
-void Frontend::widen_overlay(u32 first_vertex, const DrawState& state) {
-  Frame& f = frame();
-  const u32 end = static_cast<u32>(f.vertices.size());
-  const float w = f.vertices[first_vertex].pos[3];
-  if (!(w > 0.0f)) return;
-  float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
-  for (u32 i = first_vertex; i < end; ++i) {
-    const float* p = f.vertices[i].pos;
-    if (std::abs(p[3] - w) > w * 1e-5f) return;
-    lo = std::min(lo, p[0] / w), hi = std::max(hi, p[0] / w);
-  }
-  // In game pixels.
-  const float half_width = static_cast<float>(efb_width()) * 0.5f, side = static_cast<float>(side_);
-  const float width = static_cast<float>(kEfbWidth);
-  const float left = (lo + 1.0f) * half_width - side, right = (hi + 1.0f) * half_width - side;
-  if (std::abs(left) > 1.0f || std::abs(right - width) > 1.0f) return;
-  const float scale = static_cast<float>(efb_width()) / width;
-
-  // Flat at one depth, the draw's texture coordinates are affine in its NDC
-  // x and y: each one's slope in x, from the three vertices that span the
-  // largest triangle, and checked against the others.
-  bool carry = true;
-  for (const TextureBinding& t : state.textures)
-    if (t.texture && (t.mode0 & 3) == 0) carry = false;  // clamped in s
-  const u32 texgens = std::min(xf_.num_texgens(), 8u);  // the register holds up to 15
-  float slope[8][3] = {};
-  if (carry && texgens > 0) {
-    auto ndc = [&](u32 i, u32 axis) { return f.vertices[i].pos[axis] / w; };
-    u32 a = first_vertex, b = first_vertex, c = first_vertex;
-    float best = 0.0f;
-    for (u32 i = first_vertex; i < end; ++i) {
-      const float dx = ndc(i, 0) - ndc(a, 0), dy = ndc(i, 1) - ndc(a, 1), d = dx * dx + dy * dy;
-      if (d > best) best = d, b = i;
-    }
-    best = 0.0f;
-    const float bx = ndc(b, 0) - ndc(a, 0), by = ndc(b, 1) - ndc(a, 1);
-    for (u32 i = first_vertex; i < end; ++i) {
-      const float d = std::abs(bx * (ndc(i, 1) - ndc(a, 1)) - by * (ndc(i, 0) - ndc(a, 0)));
-      if (d > best) best = d, c = i;
-    }
-    const float cx = ndc(c, 0) - ndc(a, 0), cy = ndc(c, 1) - ndc(a, 1);
-    const float det = bx * cy - cx * by;
-    if (std::abs(det) < 1e-6f) {
-      carry = false;
-    } else {
-      for (u32 t = 0; t < texgens && carry; ++t) {
-        for (u32 k = 0; k < 3 && carry; ++k) {
-          const float a0 = f.vertices[a].tex[t][k];
-          const float vb = f.vertices[b].tex[t][k] - a0, vc = f.vertices[c].tex[t][k] - a0;
-          const float sx = (vb * cy - vc * by) / det, sy = (bx * vc - cx * vb) / det;
-          for (u32 i = first_vertex; i < end && carry; ++i) {
-            const float expected = a0 + sx * (ndc(i, 0) - ndc(a, 0)) + sy * (ndc(i, 1) - ndc(a, 1));
-            if (std::abs(f.vertices[i].tex[t][k] - expected) > 1e-3f * (1.0f + std::abs(expected))) carry = false;
-          }
-          slope[t][k] = sx;
-        }
-      }
-    }
-  }
-  for (u32 i = first_vertex; i < end; ++i) {
-    Vertex& v = f.vertices[i];
-    if (carry) {
-      const float dx = v.pos[0] / w * (scale - 1.0f);
-      for (u32 t = 0; t < texgens; ++t)
-        for (u32 k = 0; k < 3; ++k) v.tex[t][k] += slope[t][k] * dx;
-    }
-    v.pos[0] *= scale;
-  }
-}
-
-void Frontend::assemble(u8 primitive, u32 base, u16 count, const Viewport& vp) {
-  Frame& f = frame();
-  const u32 cull = genmode_cull_mode(bp_[BP_GENMODE]);
-  const bool flip = vp.ht > 0;  // a positive viewport height mirrors y, and with it the winding
-
-  // Triangles write their indices straight into room made for all of them
-  // (a vector insert per triangle was a measurable part of a draw).
-  u32 max_triangles = 0;
-  switch (primitive) {
-    case 0:
-    case 1: max_triangles = count / 4 * 2; break;
-    case 2: max_triangles = count / 3; break;
-    case 3:
-    case 4: max_triangles = count >= 3 ? count - 2u : 0u; break;
-    default: break;
-  }
-  const std::size_t first_index = f.indices.size();
-  f.indices.resize(first_index + std::size_t{max_triangles} * 3);
-  u32* out = f.indices.data() + first_index;
-
-  auto tri = [&](u32 a, u32 b, u32 c) {
-    if (skip_[a] || skip_[b] || skip_[c]) return;
-    if (cull != 0) {
-      if (cull == 3) return;
-      const float* p0 = clip_[a].data();
-      const float* p1 = clip_[b].data();
-      const float* p2 = clip_[c].data();
-      // Homogeneous orientation test (Dolphin's Clipper::IsBackface; Dolphin's
-      // Clipper.cpp has portions by Markus Trenkwalder, BSD-3-Clause, see
-      // THIRD-PARTY-NOTICES.md). Note the sense: GX "cull back" removes the
-      // triangles this calls front facing (see Dolphin's
-      // Clipper::ProcessTriangle).
-      const float nz = (p0[0] * p2[3] - p2[0] * p0[3]) * p1[1] + (p2[0] * p0[1] - p0[0] * p2[1]) * p1[3] +
-                       (p2[1] * p0[3] - p0[1] * p2[3]) * p1[0];
-      const bool back = (nz <= 0.0f) != flip;
-      if ((cull == 1 && !back) || (cull == 2 && back)) return;
-    }
-    out[0] = base + a, out[1] = base + b, out[2] = base + c;
-    out += 3;
-  };
-
-  // Lines and points become quads of the configured width (in 1/6 pixels).
-  const u32 lp = bp_[BP_LINE_POINT_WIDTH];
-  auto quad_from = [&](u32 src, float dx, float dy, u32 pair_src, float pdx, float pdy) {
-    // Appends 4 vertices: src +/- (dx, dy) and pair_src +/- (pdx, pdy) (NDC offsets, scaled by w).
-    const u32 q = static_cast<u32>(f.vertices.size());
-    const Vertex a = f.vertices[base + src], b = f.vertices[base + pair_src];
-    Vertex v[4] = {a, a, b, b};
-    v[0].pos[0] -= dx * a.pos[3], v[0].pos[1] -= dy * a.pos[3];
-    v[1].pos[0] += dx * a.pos[3], v[1].pos[1] += dy * a.pos[3];
-    v[2].pos[0] -= pdx * b.pos[3], v[2].pos[1] -= pdy * b.pos[3];
-    v[3].pos[0] += pdx * b.pos[3], v[3].pos[1] += pdy * b.pos[3];
-    f.vertices.insert(f.vertices.end(), v, v + 4);
-    f.indices.insert(f.indices.end(), {q, q + 1, q + 2, q + 1, q + 3, q + 2});
-  };
-  auto line = [&](u32 a, u32 b) {
-    if (skip_[a] || skip_[b]) return;
-    const float width = static_cast<float>(bits(lp, 0, 8)) / 6.0f;
-    const Vertex& va = f.vertices[base + a];
-    const Vertex& vb = f.vertices[base + b];
-    const float ax = va.pos[0] / va.pos[3], ay = va.pos[1] / va.pos[3];
-    const float bx = vb.pos[0] / vb.pos[3], by = vb.pos[1] / vb.pos[3];
-    // Expand perpendicular to the major axis (in pixels), half the width each side.
-    const float px = std::abs(bx - ax) * vp.efb_width, py = std::abs(by - ay) * kEfbHeight;
-    const float dx = py > px ? width / vp.efb_width : 0.0f;
-    const float dy = py > px ? 0.0f : width / kEfbHeight;
-    quad_from(a, dx, dy, b, dx, dy);
-  };
-  auto point = [&](u32 a) {
-    if (skip_[a]) return;
-    const float size = static_cast<float>(bits(lp, 8, 8)) / 6.0f;
-    const float dx = size / vp.efb_width, dy = size / kEfbHeight;
-    // Top edge (a - dy) and bottom edge (a + dy), each spanning -dx..+dx.
-    const u32 q = static_cast<u32>(f.vertices.size());
-    const Vertex v = f.vertices[base + a];
-    Vertex c[4] = {v, v, v, v};
-    const float w = v.pos[3];
-    c[0].pos[0] -= dx * w, c[0].pos[1] += dy * w;
-    c[1].pos[0] += dx * w, c[1].pos[1] += dy * w;
-    c[2].pos[0] -= dx * w, c[2].pos[1] -= dy * w;
-    c[3].pos[0] += dx * w, c[3].pos[1] -= dy * w;
-    f.vertices.insert(f.vertices.end(), c, c + 4);
-    f.indices.insert(f.indices.end(), {q, q + 1, q + 2, q + 1, q + 3, q + 2});
-  };
-
-  switch (primitive) {
-    case 0:  // quads
-    case 1:  // quads (2)
-      for (u32 i = 0; i + 4 <= count; i += 4) {
-        tri(i, i + 1, i + 2);
-        tri(i, i + 2, i + 3);
-      }
-      break;
-    case 2:  // triangles
-      for (u32 i = 0; i + 3 <= count; i += 3) tri(i, i + 1, i + 2);
-      break;
-    case 3:  // triangle strip
-      for (u32 i = 0; i + 3 <= count; ++i) {
-        if (i & 1) tri(i, i + 2, i + 1);
-        else tri(i, i + 1, i + 2);
-      }
-      break;
-    case 4:  // triangle fan
-      for (u32 i = 1; i + 2 <= count; ++i) tri(0, i, i + 1);
-      break;
-    case 5:  // lines
-      for (u32 i = 0; i + 2 <= count; i += 2) line(i, i + 1);
-      break;
-    case 6:  // line strip
-      for (u32 i = 0; i + 2 <= count; ++i) line(i, i + 1);
-      break;
-    case 7:  // points
-      for (u32 i = 0; i < count; ++i) point(i);
-      break;
-    default: break;
-  }
-  if (max_triangles) f.indices.resize(static_cast<std::size_t>(out - f.indices.data()));
 }
 
 }  // namespace gx

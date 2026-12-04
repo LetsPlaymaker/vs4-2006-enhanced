@@ -5,6 +5,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include <cstdint>
+
 #include "app/presets.h"
 
 using app::Preset;
@@ -75,4 +77,115 @@ TEST_CASE("presets: the automatic video settings are no preset's") {
   CHECK(s.window_mode == app::WindowMode::Fullscreen);
   CHECK(s.volume == 40);
   CHECK(app::preset_of(s) == Preset::Original);
+}
+
+TEST_CASE("a PC's graphics card sets how far Recommended's Auto resolution goes") {
+  constexpr std::uint64_t kGb = std::uint64_t{1} << 30;
+  const app::PcEstimate rtx3060 = app::estimate_pc("NVIDIA GeForce RTX 3060", 12 * kGb, false);
+  CHECK(rtx3060.score == 100);
+  CHECK(rtx3060.auto_limit == 4);
+  CHECK(rtx3060.summary == "NVIDIA GeForce RTX 3060, 12 GB: Auto up to 4x");
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 3060 Ti", 8 * kGb, false).score == 115);  // not the 3060's
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 2060", 6 * kGb, false).auto_limit == 3);
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 4090", 24 * kGb, false).auto_limit == 6);
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 5090", 32 * kGb, false).auto_limit == 7);
+  CHECK(app::estimate_pc("AMD Custom GPU 0405", 1 * kGb, true).auto_limit == 2);       // Steam Deck
+  // The Steam Deck by any of its names (the OLED's, Proton's), or told by the
+  // system whatever the card says.
+  for (const char* deck : {"AMD Custom GPU 0405", "AMD Custom GPU 0932", "AMD Custom GPU 0932 (RADV VANGOGH)",
+                           "AMD Radeon Graphics (RADV VANGOGH)"}) {
+    const app::PcEstimate e = app::estimate_pc(deck, 8 * kGb, false);
+    CHECK(e.steam_deck);
+    CHECK(e.auto_limit == 2);
+    CHECK(e.id == "Steam Deck");
+    CHECK(app::machine_preset(e) == Preset::SteamDeck);
+  }
+  CHECK(app::estimate_pc("AMD Radeon Graphics", 8 * kGb, false, true).auto_limit == 2);
+  CHECK(app::estimate_pc("", 0, false, true).summary == "Steam Deck: Auto up to 2x");
+  CHECK(app::machine_preset(app::estimate_pc("NVIDIA GeForce RTX 3060", 12 * kGb, false)) == Preset::Recommended);
+  CHECK(app::estimate_pc("Intel(R) UHD Graphics 630", 128 << 20, true).auto_limit == 1);
+  // Unknown cards: by their memory.
+  CHECK(app::estimate_pc("Some Future GPU", 8 * kGb, false).auto_limit == 3);
+  CHECK(app::estimate_pc("Some Built-in GPU", 0, true).auto_limit == 1);
+
+  app::Settings s;
+  app::apply_preset(Preset::Recommended, &s, app::estimate_pc("NVIDIA GeForce RTX 2060", 6 * kGb, false));
+  CHECK(s.auto_resolution_limit == 3);
+  CHECK(app::preset_of(s) == Preset::Recommended);  // the limit is no preset's
+  app::apply_preset(Preset::Original, &s, app::estimate_pc("NVIDIA GeForce RTX 2060", 6 * kGb, false));
+  CHECK(s.auto_resolution_limit == 3);  // Original sets no limit of its own
+}
+
+TEST_CASE("settings copied to another computer are adapted to it at start") {
+  constexpr std::uint64_t kGb = std::uint64_t{1} << 30;
+  const app::PcEstimate pc = app::estimate_pc("NVIDIA GeForce RTX 3060", 12 * kGb, false);
+  const app::PcEstimate deck = app::estimate_pc("AMD Custom GPU 0932 (RADV VANGOGH)", 8 * kGb, false);
+
+  // Recommended on the PC becomes Steam Deck there, and back.
+  app::Settings s;
+  app::apply_preset(Preset::Recommended, &s, pc);
+  s.adapted_to = pc.id;
+  CHECK(s.auto_resolution_limit == 4);
+  CHECK_FALSE(app::adapt_to_pc(&s, deck).empty());
+  CHECK(app::preset_of(s) == Preset::SteamDeck);
+  CHECK(s.auto_resolution_limit == 2);
+  CHECK(s.window_mode == app::WindowMode::Borderless);
+  CHECK(s.adapted_to == "Steam Deck");
+  CHECK(app::adapt_to_pc(&s, deck).empty());  // once
+  CHECK_FALSE(app::adapt_to_pc(&s, pc).empty());
+  CHECK(app::preset_of(s) == Preset::Recommended);
+  CHECK(s.auto_resolution_limit == 4);
+
+  // From a PC to a Steam Deck: the Steam Deck preset, all of it, even from
+  // the player's own (Custom) settings; the message names only the Deck.
+  app::Settings c;
+  app::apply_preset(Preset::Recommended, &c, pc);
+  c.marker_size = 25;
+  c.time_of_day = 3;
+  c.internal_resolution = 3;
+  c.supersampling = true;
+  c.window_mode = app::WindowMode::Fullscreen;
+  c.adapted_to = pc.id;
+  REQUIRE(app::preset_of(c) == Preset::Custom);
+  const std::string said = app::adapt_to_pc(&c, deck);
+  CHECK(said.find("Steam Deck") != std::string::npos);
+  CHECK(said.find("3060") == std::string::npos);
+  CHECK(app::preset_of(c) == Preset::SteamDeck);
+  CHECK(c.internal_resolution == 0);
+  CHECK(c.auto_resolution_limit == 2);
+  CHECK_FALSE(c.supersampling);
+  CHECK(c.anisotropy == 4);
+  CHECK(c.window_mode == app::WindowMode::Borderless);
+  CHECK(c.fullscreen);
+
+  // Settings from before 1.2 on a Steam Deck: the Steam Deck preset too.
+  app::Settings d;
+  app::apply_preset(Preset::Recommended, &d, pc);
+  d.match_length = 100;
+  d.adapted_to = "";
+  app::adapt_to_pc(&d, deck);
+  CHECK(app::preset_of(d) == Preset::SteamDeck);
+
+  // Another graphics card in a PC: the player's settings stay, Auto's limit
+  // and a fixed resolution above it follow the card.
+  const app::PcEstimate small = app::estimate_pc("NVIDIA GeForce GTX 1050", 2 * kGb, false);
+  app::Settings e;
+  app::apply_preset(Preset::Recommended, &e, pc);
+  e.marker_size = 25;
+  e.internal_resolution = 4;
+  e.adapted_to = pc.id;
+  CHECK_FALSE(app::adapt_to_pc(&e, small).empty());
+  CHECK(e.marker_size == 25);
+  CHECK(e.internal_resolution == 0);
+  CHECK(e.auto_resolution_limit == small.auto_limit);
+  CHECK(e.adapted_to == small.id);
+
+  // Before 1.2 on the same PC: a limit the game lowered by itself stays.
+  app::Settings old;
+  app::apply_preset(Preset::Recommended, &old, pc);
+  old.auto_resolution_limit = 4;
+  old.adapted_to = "";
+  app::adapt_to_pc(&old, pc);
+  CHECK(old.auto_resolution_limit == 4);
+  CHECK(old.adapted_to == "NVIDIA GeForce RTX 3060");
 }
