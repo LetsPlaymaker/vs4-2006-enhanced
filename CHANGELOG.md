@@ -1,6 +1,226 @@
 # Changes
 
-## 1.2 (2026-12-04)
+## 1.3 (2026-12-12)
+
+### New
+
+- **Offside on or off**: a new setting *Offside* (Game page, launcher and in-game menu). *On*
+  (every preset) is the game's rule; *Off*: offside is never called (no free kick, no offside
+  replay), the rest of the match as the game plays it. At once.
+- **League: home and away**: on the league's first screen the lever up or down switches *HOME AND
+  AWAY* on (its hint below the row): each pair of teams meets twice, the second time with the other at home. The table is a
+  cross table: a row's results are its home matches, a column's its away ones.
+- **League table dressed up**: each team's flag beside its row, the headings' row orange, the rows
+  tinted (the leader gold, player 1 red, player 2 blue, other players green), and with the lever
+  left/right pages of **fixtures**: every round's matches with their results, the next one lit
+  (with home and away the second legs marked *), and a page of **statistics**: each team's matches,
+  wins, draws, losses, goals and its last five results. With Virtua Striker 2002 the headings are
+  its LEAGUE CHART and STATS PER COUNTRY lettering, and every chosen team's flag shows in the team
+  choice.
+- **Match-ups**: before a league match the screen says DIVISION MATCH (the tournament SPECIAL
+  MATCH, its final FINALE MATCH) in place of EXHIBITION MATCH, and the announcer no longer calls
+  "Exhibition match" there: in the tournament he calls its round (quarter-final, semi-final,
+  final, as on the Arcade Cup's map), in the league nothing (the stadium comes sooner).
+- **Champion's ceremony**: the league's last match and the tournament's final end with the Arcade
+  Cup's ceremony (CONGRATULATIONS, the trophy, the team's cheers) for the champion's team, when it
+  played that match and is first alone; then the table as before. The announcer's "Winner!" is
+  left out before it (the ceremony's CONGRATULATIONS said at the same time).
+- **Controls by player**: the Controls page lists each player's controls under *Player 1* and
+  *Player 2*, the button layout (FIFA/PES style) at the top of each, then the cabinet's own.
+- **Draws decided**: a new setting *Draws* (Game page). *Golden goal + penalties* (in Recommended
+  and Steam Deck): a level match against the COM or of two players gets extra time as in football:
+  the final whistle, a break, two halves of extra time (each a third of a half, 90-105 and 105-120
+  on the football clock) with a break between (both headed *Extra time*, in the game's lettering),
+  a goal in either ending the match (golden goal),
+  then a penalty shoot-out until there is a winner; the tournament's and the Sega Cup's matches
+  too. *Penalties*: the shoot-out at once. *Original*: as the test menu sets it. The league keeps its draws. Uses the
+  game's own golden goal and shoot-out; the cabinet's settings in its backup are not changed.
+- **Stadium choice**: a new setting *Stadium* (Game page): *Original* (the game's choice), *Random*
+  (another for each match) or one of 18 stadiums for every match, among them the six sizes of the
+  player card's own stadium, which the game shows only with a card.
+- **Exhibition**: a new entry of the main menu (ARCADE CUP, SEGA CUP, EXHIBITION, PENALTIES, TOURNAMENT,
+  LEAGUE, QUIT):
+  one match of any two teams, each played by a person or the COM, then back to the main menu.
+  Draws are decided as the *Draws* setting says. After the team choice the match-ups come at once
+  (the league's table of its one match is left out).
+- **Penalties**: a penalty shoot-out of any two teams (the game's own, five each, then sudden
+  death), from the main menu. After the team choice the match-ups come at once (no table); the
+  match starts with the shoot-out (no huddles, no kick-off), the announcer calling only "PK" (not
+  the teams' names and "versus" of the kick-off he would call over it); after the deciding kick
+  the winner's cheers come at once (no replay of it and no "Highlights" call, as after every
+  shoot-out), and the main menu has its music again.
+- **Tournament**: a knock-out cup of 4 or 8 teams from the main menu, every match decided (extra
+  time with golden goal, then penalties), shown as a bracket (quarter-finals, semi-finals, final, champion)
+  with each team's flag beside its name, the headings' row orange, a person's team tinted as in
+  the league table (player 1 red, player 2 blue) and the champion gold; the final's winner is the
+  champion. The team choice of 8 keeps its grid below TEAM SELECT and above the tables (its rows
+  lower), each team's flag in its own row.
+- **SEGA Cup**: the Arcade Cup's INTERNATIONAL CUP of 16 without the play-off: choose your team,
+  the game draws the other 15, and you start in the first round of its bracket. Every match is
+  decided (extra time with golden goal, then penalties). Each COM team has its own level: before the first match the
+  bracket shows each one's (ARCADE as in the Arcade Cup, LEVEL 0-4 or RANDOM), lever up/down chooses
+  a team, left/right its level, Start kicks off. Lever left/right on its line in the main menu sets
+  the level they all start with (kept for the next start). The match waits behind the bracket
+  until it is gone (it crashed when the bracket stayed long: no room for the versus pictures).
+- **Music of 2002**: the Sound page's *Music* chooses 2006 (the game's own), 2005 (the title and
+  team select of the Rev A image, as *Music of 2005* before) or 2002: with Virtua Striker 2002 beside
+  the game's image, its music in the team select and main menu, the highlights after each match, a
+  won and a lost match and the attract (its GameCube streams made into the game's ADX as it starts,
+  about 2 s). The title (with the announcer's call) and the cup's own pieces stay. An old settings
+  file's `music_2005 = true` is read as 2005.
+- **Half-time music by the score**: a new setting *Half-time music* (Sound page, with Virtua Striker
+  2002): *2002 (by score)* plays one of its two half-time pieces for a lead or one of its two for a
+  deficit, by your score (level: any of the four), drawn anew for each half time. *Original* in every
+  preset.
+- **Ad boards**: a new setting *Ad boards* (Game page, launcher and in-game menu) for the boards
+  round the pitch: 2006 (the game's own), 2005 (those of the Rev A image beside the game's), 2002
+  (Virtua Striker 2002's, which the game's disc has too), SEGA (SEGA's alone) or Sonic (Sonic Team,
+  Sonic and Phantasy Star Online). From the next start; 2006 in every preset.
+- **Line-up before the match**: before every match a person plays (not a shoot-out alone), after the
+  team choice and before the match-up (the teams, the stadium, the announcer), the **LINE UP**
+  screen: starters and substitutes (formation and tactics shown), the whole bench to choose from and free
+  of the substitutions' count (LAST shows the match's three or five). Start when ready; with *Time
+  limits* off it waits. It is the game's own screen for a suspended player (its card game's), titled
+  "Line Up" in the game's lettering, the announcer calling it as the change of players (not
+  "Suspension"); each side changes its own players with a free cursor: the lever up and down runs
+  over the eleven and the bench (round), ENTER picks a player (an orange bar), ENTER on another
+  swaps the two at once: two starters their places, a starter and a substitute, two substitutes
+  their order (the game's screen went to the bench after each pick, so starters could not swap;
+  and it let a side pick among its suspended players only, so the right side's change landed in
+  the left team); the starters are drawn as at half time (the game's screen drew all but
+  a suspended player dim, so the side looked greyed out, its cursor unseen). A new setting *Line-up before the match* (Game page): *Auto*
+  (in Recommended and Steam Deck) or *With Start* (no such screen; Start during the walk-on opens
+  the half time's CHANGE PLAYERS before the kick-off, a line at the bottom saying so; in Original).
+  On the LINE UP screen each side's lever changes its team's formation (the game let nothing
+  change it there): left goes round the formations the team brings (its first one and its tactics'),
+  right gives the next of the game's 63 (3-4-3 LINE to 5-4-1DDH FREE; the game writes SWP as "SUP"
+  in places). The starters move to the new formation's places (the chart and the walk-on's DF, MF,
+  FW follow; back on the team's own formation each has his own place again), the match starts with
+  it, and the match-up shows it. A team's next line-up (in a cup, a league, a continue) starts
+  as its last one ended: the same formation and starters, each at his place. In the Arcade Cup
+  and the SEGA Cup the line-up of the first match comes before the bracket; after a match the
+  bracket (with the announcer's pairing) comes first, then the line-up (it came straight after
+  "Winner").
+  The formation changes the same way on CHANGE PLAYERS during the match (at half time and at a
+  stoppage): lever left or right; as the screen ends the team takes it (its places anew, as at the
+  kick-off; a formation's tactic it was playing ends).
+- **Complete squads**: a new setting *Squads* (Game page). *Complete*: every player of a team's
+  squad sits on the bench (most teams have 29 players, so 18 substitutes), for the line-up before
+  the match and for every change; CHANGE PLAYERS shows five of them at a time and pages through the
+  bench as the cursor moves (*1-5/18* by the heading), on the LINE UP screen too. Every one of
+  them wears his shirt numbers when he comes on (the game makes numbers for sixteen a side only;
+  the others' are made before the match in memory of our own). The number of
+  substitutions stays. *Complete* in Recommended and Steam Deck; *Original* (in Original): eleven and
+  five, as the game has them.
+  Every player of a complete squad has his own face (the game had faces for seventeen a side, the
+  others coming on with the goalkeeper's head, or none; their faces now lie in memory of our own,
+  so save states from earlier versions of 1.3 do not load).
+- **Changing players during the match**: Start during play asks for the CHANGE PLAYERS screen at
+  the next stoppage (throw-in, goal kick, corner, free kick, penalty, or the kick-off after a goal);
+  until then the line CHANGE PLAYERS AT THE NEXT STOPPAGE stands below the clock, and Start again
+  takes it back. After the change the set piece is taken as it would have been, with the crowd's
+  sound (it stayed silent until the ball was played).
+- **Substitutions**: a new setting (Game page, below Match clock): each team brings on at most
+  *Original (3)* or *5* players in a match, counted over half time and the changes at a stoppage
+  (each change still at most three, as the game's screen allows). The CHANGE PLAYERS screen's
+  LAST shows what is left; the line below the clock says it too ("... (2 LEFT)"). Changing the
+  line-up before the kick-off is free. The game itself allowed three at half time, its only change.
+  The COM changes from half time on: at a stoppage of the first half a person's change is theirs
+  alone (it changed each time with them).
+- **Match clock**: a new setting (Game page, below Match length): *Football* shows a real match's
+  time at the top, however long a half lasts: 00:00 to 45:00, then 45:00 to 90:00, added time and a
+  golden goal counting on (46:20, 91:05); the goals' times as minutes (21', 45+2') in place of
+  seconds, in the match, in the highlights after it (2nd 75' for 2nd 119sec) and in the statistics
+  at half time and at the end. *Original* (the half's
+  time left) in the Original preset, Football in Recommended and Steam Deck.
+- **Clock stops at set pieces**: with *Time limits* off (a set piece can be held as long as one
+  likes) the match clock stands still from the throw-in, goal kick, corner, free kick or penalty
+  until the ball is played.
+- **COM goalkeeper**: a new setting (Game page, beside COM strength): the COM's level steers only its
+  outfield players, so its goalkeeper gets his own choice: Original (the game's), Weak, Average,
+  Strong (as the game's best) or Superb, in every match and mode. Original in every preset.
+- **Random COM level**: the team choice's COM column has RANDOM below LEVEL 4: the COM plays each
+  match at a level drawn anew (0-4).
+- **No mirror matches**: a country can be chosen only once in the team choice of the exhibition,
+  penalties, tournament and league.
+- **Stadium names**: the walk-on before an Arcade Cup or two players' match shows the stadium and
+  its capacity (the league's matches show them on the game's own MATCH UPS). With *Edited data*,
+  `[stadium.<name>]` sections in `names_edited.toml` give a stadium its own name and capacity.
+- **Main menu**: its cursor makes the team select's sound as it moves (the game's menu had none).
+- **Gameplay page**: a new settings page (menu and launcher) with its own choice *Enhanced*
+  (in Recommended and Steam Deck), *Original* (as at the cabinet) or *Custom*: the player switch,
+  Pass ahead, the extra buttons, time limits, offside, camera distance, markers and button hints.
+- **Through pass** (Y / Triangle with the ball, an extra button): a short pass into the run of the
+  teammate the player faces. Tapped, it goes when you let go; held, that teammate sprints forward
+  first (the arrow of a controlled player above him) and the ball goes into his stride when you let
+  go, straight and at a pace that meets him.
+- **One-two** (Switch player held with Short pass): once the ball is off, the passer sprints on;
+  the next pass of the one who gets it, aimed back towards him, goes into his run.
+- **Switch player** (LB / L1, an extra button): without the ball, the teammate nearest the ball is
+  yours until it is touched or play stops.
+- **Keeper out** (Y / Triangle held without the ball, an extra button): your goalkeeper rushes out
+  at once, as with Shoot held at the cabinet.
+- **Extra buttons**: a new setting (Gameplay page) for Switch player, Through pass and Keeper out;
+  *Off* (in Original) leaves them doing nothing, as at the cabinet.
+- **Pass ahead**: a new setting (Gameplay page). A pass or shot pressed while your player is still
+  kicking the ball, or while the pass is on its way (a long ball too), is kept for the player the
+  ball goes to and given to him at the ball: first-time passes and shots work (the game gave such
+  a press to the passer, and it was lost). *On* in Enhanced, *Off* in Original.
+- **Player switch**: a new setting (Gameplay page). *Semi-auto* (in Enhanced) keeps your player
+  for a moment instead of the game's switching back and forth with a pass or a loose ball under
+  way; *Original (full auto)* as the game has it.
+- **Line-up controls**: the d-pad moves through LINE UP and CHANGE PLAYERS (no tactics there); Y /
+  Triangle goes back from the league's first screen, its team choice and the cups' team selection.
+- **Match length 4x**.
+- **More of the announcer**: six more of the game's unused goal calls, "Golden goal", "Lucky goal",
+  the own-goal calls, "PK match", "Victory", "Welcome" in the main menu, "Nice save" or "Miracle
+  save" in the replay of a save, and the main menu's modes called as they are chosen ("Exhibition
+  match", "PK match", "VS4 championship", "Let's go", "Special match").
+- **SEGA Cup**: a lost match is the end (no continue).
+- **CHANGE PLAYERS during the match as on the line-up**: at a stoppage or at half time the cursor
+  runs freely over the starters and the bench; ENTER a player, then another: two starters swap
+  their places (no substitution used, a sent-off player too: his gap moves), a starter and one of
+  the bench are paired for the substitution. ENTER on him again or CANCEL lets go. With a sent-off
+  player picked the cursor stays on the starters; a side down to ten keeps its formation (the lever
+  does not change it there).
+
+### Changed
+
+- **Log**: each `[perf]` line adds the processor's speed against the start's probe and how busy the
+  computer was; the start names the power plan and the processor's top clock. The game asks
+  Windows not to slow it down to save power.
+
+### Fixed in 1.3
+
+- Names on shirts after a substitution: the newcomer wore the name of the player he replaced
+  (the name went by the place on the pitch, which a substitution keeps); now by the player himself.
+- Presses lost while dribbling: after a short pass or a dashing dribble's touch a press of pass,
+  long pass or shot could be held back up to three seconds, and every press in that time was lost;
+  a player with the ball at his feet and no action under way now gets it at once.
+- Through pass held (Y): the teammate who runs was chosen by a value that is not the player's
+  facing, so often one behind him ran; now the one the player faces (runs towards) as Y has been
+  held a moment, the way counting more than the distance.
+- Through pass to a near teammate: its pace follows the way (a short one soft) and its lead is at
+  most 0.6 of the way to him; it ran far past the point, often out of play.
+- The announcer's "Winner!" in the exhibition, penalties and league comes with the winner's
+  cheers (it waited half a second and often came on the main menu).
+- A card at the stoppage of a substitution: the game counted it only after CHANGE PLAYERS, so the
+  screen did not show it, a player sent off could be taken off, and the card went to the newcomer.
+  Now it shows on the screen, a player sent off stays (he can still swap places), and a booked
+  player who goes off keeps his card.
+- A player sent off earlier could not be chosen on CHANGE PLAYERS (the cursor jumped over him).
+- Through pass into the runner's stride: his pace was taken from his stride's next point (it stands,
+  then jumps), so a runner often counted as standing and the ball went behind him; the ball also
+  kept the kicker's swerve for the game's way, and the runner slowed to a trot once it was played.
+  Now his real pace, a straight ball that meets him (still rolling a little faster than he runs),
+  and he sprints on to that point until the ball is near. The through ball is a little softer.
+- After a swap of places on a side down to ten, the team's places were taken anew for eleven: a
+  forward could end up in goal. The CHANGE PLAYERS cursor resting on a sent-off player no longer
+  repeats its sound each frame.
+- After an exhibition match the league's champion call ("Winner!" and the team's name) came again
+  on the main menu.
+
+## 1.2 (2026-12-02)
 
 The big one: **performance**. The game's own work per frame is about a third lower, the graphics
 card does up to a third more, and the hitches are gone. Update from 1.1: unpack over your old
@@ -89,17 +309,6 @@ folder (your settings, names and the compiler stay); the launcher builds the gam
 - The launcher's resolution list showed a broken character in "Auto (up to 2x here)".
 - The launcher's build page is shorter: once your disc images are found it no longer shows their
   paths, so **Build the game** stays on the screen (on the Deck it was almost below its edge).
-
-### Installing
-
-- **A bar for the compiler's download and unpacking**: on Windows the launcher now downloads the
-  compiler and unpacks it by itself (as on the Steam Deck), and the bar shows how far it is. With
-  `tar.exe` the bar stayed empty while unpacking, which on a slow disk (a USB hard disk) took many
-  minutes and looked as if the launcher hung. `curl.exe` is tried once if the download fails;
-  `VS4E_SYSTEM_FETCH=1` uses `curl.exe` and `tar.exe` as before.
-- **Less of the compiler is unpacked**: the tools for other targets, the debugger, clangd,
-  clang-tidy and the Linux runtime libraries are left out (5135 files instead of 5836, 324 MB
-  instead of 468 MB).
 
 ### Controllers
 

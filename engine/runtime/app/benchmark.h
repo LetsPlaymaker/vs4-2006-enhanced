@@ -97,7 +97,7 @@ class Benchmark {
 // pacing held it up. At most kMaxLines a session.
 class PlayLog {
  public:
-  static constexpr int kMaxLines = 300;
+  static constexpr int kMaxLines = 2000;
   struct Sample {
     gekko::u64 retraces = 0, gpu_behind = 0, pipelines = 0, audio_underruns = 0;
     bool active = false;  // playing (not paused, no menu)

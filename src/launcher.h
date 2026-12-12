@@ -47,8 +47,8 @@ class Launcher {
   app::MenuModel& model() { return model_; }
 
  private:
-  enum class Page { Play, Game, Video, Sound, Controls, Names, Info };
-  static constexpr int kPageCount = 7;
+  enum class Page { Play, Game, Gameplay, Video, Sound, Controls, Names, Info };
+  static constexpr int kPageCount = 8;
 
   void load_files();
   void save_files();

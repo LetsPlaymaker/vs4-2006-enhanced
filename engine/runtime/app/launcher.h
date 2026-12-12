@@ -79,13 +79,52 @@ struct Game {
   // The players' names on their backs (Settings::shirt_names; Virtua Striker
   // 4): at start-up and from the menu. `disc` has the game's files.
   std::function<void(u8* base, const disc::Image& disc, bool on)> set_shirt_names;
-  // The music of an older release (Settings::music_2005; Virtua Striker 4):
-  // at start-up only. False if the game has none to offer (the menu then
-  // leaves the setting out).
-  std::function<bool(u8* base, const disc::Image& disc, bool on)> set_music_2005;
+  // The music (Settings::music; Virtua Striker 4): at start-up only. Gives
+  // what the game can offer besides its own: 1 2005's, 2 2002's (the menu
+  // leaves out the others).
+  std::function<int(u8* base, const disc::Image& disc, int music)> set_music;
+  // The half time's music (Settings::half_time_music; Virtua Striker 4): at
+  // start-up only (offered with set_music's 2002).
+  std::function<void(u8* base, const disc::Image& disc, int music)> set_half_time_music;
+  // The advertising boards (Settings::ad_boards; Virtua Striker 4): at
+  // start-up only. Gives whether 2005's can be offered (a Rev A image).
+  std::function<bool(u8* base, const disc::Image& disc, int boards)> set_ad_boards;
   // The COM's strength (Settings::com_level; Virtua Striker 4): at start-up
   // and from the menu (from the next match).
   std::function<void(u8* base, int level)> set_com_level;
+  // The COM's goalkeeper (Settings::com_keeper; Virtua Striker 4): at
+  // start-up and from the menu (from the next match).
+  std::function<void(u8* base, int keeper)> set_com_keeper;
+  // The match clock (Settings::match_clock; Virtua Striker 4): at start-up
+  // and from the menu (at once).
+  std::function<void(u8* base, int clock)> set_match_clock;
+  // Substitutions in a match (Settings::substitutions; Virtua Striker 4):
+  // at start-up and from the menu (from the next change of players).
+  std::function<void(u8* base, int substitutions)> set_substitutions;
+  // The line-up before a match (Settings::line_up; Virtua Striker 4): at
+  // start-up and from the menu (from the next match).
+  std::function<void(u8* base, int line_up)> set_line_up;
+  // The change of the player a person controls (Settings::player_switch;
+  // Virtua Striker 4): at start-up and from the menu (at once).
+  std::function<void(u8* base, int player_switch)> set_player_switch;
+  // Settings::action_buffer (Virtua Striker 4): at start-up and from the
+  // menu (at once).
+  std::function<void(u8* base, bool on)> set_action_buffer;
+  // Settings::extra_buttons (Virtua Striker 4): at start-up and from the
+  // menu.
+  std::function<void(u8* base, bool on)> set_extra_buttons;
+  // The squads (Settings::squads; Virtua Striker 4): at start-up and from
+  // the menu (from the next match).
+  std::function<void(u8* base, int squads)> set_squads;
+  // The offside rule (Settings::offside; Virtua Striker 4): at start-up and
+  // from the menu (at once).
+  std::function<void(u8* base, bool on)> set_offside;
+  // A match drawn at the end (Settings::draws; Virtua Striker 4): at start-up
+  // and from the menu (from the next match).
+  std::function<void(u8* base, int draws)> set_draws;
+  // The matches' stadium (Settings::stadium; Virtua Striker 4): at start-up
+  // and from the menu (from the next match).
+  std::function<void(u8* base, int stadium)> set_stadium;
   // RAM after the game's own, which the game is not told about (see
   // Machine::set_spare_memory): for VS4 v.2006 Enhanced's own use by the game's hooks.
   u32 spare_memory = 0;

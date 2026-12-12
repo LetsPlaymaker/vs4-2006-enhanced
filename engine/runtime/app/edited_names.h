@@ -48,8 +48,22 @@ struct EditedName {
   std::string shirt;  // the same, or empty (not given, or left out with a warning)
 };
 
+// A stadium's own name and capacity (Virtua Striker 4), from a section
+//   [stadium.rose_brick]        # the stadium as in the settings (kStadiums)
+//   name = "Rose Brick Park"    # its name (kEditedStadiumLength, as a name)
+//   capacity = 25000            # its places (kEditedCapacity)
+// Either may be left out (the game's stays).
+inline constexpr std::size_t kEditedStadiumLength = 30;
+inline constexpr int kEditedCapacityMin = 100, kEditedCapacityMax = 200000;
+struct EditedStadium {
+  int slot = 0;       // its load slot (kStadiums' index)
+  std::string name;   // as the game stores it, or empty
+  int capacity = -1;  // or -1
+};
+
 struct EditedNames {
   std::vector<EditedName> names;
+  std::vector<EditedStadium> stadiums;
   std::vector<std::string> warnings;  // one line each: what was left out and why
 };
 

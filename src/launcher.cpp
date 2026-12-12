@@ -14,6 +14,7 @@
 #include "app/this_pc.h"
 #include "os/utf8.h"
 #include "rev_a.h"
+#include "vs2002.h"
 
 namespace vs4e {
 
@@ -23,7 +24,7 @@ using theme::px;
 
 namespace {
 
-const char* const kPageNames[] = {"Play", "Game", "Video", "Sound", "Controls", "Names", "Info"};
+const char* const kPageNames[] = {"Play", "Game", "Gameplay", "Video", "Sound", "Controls", "Names", "Info"};
 
 // The files the game itself reads, in its user folder.
 constexpr const char* kSettingsFile = "settings_vs4.toml";
@@ -49,7 +50,10 @@ Launcher::Launcher(SDL_Window* window, app::Menu* menu, fs::path home) : window_
   // the game's side of each).
   model_.edited_data = model_.camera_distance = model_.ball = model_.time_limits = model_.match_length = true;
   model_.marker_size = model_.best_replays = model_.time_of_day = model_.ball_trail = true;
-  model_.button_hints = model_.shirt_names = model_.com_level = true;
+  model_.button_hints = model_.shirt_names = model_.com_level = model_.draws = model_.stadium = true;
+  model_.ad_boards = model_.com_keeper = model_.match_clock = model_.substitutions = true;
+  model_.line_up = model_.squads = model_.offside = true;
+  model_.player_switch = model_.action_buffer = model_.extra_buttons = true;
   model_.presets = true;
   model_.link_page = false;
   model_.video_info = "chosen by the game when it starts";
@@ -134,13 +138,16 @@ void Launcher::look_in_folders() {
 void Launcher::tick() {
   if (input_ok_) input_.poll();
   save_files();
-  // "Music of 2005" only with Virtua Striker 4 (Rev A) beside the game's
-  // image (games/vs4/rev_a.h): looked for each time the Sound page opens.
-  if (page_ != Page::Sound) {
+  // "Music" 2005 only with Virtua Striker 4 (Rev A) beside the game's image
+  // (games/vs4/rev_a.h), 2002 with Virtua Striker 2002 (vs2002.h): looked for
+  // each time the Sound page opens.
+  if (page_ != Page::Sound && page_ != Page::Game) {
     sound_checked_ = false;
   } else if (!sound_checked_) {
     sound_checked_ = true;
     model_.music_2005 = !game_.image().empty() && !vs4_rev_a::find(game_.image()).empty();
+    model_.ad_boards_2005 = model_.music_2005;
+    model_.music_2002 = !game_.image().empty() && !vs4_vs2002::find_music(game_.image()).empty();
   }
   if (package_ok_ && SDL_GetTicks() >= next_scan_ms_) {
     next_scan_ms_ = SDL_GetTicks() + 2000;
@@ -220,11 +227,11 @@ void Launcher::draw_discs() {
   disc(true, true, "Virtua Striker 4 Ver.2006 (Export, GVSJ8P)",
        "The game is built from it, the 15 added countries too: their squads, kits, flags and select panels.");
   disc(false, vs2002, "Virtua Striker 2002 (GameCube, USA)",
-       "The announcer's calls of 10 new countries, and its league background for the league's screens. "
-       "As .iso, .gcm or .ciso.");
+       "The announcer's calls of 10 new countries, its league background for the league's screens, and its "
+       "music (Sound page: Music 2002, Half-time music). As .iso, .gcm or .ciso.");
   disc(false, rev_a, "Virtua Striker 4 of 2005 (Export, Rev A)",
        "The announcer's own calls of 9 new countries, the original select panels, list flags and kit icons of 11, "
-       "and the option Music of 2005 (Sound page). Decrypted, as .iso, .gcm or .bin.");
+       "its title and team select music (Sound page: Music 2005) and its ad boards (Game page: Ad boards 2005). Decrypted, as .iso, .gcm or .bin.");
 
   // What the game has with these discs (games/vs4/voices.h: Egypt's and
   // Austria's calls are on the game's disc, Hungary's, Wales' and Kuwait's
@@ -233,23 +240,23 @@ void Launcher::draw_discs() {
   if (vs2002 && rev_a)
     get = "Everything: the announcer calls all 15 new countries by name (9 with Rev A's own calls, Bolivia, "
           "Liberia, Tahiti and Thailand from Virtua Striker 2002, Austria and Egypt from this game's disc), the "
-          "original panels, flags and kit icons of 11 countries, Music of 2005 and Virtua Striker 2002's league "
-          "background.";
+          "original panels, flags and kit icons of 11 countries, Virtua Striker 2002's league background, and "
+          "the music of 2005 and of 2002 to choose.";
   else if (rev_a)
     get = "The announcer calls 11 of the 15 new countries by name (9 with Rev A's own calls, Austria and Egypt "
-          "from this game's disc), the original panels, flags and kit icons of 11 countries, and Music of 2005. "
-          "Missing: the calls of Bolivia, Liberia, Tahiti and Thailand and the league background (Virtua Striker "
-          "2002).";
+          "from this game's disc), the original panels, flags and kit icons of 11 countries, and the music of 2005 "
+          "to choose. Missing: the calls of Bolivia, Liberia, Tahiti and Thailand, the league background and the "
+          "music of 2002 (Virtua Striker 2002).";
   else if (vs2002)
     get = "The announcer calls all 15 new countries by name (10 from Virtua Striker 2002, Austria and Egypt from "
-          "this game's disc, Hungary, Wales and Kuwait made of its words), and the league gets Virtua Striker "
-          "2002's background. Missing: Rev A's own calls, its original panels, flags and kit icons, and Music of "
-          "2005.";
+          "this game's disc, Hungary, Wales and Kuwait made of its words), the league gets Virtua Striker "
+          "2002's background, and its music is there to choose. Missing: Rev A's own calls, its original panels, "
+          "flags and kit icons, and the music of 2005.";
   else
     get = "The game with all 15 new countries. The announcer calls 5 of them by name (Austria and Egypt from this "
           "game's disc, Hungary, Wales and Kuwait made of its words), the other 10 without their name. Missing: "
-          "the optional discs' calls, Rev A's original panels, flags and kit icons, Music of 2005 and the league "
-          "background. Everything plays the same.";
+          "the optional discs' calls, Rev A's original panels, flags and kit icons, the music of 2005 and 2002 and "
+          "the league background. Everything plays the same.";
   w::text("If you build now, you get:", theme::kBody, theme::kChalk, theme::Weight::Bold);
   w::text_wrapped(get, theme::kBody, theme::kDim);
 }
@@ -313,6 +320,7 @@ void Launcher::frame() {
     switch (page_) {
       case Page::Play: page_play(); break;
       case Page::Game: menu_->draw_settings_page(app::Menu::Page::Game, model_); break;
+      case Page::Gameplay: menu_->draw_settings_page(app::Menu::Page::Gameplay, model_); break;
       case Page::Video: menu_->draw_settings_page(app::Menu::Page::Video, model_); break;
       case Page::Sound: menu_->draw_settings_page(app::Menu::Page::Sound, model_); break;
       case Page::Controls:

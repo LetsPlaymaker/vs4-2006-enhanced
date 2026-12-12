@@ -59,6 +59,18 @@ TEST_CASE("settings: save and load round trip") {
   s.ball_trail = false;
   s.button_hints = false;
   s.shirt_names = true;
+  s.music = 2;
+  s.half_time_music = 1;
+  s.ad_boards = 4;
+  s.com_keeper = 3;
+  s.match_clock = 1;
+  s.substitutions = 1;
+  s.line_up = 1;
+  s.squads = 1;
+  s.offside = false;
+  s.extra_buttons = false;
+  s.draws = 1;
+  s.stadium = 17;
   s.auto_resolution_limit = 2;
   s.cabinet = 3;
   s.lan = true;
@@ -168,6 +180,9 @@ TEST_CASE("settings: partial files, clamping and errors") {
   write(path, "[game]\nmatch_length = 2.7\n");
   REQUIRE_MESSAGE(app::load_settings(path.string(), &s, &error), error);
   CHECK(s.match_length == 300);
+  write(path, "[game]\nmatch_length = 5\n");
+  REQUIRE_MESSAGE(app::load_settings(path.string(), &s, &error), error);
+  CHECK(s.match_length == 400);
   write(path, "[game]\nmatch_length = 0.5\n");
   REQUIRE_MESSAGE(app::load_settings(path.string(), &s, &error), error);
   CHECK(s.match_length == 100);
@@ -227,6 +242,50 @@ TEST_CASE("settings: --set KEY=VALUE for one start") {
   CHECK(!s.button_hints);
   CHECK(app::set_setting("button_hints=on", &s, &error));
   CHECK(s.button_hints);
+  // The music by its year, a number or a word; before v1.3 a switch for 2005's.
+  CHECK(app::set_setting("music=2002", &s, &error));
+  CHECK(s.music == 2);
+  CHECK(app::set_setting("music=\"2005\"", &s, &error));
+  CHECK(s.music == 1);
+  CHECK(app::set_setting("music=2006", &s, &error));
+  CHECK(s.music == 0);
+  CHECK(app::set_setting("half_time_music=2002", &s, &error));
+  CHECK(s.half_time_music == 1);
+  CHECK(app::set_setting("half_time_music=original", &s, &error));
+  CHECK(s.half_time_music == 0);
+  CHECK(app::set_setting("ad_boards=sega", &s, &error));
+  CHECK(s.ad_boards == 3);
+  CHECK(app::set_setting("ad_boards=2005", &s, &error));
+  CHECK(s.ad_boards == 1);
+  CHECK(app::set_setting("ad_boards=2006", &s, &error));
+  CHECK(s.ad_boards == 0);
+  CHECK(app::set_setting("com_keeper=superb", &s, &error));
+  CHECK(s.com_keeper == 4);
+  CHECK(app::set_setting("com_keeper=original", &s, &error));
+  CHECK(s.com_keeper == 0);
+  CHECK(app::set_setting("match_clock=football", &s, &error));
+  CHECK(s.match_clock == 1);
+  CHECK(app::set_setting("match_clock=original", &s, &error));
+  CHECK(s.match_clock == 0);
+  CHECK(app::set_setting("substitutions=five", &s, &error));
+  CHECK(s.substitutions == 1);
+  CHECK(app::set_setting("substitutions=original", &s, &error));
+  CHECK(s.substitutions == 0);
+  CHECK(app::set_setting("line_up=start", &s, &error));
+  CHECK(s.line_up == 1);
+  CHECK(app::set_setting("squads=complete", &s, &error));
+  CHECK(s.squads == 1);
+  CHECK(app::set_setting("squads=original", &s, &error));
+  CHECK(s.squads == 0);
+  CHECK(app::set_setting("offside=false", &s, &error));
+  CHECK(!s.offside);
+  CHECK(app::set_setting("offside=true", &s, &error));
+  CHECK(s.offside);
+  {
+    app::Settings old;
+    REQUIRE(app::read_settings("[game]\nmusic_2005 = true\n", "old", &old, &error));
+    CHECK(old.music == 1);
+  }
   // Wrong: no such key, no value, a value the file would not take, the wrong
   // section. The settings stay as they were.
   const app::Settings before = s;
@@ -235,6 +294,8 @@ TEST_CASE("settings: --set KEY=VALUE for one start") {
   CHECK_FALSE(app::set_setting("fullscreen", &s, &error));
   CHECK_FALSE(app::set_setting("time_of_day=noon", &s, &error));
   CHECK(error.find("time_of_day") != std::string::npos);
+  CHECK_FALSE(app::set_setting("music=1999", &s, &error));
+  CHECK(error.find("music") != std::string::npos);
   CHECK_FALSE(app::set_setting("audio.fullscreen=true", &s, &error));
   CHECK(s == before);
 }

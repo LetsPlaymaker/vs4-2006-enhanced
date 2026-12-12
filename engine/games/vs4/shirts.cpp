@@ -779,11 +779,18 @@ u32 image_for(u8* base, u32 texobj) {
   if (!is_shirt(fmt, w, h)) return 0;
   const u32 addr = (ppc::load_be<u32>(base + texobj + 0xC) & 0x1FFFFF) << 5;
   if (addr + kPictureSize > kSpareBase) return 0;
-  // the player's record: in his side's copy of his team's, at his place in it
+  // the player's record: his info's (+0x1630, set again by a substitution,
+  // fn_8018B2A0), else in his side's copy of his team's at his place in it
+  // (+4: the place on the pitch, not changed by a substitution)
   const u32 side = ppc::load_be<u32>(base + player + 8), place = ppc::load_be<u32>(base + player + 4);
-  const u32 copies = ppc::load_be<u32>(base + kTeamCopies);
-  if (side > 1 || place >= 33 || !copies) return 0;
-  const u32 record = copies + side * kTeamCopySize + 8 + place * 0x4C;
+  const u32 info = ppc::load_be<u32>(base + player + 0x1630);
+  const u32 own = info >= 0x80000000u && info < 0x81800000u ? ppc::load_be<u32>(base + info + 8) : 0;
+  u32 record = own >= 0x80000000u && own + 0x4C < 0x81800000u ? own : 0;
+  if (!record) {
+    const u32 copies = ppc::load_be<u32>(base + kTeamCopies);
+    if (side > 1 || place >= 33 || !copies) return 0;
+    record = copies + side * kTeamCopySize + 8 + place * 0x4C;
+  }
   const std::string name = back_name(reinterpret_cast<const char*>(base + record));
   if (name.empty()) return 0;
 

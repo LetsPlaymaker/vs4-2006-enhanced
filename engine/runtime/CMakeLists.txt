@@ -85,7 +85,7 @@ target_link_libraries(vs4e_machine
   PUBLIC ppc_runtime vs4e_utf8 Threads::Threads
   PRIVATE vs4e_warnings)
 if(WIN32)
-  target_link_libraries(vs4e_machine PRIVATE winmm dbghelp ws2_32 iphlpapi dxgi setupapi)
+  target_link_libraries(vs4e_machine PRIVATE winmm dbghelp ws2_32 iphlpapi dxgi setupapi powrprof)
 else()
   # Shift JIS text from the games (os/printf.h); iconv is part of glibc, and
   # its own library on macOS.

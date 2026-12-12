@@ -35,6 +35,18 @@ inline constexpr gekko::u32 kSpareMemory = 1u << 20;
 // (menus.cpp: ours begin after the game's 24 MiB, the shirts' 8 and the
 // teams' 1; the pictures take up to 0x61000).
 inline constexpr gekko::u32 kLeagueText = 0x80000000u + 0x01800000u + (8u << 20) + (1u << 20) + 0x80000;
+// After ours, the match's two face heaps (patches.cpp), larger than the
+// game's own so that a complete squad's every player has his face.
+inline constexpr gekko::u32 kFaceMemory = 3u << 20;
+inline constexpr gekko::u32 kFaceHeaps = 0x80000000u + 0x01800000u + (8u << 20) + (1u << 20) + kSpareMemory;
+// After them, 0x800 bytes for the stadiums' names and capacities from the
+// names file (names.h).
+inline constexpr gekko::u32 kStadiumText = kLeagueText + 0x1000;
+// After them, 0x400 bytes for the SEGA CUP's list (league.h).
+inline constexpr gekko::u32 kSegaText = kStadiumText + 0x800;
+// After the league's fixtures' texts (to kLeagueText + 0x4400), 0x100 bytes
+// for the match clock's football time (patches.cpp).
+inline constexpr gekko::u32 kClockText = kLeagueText + 0x4400;
 
 // At start-up: the pictures read from the disc (and Virtua Striker 2002's).
 void prepare(gekko::u8* base, const disc::Image& disc);

@@ -25,6 +25,12 @@ struct PlayerControls {
   bool start = false;
   bool short_pass = false, long_pass = false, shoot = false, dash = false;
   bool tactics_up = false, tactics_middle = false, tactics_down = false;
+  // Not the cabinet's (VS4 v.2006 Enhanced's own, the game is told by its
+  // code, not the I/O board): change the player controlled, the keeper out.
+  bool switch_player = false, keeper_out = false;
+  // The lever in the line-up's screens only (the game puts it there): -1 to
+  // 1, right and up positive.
+  float menu_x = 0.0f, menu_y = 0.0f;
 };
 
 // What the player is doing with the cabinet, as provided by the host's input

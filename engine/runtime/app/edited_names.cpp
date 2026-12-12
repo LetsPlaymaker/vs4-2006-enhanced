@@ -2,6 +2,8 @@
 
 #include "app/edited_names.h"
 
+#include "app/settings.h"
+
 #include <algorithm>
 #include <charconv>
 #include <map>
@@ -33,6 +35,49 @@ bool game_text(const std::string& where, const std::string& text, std::string* o
     return false;
   }
   return true;
+}
+
+// The [stadium.<name>] sections (EditedStadium).
+void parse_stadiums(const toml::table& stadiums, EditedNames* result) {
+  for (const auto& [key, node] : stadiums) {
+    const std::string where = "stadium." + std::string(key.str());
+    const auto known = std::find_if(std::begin(kStadiums), std::end(kStadiums),
+                                    [&](const char* name) { return *name && key.str() == name; });
+    const toml::table* fields = node.as_table();
+    if (known == std::end(kStadiums) || !fields) {
+      result->warnings.push_back(where + ": not a stadium (st_read, nou_esperanza, sun_light, ... as for \"stadium\" in the settings)");
+      continue;
+    }
+    EditedStadium edited;
+    edited.slot = static_cast<int>(known - std::begin(kStadiums));
+    for (const auto& [field, value] : *fields) {
+      if (field.str() == "name") {
+        const auto name = value.value<std::string>();
+        std::string unknown, out;
+        if (!name || name->empty()) {
+          result->warnings.push_back(where + ": name is not a name in quotes");
+        } else if (!to_game_text(*name, &out, &unknown)) {
+          result->warnings.push_back(where + " \"" + *name + "\": characters the game cannot show: \"" + unknown +
+                                     "\" (the game's name stays)");
+        } else if (out.size() > kEditedStadiumLength) {
+          result->warnings.push_back(where + " \"" + *name + "\": " + std::to_string(out.size()) + " characters, room for " +
+                                     std::to_string(kEditedStadiumLength) + " (the game's name stays)");
+        } else {
+          edited.name = out;
+        }
+      } else if (field.str() == "capacity") {
+        const auto capacity = value.value<int64_t>();
+        if (!capacity || *capacity < kEditedCapacityMin || *capacity > kEditedCapacityMax)
+          result->warnings.push_back(where + ": capacity is not a number from " + std::to_string(kEditedCapacityMin) + " to " +
+                                     std::to_string(kEditedCapacityMax) + " (the game's stays)");
+        else
+          edited.capacity = static_cast<int>(*capacity);
+      } else {
+        result->warnings.push_back(where + ": " + std::string(field.str()) + " is not known (name, capacity)");
+      }
+    }
+    if (!edited.name.empty() || edited.capacity >= 0) result->stadiums.push_back(std::move(edited));
+  }
 }
 
 }  // namespace
@@ -80,6 +125,7 @@ EditedNames parse_edited_names(std::string_view text) {
                               " (no names used)");
     return result;
   }
+  if (const toml::table* stadiums = parsed.table()["stadium"].as_table()) parse_stadiums(*stadiums, &result);
   const toml::table* teams = parsed.table()["team"].as_table();
   if (!teams) return result;
   for (const auto& [team_key, team_node] : *teams) {

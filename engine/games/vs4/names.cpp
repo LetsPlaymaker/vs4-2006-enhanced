@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "app/edited_names.h"
+#include "menus.h"
+#include "ppc/memory.h"
 #include "os/utf8.h"
 
 namespace vs4_names {
@@ -37,6 +39,16 @@ std::vector<std::array<char, kNameSize>> g_applied;   // what this left in the t
 std::mutex g_shirts_mutex;
 std::unordered_map<std::string, std::string> g_shirts;
 
+// The game's stadiums (stage/stadium.txt, fn_800DD0C4): 20 rows of 16 bytes
+// by load slot, each four pointers into the file's text: its number, name,
+// capacity and size. The file's names and capacities are put in as pointers
+// to our texts (kStadiumText, 0x40 a slot: the name, at +0x30 the capacity).
+constexpr gekko::u32 kStadiumTable = 0x805C23A8, kStadiumRows = 20, kStadiumRow = 0x10;
+constexpr gekko::u32 kStadiumName = 4, kStadiumCapacity = 8, kStadiumTextSize = 0x40, kCapacityText = 0x30;
+bool g_stadiums = false;  // the game has loaded them
+std::array<std::array<gekko::u32, 2>, kStadiumRows> g_stadium_original{};  // the name's and capacity's pointers
+std::array<bool, kStadiumRows> g_stadium_edited{};                         // the file names it
+
 gekko::u8* name_at(gekko::u8* base, int team, int index) {
   return base + g_table + static_cast<gekko::u32>(team) * kTeamSize + static_cast<gekko::u32>(index) * kRecordSize;
 }
@@ -47,15 +59,43 @@ void remember(gekko::u8* base) {
     std::memcpy(g_applied[i].data(), base + g_table + static_cast<gekko::u32>(i) * kRecordSize, kNameSize);
 }
 
+void apply_stadiums(gekko::u8* base, const std::vector<app::EditedStadium>& edited) {
+  if (!g_stadiums) return;
+  g_stadium_edited.fill(false);
+  for (gekko::u32 slot = 0; slot < kStadiumRows; ++slot) {
+    const gekko::u32 row = kStadiumTable + slot * kStadiumRow;
+    ppc::store_be<gekko::u32>(base + row + kStadiumName, g_stadium_original[slot][0]);
+    ppc::store_be<gekko::u32>(base + row + kStadiumCapacity, g_stadium_original[slot][1]);
+  }
+  for (const app::EditedStadium& e : edited) {
+    if (e.slot < 0 || e.slot >= static_cast<int>(kStadiumRows)) continue;
+    const gekko::u32 slot = static_cast<gekko::u32>(e.slot);
+    const gekko::u32 row = kStadiumTable + slot * kStadiumRow, text = vs4_menus::kStadiumText + slot * kStadiumTextSize;
+    std::memset(base + text, 0, kStadiumTextSize);
+    if (!e.name.empty()) {
+      std::memcpy(base + text, e.name.data(), std::min<std::size_t>(e.name.size(), kCapacityText - 1));
+      ppc::store_be<gekko::u32>(base + row + kStadiumName, text);
+      g_stadium_edited[slot] = true;
+    }
+    if (e.capacity >= 0) {
+      const std::string digits = std::to_string(e.capacity);
+      std::memcpy(base + text + kCapacityText, digits.data(), digits.size());
+      ppc::store_be<gekko::u32>(base + row + kStadiumCapacity, text + kCapacityText);
+    }
+  }
+}
+
 // Puts the game's names back, then (when on) the file's over them.
 void apply(gekko::u8* base) {
-  if (!g_table) return;
-  std::lock_guard shirts(g_shirts_mutex);
-  g_shirts.clear();
-  for (std::size_t i = 0; i < kRecords; ++i)
-    std::memcpy(base + g_table + static_cast<gekko::u32>(i) * kRecordSize, g_original[i].data(), kNameSize);
-  remember(base);
-  if (!g_on) return;
+  if (g_table) {
+    std::lock_guard shirts(g_shirts_mutex);
+    g_shirts.clear();
+    for (std::size_t i = 0; i < kRecords; ++i)
+      std::memcpy(base + g_table + static_cast<gekko::u32>(i) * kRecordSize, g_original[i].data(), kNameSize);
+    remember(base);
+  }
+  apply_stadiums(base, {});
+  if (!g_on || (!g_table && !g_stadiums)) return;
 
   const std::string path = g_user_dir + "/names_edited.toml";
   std::ifstream f(os::utf8_path(path), std::ios::binary);
@@ -66,6 +106,9 @@ void apply(gekko::u8* base) {
   const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   const app::EditedNames edited = app::parse_edited_names(text);
   for (const std::string& w : edited.warnings) std::fprintf(stderr, "[vs4] names_edited.toml: %s\n", w.c_str());
+  apply_stadiums(base, edited.stadiums);
+  if (!g_table) return;
+  std::lock_guard shirts(g_shirts_mutex);
   for (const app::EditedName& n : edited.names) {
     gekko::u8* p = name_at(base, n.team, n.index);
     std::memset(p, 0, kNameSize);
@@ -73,7 +116,7 @@ void apply(gekko::u8* base) {
     if (!n.shirt.empty()) g_shirts[n.name] = n.shirt;
   }
   remember(base);
-  std::fprintf(stderr, "[vs4] edited data: %zu names from %s\n", edited.names.size(), path.c_str());
+  std::fprintf(stderr, "[vs4] edited data: %zu names, %zu stadiums from %s\n", edited.names.size(), edited.stadiums.size(), path.c_str());
 }
 
 }  // namespace
@@ -99,6 +142,49 @@ void on_table_loaded(gekko::u8* base, gekko::u32 table) {
   for (std::size_t i = 0; i < kRecords; ++i)
     std::memcpy(g_original[i].data(), base + table + static_cast<gekko::u32>(i) * kRecordSize, kNameSize);
   apply(base);
+}
+
+void on_stadiums_loaded(gekko::u8* base) {
+  std::lock_guard lock(g_mutex);
+  for (gekko::u32 slot = 0; slot < kStadiumRows; ++slot) {
+    const gekko::u32 row = kStadiumTable + slot * kStadiumRow;
+    g_stadium_original[slot] = {ppc::load_be<gekko::u32>(base + row + kStadiumName),
+                                ppc::load_be<gekko::u32>(base + row + kStadiumCapacity)};
+  }
+  g_stadiums = true;
+  apply(base);
+}
+
+std::string stadium_caption(const gekko::u8* base, int slot) {
+  if (slot < 0 || slot >= static_cast<int>(kStadiumRows)) return {};
+  const gekko::u32 row = kStadiumTable + static_cast<gekko::u32>(slot) * kStadiumRow;
+  auto text = [&](gekko::u32 at) {
+    const gekko::u32 p = ppc::load_be<gekko::u32>(base + row + at);
+    return p ? std::string(reinterpret_cast<const char*>(base + p), strnlen(reinterpret_cast<const char*>(base + p), 40))
+             : std::string();
+  };
+  std::string name = text(kStadiumName);
+  // The player card's own stadium (slots 10-15): the game names it after the
+  // card ("Level1 Original Stadium" is the developers' line).
+  bool edited;
+  {
+    std::lock_guard lock(g_mutex);
+    edited = g_stadium_edited[static_cast<std::size_t>(slot)];
+  }
+  if (slot >= 10 && slot <= 15 && !edited) name = "ORIGINAL STADIUM";
+  while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+  if (name.empty()) return {};
+  const std::string digits = text(kStadiumCapacity);
+  int capacity = 0;
+  for (char c : digits) {
+    if (c < '0' || c > '9') break;
+    capacity = capacity * 10 + (c - '0');
+  }
+  if (capacity <= 0) return name;
+  // 21000 as 21.000
+  std::string places = std::to_string(capacity);
+  for (int i = static_cast<int>(places.size()) - 3; i > 0; i -= 3) places.insert(static_cast<std::size_t>(i), ".");
+  return name + "   " + places;
 }
 
 std::string shirt_for(const char* name) {

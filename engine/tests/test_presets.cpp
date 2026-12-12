@@ -21,8 +21,10 @@ TEST_CASE("presets: set, recognised, and Custom after a change") {
   CHECK(s.time_limits);
   CHECK(!s.edited_data);
   CHECK(s.match_length == 100);
+  CHECK(s.draws == 0);
   CHECK(s.time_of_day == 0);  // the clock, in both
   CHECK(s.ball_trail);        // as the game draws it, in both
+  CHECK(s.offside);           // the game's rule, in both
   CHECK(s.button_hints);
   CHECK(!s.shirt_names);
   CHECK(!s.fullscreen);  // a window
@@ -41,6 +43,8 @@ TEST_CASE("presets: set, recognised, and Custom after a change") {
   CHECK(!s.time_limits);
   CHECK(s.edited_data);
   CHECK(s.match_length == 200);
+  CHECK(s.draws == 2);
+  CHECK(s.stadium == -1);
   CHECK(s.camera_distance == 175);
   CHECK(s.marker_size == 50);
   CHECK(s.best_replays);
@@ -48,6 +52,11 @@ TEST_CASE("presets: set, recognised, and Custom after a change") {
   CHECK(s.ball_trail);
   CHECK(!s.button_hints);
   CHECK(s.shirt_names);
+  CHECK(s.offside);
+
+  s.offside = false;
+  CHECK(app::preset_of(s) == Preset::Custom);
+  s.offside = true;
 
   s.ball_trail = false;
   CHECK(app::preset_of(s) == Preset::Custom);
@@ -63,6 +72,25 @@ TEST_CASE("presets: set, recognised, and Custom after a change") {
   CHECK(app::preset_of(s) == Preset::Custom);
   app::apply_preset(Preset::Custom, &s);  // changes nothing
   CHECK(s.ball == 3);
+}
+
+TEST_CASE("presets: the Gameplay page's own choice") {
+  app::Settings s;
+  app::apply_preset(Preset::Recommended, &s);
+  CHECK(app::gameplay_of(s) == Preset::Recommended);
+  CHECK(s.extra_buttons);
+  app::apply_gameplay(Preset::Original, &s);
+  CHECK(app::gameplay_of(s) == Preset::Original);
+  CHECK(!s.extra_buttons);
+  CHECK(!s.action_buffer);
+  CHECK(s.camera_distance == 100);
+  CHECK(s.match_length == 200);  // not the pitch's: kept
+  CHECK(s.shirt_names);
+  CHECK(app::preset_of(s) == Preset::Custom);
+  s.extra_buttons = true;
+  CHECK(app::gameplay_of(s) == Preset::Custom);
+  app::apply_gameplay(Preset::Recommended, &s);
+  CHECK(app::preset_of(s) == Preset::Recommended);
 }
 
 TEST_CASE("presets: the automatic video settings are no preset's") {

@@ -143,3 +143,26 @@ TEST_CASE("a complete team has nothing missing") {
   CHECK(c.missing.empty());
   CHECK(c.parsed.names.size() == app::kEditedPlayersPerTeam);
 }
+
+TEST_CASE("stadiums: a name and a capacity by the settings' names") {
+  const app::EditedNames n = parse_edited_names(
+      "[stadium.rose_brick]\n"
+      "name = \"Rose Brick Park\"\n"
+      "capacity = 25000\n"
+      "[stadium.sun_light]\n"
+      "capacity = 18000\n"
+      "[stadium.nowhere]\n"
+      "name = \"Nowhere\"\n"
+      "[stadium.grand]\n"
+      "name = \"A name far too long for the stadium line\"\n"
+      "capacity = 5\n");
+  REQUIRE(n.stadiums.size() == 2);
+  CHECK(n.stadiums[0].slot == 4);
+  CHECK(n.stadiums[0].name == "Rose Brick Park");
+  CHECK(n.stadiums[0].capacity == 25000);
+  CHECK(n.stadiums[1].slot == 2);
+  CHECK(n.stadiums[1].name.empty());
+  CHECK(n.stadiums[1].capacity == 18000);
+  CHECK(n.warnings.size() == 3);  // nowhere; grand's name and capacity
+  CHECK(n.names.empty());
+}

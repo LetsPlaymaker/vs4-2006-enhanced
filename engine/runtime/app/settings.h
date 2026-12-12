@@ -95,12 +95,71 @@ struct Settings {
   bool shirt_names = false;
   // The title's and team select's music of the game's 2005 release (Virtua
   // Striker 4: from the player's Rev A image beside the game's, if there).
-  bool music_2005 = false;
+  // The music (Virtua Striker 4): 0 Ver.2006's own, 1 its 2005 release's
+  // title and team select (from a Rev A image beside the game's), 2 Virtua
+  // Striker 2002's (from its image beside the game's) in the screens that
+  // have their like there (kMusics).
+  int music = 0;
+  // The half time's music (Virtua Striker 4): 0 the game's own, 1 Virtua
+  // Striker 2002's for a lead or for a deficit, by the score (from its image
+  // beside the game's).
+  int half_time_music = 0;
+  // The advertising boards round the pitch (Virtua Striker 4): 0 Ver.2006's
+  // own, 1 its 2005 release's (from a Rev A image beside the game's), 2
+  // Virtua Striker 2002's, 3 SEGA's alone, 4 Sonic's (kAdBoards).
+  int ad_boards = 0;
   // The COM's strength in the Arcade Cup (Virtua Striker 4): -1 the game's
   // own (from the test menu's difficulty and the round), else a level of
   // 0 (weakest) to 4, as the league lets the player choose for its COMs.
   int com_level = -1;
-  bool pause_in_menu = true;         // the game pauses while the menu is open
+  // The COM's goalkeeper (Virtua Striker 4): 0 as the game has him, else
+  // his three goalkeeping values set for every match (kComKeepers: weak 5,
+  // average 7, strong 9 as the best of the game's, superb 11).
+  int com_keeper = 0;
+  // The match clock (Virtua Striker 4): 0 as the game has it (a half's time
+  // left, 1'30" down to 0), 1 football's time (0 to 45 minutes in the first
+  // half, 45 to 90 in the second, added time counting on; goals by minute).
+  int match_clock = 0;
+  // Substitutions in a match (Virtua Striker 4), each team: 0 three, as the
+  // game's half time allows them, 1 five; changes before the kick-off are
+  // free.
+  int substitutions = 0;
+  // The line-up before a match a person plays (Virtua Striker 4): 0 the
+  // LINE UP screen before the match-up, 1 CHANGE PLAYERS only after Start
+  // during the walk-on (kLineUps).
+  int line_up = 0;
+  // The change of the player a person controls (Virtua Striker 4): 0
+  // semi-automatic (the game's own choice, but not again and again: kept
+  // for a moment unless the ball is touched), 1 as the game has it
+  // (kPlayerSwitches). Switch player (a button)
+  // works with both.
+  int player_switch = 0;
+  // Pass and shot buttons pressed while the ball is on its way from the
+  // player controlled (Virtua Striker 4): true kept for the side's next
+  // player at the ball (the game gives them to the one who played it, and
+  // they are lost), false as the game has it.
+  bool action_buffer = true;
+  // The squads (Virtua Striker 4): 0 as the game has them (eleven and five
+  // on the bench), 1 complete (every player of the team's squad on the
+  // bench, up to 21) (kSquads).
+  int squads = 0;
+  // The buttons the cabinet does not have (Virtua Striker 4): Switch
+  // player and Y (through pass, Keeper out) work (true), or do nothing (false).
+  bool extra_buttons = true;
+  // The offside rule (Virtua Striker 4): on as the game has it; off, the
+  // referee never calls offside (no free kick, no offside replay).
+  bool offside = true;
+  // A match drawn at the end (Virtua Striker 4: against the COM and two
+  // players, not the league): 0 as the test menu sets it (a new cabinet:
+  // a draw, "Continue?" against the COM), 1 a penalty shoot-out, 2 extra
+  // time with golden goal (two halves of a third of a half) and then a
+  // penalty shoot-out (kDraws).
+  int draws = 0;
+  // The matches' stadium (Virtua Striker 4): -1 the game's choice (as at the
+  // cabinet), -2 a random one for each match, else the stadium's load slot
+  // (kStadiums; 16, a test stage, is never offered).
+  int stadium = -1;
+  bool pause_in_menu = true;        // the game pauses while the menu is open
   bool pause_in_background = false;  // ... and while its window is not the active one
   bool first_run_hint = true;   // show the hint about coins and the menu (once, then false)
 
@@ -155,10 +214,35 @@ inline constexpr const char* kBalls[] = {"original", "teamgeist", "f50",       "
 inline constexpr int kBallCount = static_cast<int>(sizeof(kBalls) / sizeof(kBalls[0]));
 // Settings::time_of_day's names, in its order.
 inline constexpr const char* kTimesOfDay[] = {"clock", "day", "evening", "night"};
+// Settings::music's names, in its order.
+inline constexpr const char* kMusics[] = {"2006", "2005", "2002"};
+// Settings::com_keeper's names, in its order.
+inline constexpr const char* kComKeepers[] = {"original", "weak", "average", "strong", "superb"};
+// Settings::match_clock's names, in its order.
+inline constexpr const char* kMatchClocks[] = {"original", "football"};
+// Settings::substitutions's names, in its order.
+inline constexpr const char* kSubstitutions[] = {"original", "five"};
+// Settings::line_up's names, in its order.
+inline constexpr const char* kLineUps[] = {"auto", "start"};
+// Settings::player_switch's names, in its order.
+inline constexpr const char* kPlayerSwitches[] = {"semi_auto", "original"};
+// Settings::squads's names, in its order.
+inline constexpr const char* kSquads[] = {"original", "complete"};
+// Settings::ad_boards's names, in its order.
+inline constexpr const char* kAdBoards[] = {"2006", "2005", "2002", "sega", "sonic"};
+// Settings::draws's names, in its order.
+inline constexpr const char* kDraws[] = {"original", "penalties", "golden_goal"};
+// Virtua Striker 4's stadiums by their names in the settings file, by load
+// slot (stage/stgNN with NN the slot plus one); "" for 16, a test stage.
+inline constexpr const char* kStadiums[] = {
+    "st_read",     "nou_esperanza", "sun_light",     "grand",       "rose_brick",   "velvet_road", "square_garden",
+    "sky_arena",   "soleil_arene",  "century",       "original_1",  "original_1_roof", "original_2", "original_2_roof",
+    "original_3",  "original_3_roof", "",            "wuerde_berg", "green_park"};
+inline constexpr int kStadiumCount = static_cast<int>(sizeof(kStadiums) / sizeof(kStadiums[0]));
 // The marker sizes offered (Settings::marker_size), in percent.
 inline constexpr int kMarkerSizes[] = {100, 75, 50, 25};
 // The match lengths offered (Settings::match_length), in percent.
-inline constexpr int kMatchLengths[] = {100, 150, 200, 300};
+inline constexpr int kMatchLengths[] = {100, 150, 200, 300, 400};
 
 // The pixels to add on each side of the game's 640-pixel-wide picture for an
 // aspect ratio (see gx::Frontend::set_widescreen), given the window's size

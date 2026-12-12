@@ -367,6 +367,12 @@ class Renderer {
   SDL_GPURenderPass* pass_ = nullptr;
   bool pass_is_efb_ = false;
   SDL_GPUGraphicsPipeline* bound_pipeline_ = nullptr;
+  // Direct3D 12: SDL sets a vertex buffer's stride (from the bound
+  // pipeline) only when the buffer is bound anew, not when a pipeline with
+  // another vertex size is bound: the size the vertex buffer was last bound
+  // for, and a buffer bound in between to make SDL bind it again.
+  u32 bound_vertex_size_ = 0;
+  SDL_GPUBuffer* rebind_buffer_ = nullptr;
   u32 pushed_uniforms_ = ~0u;
   // The scissor set in the EFB pass (a new pass starts with its own): set
   // again only when it changes (~2 times a frame for ~1,000 draws; under

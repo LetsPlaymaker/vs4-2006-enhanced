@@ -130,15 +130,8 @@ std::string probe_system() {
   other.join();
 
   // Integer and floating-point work, as the translated game code does.
-  t = clock::now();
-  unsigned x = 2463534242u;
-  float f = 1.0f;
-  for (int i = 0; i < 20000000; ++i) {
-    x ^= x << 13, x ^= x >> 17, x ^= x << 5;
-    f = f * 0.999999f + static_cast<float>(x & 0xFF) * 1e-6f;
-  }
-  const double compute_ms = us_since(t) / 1000.0;
-  sink += x + static_cast<long long>(f);
+  // (also the measure for the speed now in the log's [perf] lines: os::speed_now)
+  const double compute_ms = os::arithmetic_ms(20000000);
 
   char text[200];
   std::snprintf(text, sizeof(text), "clock read %.0f ns, thread wake and back %.1f us, arithmetic %.1f ms%s", read_ns,
@@ -554,8 +547,21 @@ Settings settings_to_save(const Settings& file, const Settings& start, const Set
   VS4E_KEEP_CHANGE(ball_trail);
   VS4E_KEEP_CHANGE(button_hints);
   VS4E_KEEP_CHANGE(shirt_names);
-  VS4E_KEEP_CHANGE(music_2005);
+  VS4E_KEEP_CHANGE(music);
+  VS4E_KEEP_CHANGE(half_time_music);
+  VS4E_KEEP_CHANGE(ad_boards);
   VS4E_KEEP_CHANGE(com_level);
+  VS4E_KEEP_CHANGE(com_keeper);
+  VS4E_KEEP_CHANGE(match_clock);
+  VS4E_KEEP_CHANGE(substitutions);
+  VS4E_KEEP_CHANGE(line_up);
+  VS4E_KEEP_CHANGE(player_switch);
+  VS4E_KEEP_CHANGE(action_buffer);
+  VS4E_KEEP_CHANGE(squads);
+  VS4E_KEEP_CHANGE(extra_buttons);
+  VS4E_KEEP_CHANGE(offside);
+  VS4E_KEEP_CHANGE(draws);
+  VS4E_KEEP_CHANGE(stadium);
   VS4E_KEEP_CHANGE(pause_in_menu);
   VS4E_KEEP_CHANGE(pause_in_background);
   VS4E_KEEP_CHANGE(first_run_hint);
@@ -1074,9 +1080,23 @@ int run(const Game& game, int argc, char** argv) {
   if (game.set_ball_trail) game.set_ball_trail(machine.base(), settings.ball_trail);
   if (game.set_button_hints) game.set_button_hints(machine.base(), settings.button_hints);
   if (game.set_shirt_names) game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
-  static bool music_2005 = false;
-  if (game.set_music_2005) music_2005 = game.set_music_2005(machine.base(), machine.disc(), settings.music_2005);
+  static int musics = 0;
+  if (game.set_music) musics = game.set_music(machine.base(), machine.disc(), settings.music);
+  if (game.set_half_time_music) game.set_half_time_music(machine.base(), machine.disc(), settings.half_time_music);
+  static bool boards_2005 = false;
+  if (game.set_ad_boards) boards_2005 = game.set_ad_boards(machine.base(), machine.disc(), settings.ad_boards);
   if (game.set_com_level) game.set_com_level(machine.base(), settings.com_level);
+  if (game.set_com_keeper) game.set_com_keeper(machine.base(), settings.com_keeper);
+  if (game.set_match_clock) game.set_match_clock(machine.base(), settings.match_clock);
+  if (game.set_substitutions) game.set_substitutions(machine.base(), settings.substitutions);
+  if (game.set_line_up) game.set_line_up(machine.base(), settings.line_up);
+  if (game.set_player_switch) game.set_player_switch(machine.base(), settings.player_switch);
+  if (game.set_action_buffer) game.set_action_buffer(machine.base(), settings.action_buffer);
+  if (game.set_squads) game.set_squads(machine.base(), settings.squads);
+  if (game.set_extra_buttons) game.set_extra_buttons(machine.base(), settings.extra_buttons);
+  if (game.set_offside) game.set_offside(machine.base(), settings.offside);
+  if (game.set_draws) game.set_draws(machine.base(), settings.draws);
+  if (game.set_stadium) game.set_stadium(machine.base(), settings.stadium);
   if (game.set_game_log) game.set_game_log(o.game_log);
   machine.network().enable_link({game.id, static_cast<u16>(settings.link_port), settings.lan, VS4E_ENGINE_VERSION});
   if (game.set_cabinet) {
@@ -1244,6 +1264,7 @@ int run(const Game& game, int argc, char** argv) {
                           "(macOS). Updating the graphics driver often helps.",
                           kExitNoGraphics);
     }
+    os::ask_not_to_throttle();  // (Windows: no power saving at the cost of this game's speed)
     const std::string probe = probe_system();  // before the shaders keep the processor busy
     {
       // Every pipeline the game is known to need, made now rather than in the
@@ -1262,6 +1283,7 @@ int run(const Game& game, int argc, char** argv) {
                 os::logical_processors(), os::graphics_card_name().c_str(), os::steam_deck() ? ", Steam Deck" : "",
                 os::under_wine() ? ", Wine/Proton" : "", preset_name(machine_preset(this_pc())));
     std::printf("  probe:  %s\n", probe.c_str());
+    if (const std::string power = os::power_text(); !power.empty()) std::printf("  power:  %s\n", power.c_str());
     std::printf("  cores:  %s; graphics decoder woken: %s\n", os::core_placement_text().c_str(),
                 machine.gpu().wake_text());
     std::fflush(stdout);
@@ -1464,6 +1486,23 @@ int run(const Game& game, int argc, char** argv) {
         game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
       if (game.set_com_level && settings.com_level != applied.com_level)
         game.set_com_level(machine.base(), settings.com_level);
+      if (game.set_com_keeper && settings.com_keeper != applied.com_keeper)
+        game.set_com_keeper(machine.base(), settings.com_keeper);
+      if (game.set_match_clock && settings.match_clock != applied.match_clock)
+        game.set_match_clock(machine.base(), settings.match_clock);
+      if (game.set_substitutions && settings.substitutions != applied.substitutions)
+        game.set_substitutions(machine.base(), settings.substitutions);
+      if (game.set_line_up && settings.line_up != applied.line_up) game.set_line_up(machine.base(), settings.line_up);
+      if (game.set_player_switch && settings.player_switch != applied.player_switch)
+        game.set_player_switch(machine.base(), settings.player_switch);
+      if (game.set_action_buffer && settings.action_buffer != applied.action_buffer)
+      if (game.set_extra_buttons && settings.extra_buttons != applied.extra_buttons)
+        game.set_extra_buttons(machine.base(), settings.extra_buttons);
+        game.set_action_buffer(machine.base(), settings.action_buffer);
+      if (game.set_squads && settings.squads != applied.squads) game.set_squads(machine.base(), settings.squads);
+      if (game.set_offside && settings.offside != applied.offside) game.set_offside(machine.base(), settings.offside);
+      if (game.set_draws && settings.draws != applied.draws) game.set_draws(machine.base(), settings.draws);
+      if (game.set_stadium && settings.stadium != applied.stadium) game.set_stadium(machine.base(), settings.stadium);
       machine.gpu().frontend().set_widescreen(widescreen_side(settings.aspect, pw, ph));
       renderer.set_scale(internal_scale(settings.internal_resolution, ph, settings.supersampling, auto_limit(settings, game)));
       renderer.set_area_filter(settings.supersampling);
@@ -1537,8 +1576,22 @@ int run(const Game& game, int argc, char** argv) {
     model.ball_trail = static_cast<bool>(game.set_ball_trail);
     model.button_hints = static_cast<bool>(game.set_button_hints);
     model.shirt_names = static_cast<bool>(game.set_shirt_names);
-    model.music_2005 = music_2005;
+    model.music_2005 = (musics & 1) != 0;
+    model.music_2002 = (musics & 2) != 0;
+    model.ad_boards = static_cast<bool>(game.set_ad_boards);
+    model.ad_boards_2005 = boards_2005;
     model.com_level = static_cast<bool>(game.set_com_level);
+    model.com_keeper = static_cast<bool>(game.set_com_keeper);
+    model.match_clock = static_cast<bool>(game.set_match_clock);
+    model.substitutions = static_cast<bool>(game.set_substitutions);
+    model.line_up = static_cast<bool>(game.set_line_up);
+    model.player_switch = static_cast<bool>(game.set_player_switch);
+    model.extra_buttons = static_cast<bool>(game.set_extra_buttons);
+    model.action_buffer = static_cast<bool>(game.set_action_buffer);
+    model.squads = static_cast<bool>(game.set_squads);
+    model.offside = static_cast<bool>(game.set_offside);
+    model.draws = static_cast<bool>(game.set_draws);
+    model.stadium = static_cast<bool>(game.set_stadium);
     model.presets = game.presets;
     model.link_page = static_cast<bool>(game.set_cabinet);
     Profiler profiler;

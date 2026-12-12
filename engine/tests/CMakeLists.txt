@@ -102,6 +102,10 @@ add_executable(test_edited_names test_edited_names.cpp)
 target_link_libraries(test_edited_names PRIVATE vs4e_settings doctest vs4e_warnings)
 add_test(NAME edited_names COMMAND test_edited_names)
 
+add_executable(test_adpcm test_adpcm.cpp ../games/vs4/adpcm.cpp)
+target_link_libraries(test_adpcm PRIVATE doctest vs4e_warnings)
+add_test(NAME adpcm COMMAND test_adpcm)
+
 add_executable(test_performance test_performance.cpp ../runtime/app/profiler.cpp)
 target_include_directories(test_performance PRIVATE ../runtime)
 target_link_libraries(test_performance PRIVATE gekko_isa doctest vs4e_warnings)

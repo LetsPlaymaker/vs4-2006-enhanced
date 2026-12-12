@@ -6,7 +6,7 @@
 // teams of its own this release lacks, and some of the new teams (teams.h)
 // take their originals from it: the announcer's calls (voices.h) and the
 // select panels (panels.h); and it has the title's and team select's music
-// of 2005 (Settings::music_2005, main.cpp). Without it they are made as before.
+// of 2005 (Settings::music, main.cpp). Without it they are made as before.
 #pragma once
 
 #include <string>

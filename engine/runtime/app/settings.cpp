@@ -170,13 +170,89 @@ bool read_settings(const std::string& text, const std::string& path, Settings* s
     s.button_hints = game["button_hints"].value_or(s.button_hints);
   }
   s.shirt_names = game["shirt_names"].value_or(s.shirt_names);
-  s.music_2005 = game["music_2005"].value_or(s.music_2005);
+  if (const auto music = game["music"].value<std::string>()) {
+    const auto it = std::find(std::begin(kMusics), std::end(kMusics), *music);
+    if (it != std::end(kMusics)) s.music = static_cast<int>(it - std::begin(kMusics));
+    else warn("unknown music \"" + *music + "\" (2006, 2005 or 2002)");
+  } else if (const auto year = game["music"].value<int64_t>()) {
+    const std::string name = std::to_string(*year);
+    const auto it = std::find(std::begin(kMusics), std::end(kMusics), name);
+    if (it != std::end(kMusics)) s.music = static_cast<int>(it - std::begin(kMusics));
+    else warn("unknown music " + name + " (2006, 2005 or 2002)");
+  } else if (const auto old = game["music_2005"].value<bool>()) {
+    s.music = *old ? 1 : 0;  // before v1.3: a switch for 2005's
+  }
+  if (const auto half = game["half_time_music"].value<std::string>()) {
+    if (*half == "original" || *half == "2002") s.half_time_music = *half == "2002" ? 1 : 0;
+    else warn("unknown half_time_music \"" + *half + "\" (original or 2002)");
+  } else if (const auto year = game["half_time_music"].value<int64_t>()) {
+    if (*year == 2002) s.half_time_music = 1;
+    else warn("unknown half_time_music " + std::to_string(*year) + " (original or 2002)");
+  }
+  if (const auto boards = game["ad_boards"].value<std::string>()) {
+    const auto it = std::find(std::begin(kAdBoards), std::end(kAdBoards), *boards);
+    if (it != std::end(kAdBoards)) s.ad_boards = static_cast<int>(it - std::begin(kAdBoards));
+    else warn("unknown ad_boards \"" + *boards + "\" (2006, 2005, 2002, sega or sonic)");
+  } else if (const auto year = game["ad_boards"].value<int64_t>()) {
+    const std::string name = std::to_string(*year);
+    const auto it = std::find(std::begin(kAdBoards), std::end(kAdBoards), name);
+    if (it != std::end(kAdBoards)) s.ad_boards = static_cast<int>(it - std::begin(kAdBoards));
+    else warn("unknown ad_boards " + name + " (2006, 2005, 2002, sega or sonic)");
+  }
+  if (const auto keeper = game["com_keeper"].value<std::string>()) {
+    const auto it = std::find(std::begin(kComKeepers), std::end(kComKeepers), *keeper);
+    if (it != std::end(kComKeepers)) s.com_keeper = static_cast<int>(it - std::begin(kComKeepers));
+    else warn("unknown com_keeper \"" + *keeper + "\" (original, weak, average, strong or superb)");
+  }
+  if (const auto clock = game["match_clock"].value<std::string>()) {
+    const auto it = std::find(std::begin(kMatchClocks), std::end(kMatchClocks), *clock);
+    if (it != std::end(kMatchClocks)) s.match_clock = static_cast<int>(it - std::begin(kMatchClocks));
+    else warn("unknown match_clock \"" + *clock + "\" (original or football)");
+  }
+  if (const auto subs = game["substitutions"].value<std::string>()) {
+    const auto it = std::find(std::begin(kSubstitutions), std::end(kSubstitutions), *subs);
+    if (it != std::end(kSubstitutions)) s.substitutions = static_cast<int>(it - std::begin(kSubstitutions));
+    else warn("unknown substitutions \"" + *subs + "\" (original or five)");
+  }
+  if (const auto line_up = game["line_up"].value<std::string>()) {
+    const auto it = std::find(std::begin(kLineUps), std::end(kLineUps), *line_up);
+    if (it != std::end(kLineUps)) s.line_up = static_cast<int>(it - std::begin(kLineUps));
+    else warn("unknown line_up \"" + *line_up + "\" (auto or start)");
+  }
+  if (const auto change = game["player_switch"].value<std::string>()) {
+    const auto it = std::find(std::begin(kPlayerSwitches), std::end(kPlayerSwitches), *change);
+    if (it != std::end(kPlayerSwitches)) s.player_switch = static_cast<int>(it - std::begin(kPlayerSwitches));
+    else warn("unknown player_switch \"" + *change + "\" (semi_auto or original)");
+  }
+  s.action_buffer = game["action_buffer"].value_or(s.action_buffer);
+  if (const auto squads = game["squads"].value<std::string>()) {
+    const auto it = std::find(std::begin(kSquads), std::end(kSquads), *squads);
+    if (it != std::end(kSquads)) s.squads = static_cast<int>(it - std::begin(kSquads));
+    else warn("unknown squads \"" + *squads + "\" (original or complete)");
+  }
+  s.extra_buttons = game["extra_buttons"].value_or(s.extra_buttons);
+  s.offside = game["offside"].value_or(s.offside);
   if (const auto level = game["com_level"].value<std::string>()) {
     if (*level == "auto") s.com_level = -1;
     else warn("unknown com_level \"" + *level + "\" (\"auto\" or 0 to 4)");
   } else if (const auto level = game["com_level"].value<int64_t>()) {
     if (*level >= 0 && *level <= 4) s.com_level = static_cast<int>(*level);
     else warn("unknown com_level " + std::to_string(*level) + " (\"auto\" or 0 to 4)");
+  }
+  if (const auto draws = game["draws"].value<std::string>()) {
+    const auto it = std::find(std::begin(kDraws), std::end(kDraws), *draws);
+    if (it != std::end(kDraws)) s.draws = static_cast<int>(it - std::begin(kDraws));
+    else warn("unknown draws \"" + *draws + "\" (original, penalties or golden_goal)");
+  }
+  if (const auto stadium = game["stadium"].value<std::string>()) {
+    if (*stadium == "original") s.stadium = -1;
+    else if (*stadium == "random") s.stadium = -2;
+    else {
+      const auto it = std::find_if(std::begin(kStadiums), std::end(kStadiums),
+                                   [&](const char* name) { return *name && *stadium == name; });
+      if (it != std::end(kStadiums)) s.stadium = static_cast<int>(it - std::begin(kStadiums));
+      else warn("unknown stadium \"" + *stadium + "\" (original, random or a stadium's name)");
+    }
   }
   if (const auto time = game["time_of_day"].value<std::string>()) {
     const auto it = std::find(std::begin(kTimesOfDay), std::end(kTimesOfDay), *time);
@@ -289,7 +365,7 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
          "time_limits = "
       << (s.time_limits ? "\"original\"" : "\"off\"")
       << "\n"
-         "# Virtua Striker 4: how long a match lasts, times the test menu's TIME SET: 1.0, 1.5, 2.0 or 3.0.\n"
+         "# Virtua Striker 4: how long a match lasts, times the test menu's TIME SET: 1.0, 1.5, 2.0, 3.0 or 4.0.\n"
          "match_length = "
       << s.match_length / 100 << "." << s.match_length % 100 / 10
       << "\n"
@@ -315,15 +391,79 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
            "# Virtua Striker 4: each player's name on his back in place of the country (false: the country).\n"
            "shirt_names = "
         << (s.shirt_names ? "true" : "false") << "\n"
-           "# Virtua Striker 4: the title's and team select's music of its 2005 release (from a Rev A image\n"
-           "# beside the game's; without one, false is all there is).\n"
-           "music_2005 = "
-        << (s.music_2005 ? "true" : "false")
+           "# Virtua Striker 4: the music: \"2006\" (the game's own), \"2005\" (the title's and team select's of\n"
+           "# its 2005 release, from a Rev A image beside the game's) or \"2002\" (Virtua Striker 2002's, from its\n"
+           "# image beside the game's).\n"
+           "music = \""
+        << kMusics[std::clamp(s.music, 0, 2)]
+        << "\"\n"
+           "# Virtua Striker 4: the half time's music: \"original\" (the game's) or \"2002\" (Virtua Striker\n"
+           "# 2002's for a lead or for a deficit, by the score; from its image beside the game's).\n"
+           "half_time_music = "
+        << (s.half_time_music == 1 ? "\"2002\"" : "\"original\"")
         << "\n"
+           "# Virtua Striker 4: the advertising boards round the pitch: \"2006\" (the game's own), \"2005\" (its\n"
+           "# 2005 release's, from a Rev A image beside the game's), \"2002\" (Virtua Striker 2002's), \"sega\"\n"
+           "# (SEGA's alone) or \"sonic\" (Sonic Team's, Sonic and Phantasy Star Online). From the next start.\n"
+           "ad_boards = \""
+        << kAdBoards[std::clamp(s.ad_boards, 0, 4)]
+        << "\"\n"
            "# Virtua Striker 4: the COM's strength in the Arcade Cup: \"auto\" (the game's own, from the test\n"
            "# menu's difficulty and the round) or a level of 0 (weakest) to 4.\n"
            "com_level = "
-        << (s.com_level < 0 ? std::string("\"auto\"") : std::to_string(s.com_level)) << "\n";
+        << (s.com_level < 0 ? std::string("\"auto\"") : std::to_string(s.com_level)) << "\n"
+        << "# Virtua Striker 4: the COM's goalkeeper: \"original\" (as the game has him) or \"weak\", \"average\",\n"
+           "# \"strong\" (as the game's best) or \"superb\" (his goalkeeping set so in every match; the COM's\n"
+           "# strength above steers its other players only).\n"
+           "com_keeper = \""
+        << kComKeepers[std::clamp(s.com_keeper, 0, 4)] << "\"\n"
+        << "# Virtua Striker 4: the clock at the top: \"original\" (a half's time left, e.g. 01:30 down to\n"
+           "# 00:00) or \"football\" (the first half 00:00 to 45:00, the second 45:00 to 90:00, added time\n"
+           "# counting on; a goal's time as its minute, 21').\n"
+           "match_clock = \""
+        << kMatchClocks[std::clamp(s.match_clock, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: substitutions in a match, each team: \"original\" (three, as the game's\n"
+           "# half time allows them) or \"five\"; changes before the kick-off are free.\n"
+           "substitutions = \""
+        << kSubstitutions[std::clamp(s.substitutions, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: the line-up before a match you play: \"auto\" (the LINE UP screen before\n"
+           "# the match-up) or \"start\" (CHANGE PLAYERS only after Start during the walk-on).\n"
+           "line_up = \""
+        << kLineUps[std::clamp(s.line_up, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: the change of the player you control: \"semi_auto\" (the game's choice,\n"
+           "# but kept a moment, not switched back and forth) or \"original\" (as the game has it).\n"
+           "player_switch = \""
+        << kPlayerSwitches[std::clamp(s.player_switch, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: a pass or shot pressed while your pass is on its way is kept for the\n"
+           "# player it goes to (true), or lost as in the game (false).\n"
+           "action_buffer = "
+        << (s.action_buffer ? "true" : "false") << "\n"
+        << "# Virtua Striker 4: the squads: \"original\" (eleven and five on the bench) or \"complete\"\n"
+           "# (every player of the team's squad on the bench). From the next match.\n"
+           "squads = \""
+        << kSquads[std::clamp(s.squads, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: the offside rule: true (as the game has it) or false (never called).\n"
+           "offside = "
+        << (s.offside ? "true" : "false") << "\n"
+        << "# Virtua Striker 4: a match drawn at the end, against the COM and for two players (not in the\n"
+           "# league): \"original\" (as the test menu sets it; a new cabinet: a draw), \"penalties\" (a penalty\n"
+        << "# Virtua Striker 4: the buttons the cabinet does not have (Switch player, with Short pass a one-two; Y: through pass, Keeper out) work\n"
+           "# (true) or do nothing (false).\n"
+           "extra_buttons = "
+        << (s.extra_buttons ? "true" : "false") << "\n"
+           "# shoot-out) or \"golden_goal\" (extra time, two halves of a third of a half, the first goal\n"
+           "# winning, then penalties).\n"
+           "draws = \""
+        << kDraws[std::clamp(s.draws, 0, 2)] << "\"\n"
+        << "# Virtua Striker 4: the matches' stadium: \"original\" (the game's choice), \"random\" (another for each\n"
+           "# match) or one: st_read, nou_esperanza, sun_light, grand, rose_brick, velvet_road, square_garden,\n"
+           "# sky_arena, soleil_arene, century, wuerde_berg, green_park, original_1, original_1_roof, original_2,\n"
+           "# original_2_roof, original_3, original_3_roof (the player card's own stadium, 3 sizes).\n"
+           "stadium = \""
+        << (s.stadium == -2                                                          ? "random"
+            : s.stadium >= 0 && s.stadium < kStadiumCount && *kStadiums[s.stadium] ? kStadiums[s.stadium]
+                                                                                    : "original")
+        << "\"\n";
   out << "# Pause the game while the menu is open, and while its window is in the background.\n"
          "pause_in_menu = "
       << (s.pause_in_menu ? "true" : "false") << "\npause_in_background = " << (s.pause_in_background ? "true" : "false")

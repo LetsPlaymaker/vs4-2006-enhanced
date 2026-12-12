@@ -10,6 +10,49 @@
 # back of the shirt. Lines marked '# check' were filled in from memory and are
 # not verified. Indexes left out: no name there, the game's name stays.
 
+# Stadiums: their names and capacities as the game has them, here to be
+# changed (on the walk-on and before a league's match). Keys as for "stadium"
+# in the settings; up to 30 characters, without accents (A-Z, a-z, 0-9 and
+# . ' - ! ? / ( ) & + , : ; # @ [ ] _ * % $ ~ = < >).
+# Soleil Arene and Wuerde Berg have accents in the game ("Soleil Arène",
+# "Würde Berg Stadion"): their lines are left out (#) so they stay so.
+[stadium.st_read]
+name = "ST.READ STADIUM"
+capacity = 73000
+[stadium.nou_esperanza]
+name = "ESTADIO NOU ESPERANZA"
+capacity = 91000
+[stadium.sun_light]
+name = "SUN LIGHT STADIUM"
+capacity = 16000
+[stadium.grand]
+name = "GRAND STADIUM"
+capacity = 34000
+[stadium.rose_brick]
+name = "ROSE BRICK STADIUM"
+capacity = 21000
+[stadium.velvet_road]
+name = "VELVET ROAD STADIUM"
+capacity = 85000
+[stadium.square_garden]
+name = "SQUARE GARDEN"
+capacity = 13000
+[stadium.sky_arena]
+name = "SKY ARENA"
+capacity = 41000
+# [stadium.soleil_arene]
+# name = "Soleil Arene"
+# capacity = 23000
+[stadium.century]
+name = "THE CENTURY STADIUM"
+capacity = 30000
+# [stadium.wuerde_berg]
+# name = "Wuerde Berg Stadion"
+# capacity = 88000
+[stadium.green_park]
+name = "GREEN PARK STADIUM"
+capacity = 52000
+
 [team.0]  # Japan
 0 = { name = "Y. Kawaguchi", shirt = "KAWAGUCHI" }
 1 = { name = "A. Santos", shirt = "SANTOS" }

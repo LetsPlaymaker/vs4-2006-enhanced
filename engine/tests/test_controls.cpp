@@ -493,6 +493,26 @@ TEST_CASE("the players' controls have their own defaults, and keep them in their
   CHECK(wheel.bindings(Kind::Keyboard, control("gas")) == Names{"Up", "W"});
 }
 
+TEST_CASE("a players' file from before Switch player and Keeper out gives Y to the keeper, not Dash") {
+  const fs::path path = temp_file("old-players.toml");
+  std::ofstream(path) << "[gamepad]\np1_dash = [\"y\", \"rightshoulder\"]\np2_dash = [\"y\"]\np1_shoot = [\"b\"]\n";
+  HostInput in;
+  in.set_control_set(Set::Players);
+  std::string error;
+  REQUIRE_MESSAGE(in.load(path.string(), &error), error);
+  CHECK(in.bindings(Kind::Gamepad, player_control("p1_dash")) == Names{"rightshoulder"});
+  CHECK(in.bindings(Kind::Gamepad, player_control("p2_dash")).empty());
+  CHECK(in.bindings(Kind::Gamepad, player_control("p1_keeper_out")) == Names{"y"});
+  CHECK(in.bindings(Kind::Gamepad, player_control("p1_switch_player")) == Names{"leftshoulder"});
+  CHECK(in.bindings(Kind::Keyboard, player_control("p1_switch_player")) == Names{"A"});
+  // Once the file has them, Y stays where the player put it.
+  std::ofstream(path) << "[gamepad]\np1_dash = [\"y\"]\np1_keeper_out = []\n";
+  HostInput again;
+  again.set_control_set(Set::Players);
+  REQUIRE(again.load(path.string(), &error));
+  CHECK(again.bindings(Kind::Gamepad, player_control("p1_dash")) == Names{"y"});
+}
+
 TEST_CASE("the first controller is player 1, the second player 2") {
   const fs::path path = temp_file("players-sticks.toml");
   // The keyboard's defaults (no keys are down here); start on the sticks'

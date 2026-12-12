@@ -288,6 +288,7 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
 
   std::string line;
   std::vector<os::ThreadTime> threads = os::named_thread_times();
+  const os::Load load = os::load_since_last();  // every second: the share of this second
   const u64 retraces = delta(s.retraces, first_.retraces);
   // Over 3 retraces without a new frame in a second (a 60th of a second
   // each), and while playing: loading and menus may take their time.
@@ -325,6 +326,27 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
           first = false;
         }
       }
+    }
+  }
+  // Is the processor slower than at the start (its clock: heat, power saving),
+  // or busy with other programs? (Only on these lines: the speed's probe takes
+  // ~0.3 ms.)
+  if (!line.empty()) {
+    char buf[200];
+    const double speed = os::speed_now();
+    if (speed > 0) {
+      std::snprintf(buf, sizeof buf, "; processor speed %.0f %% of the start's", speed * 100);
+      line += buf;
+    }
+    if (const unsigned limit = os::clock_limit_mhz()) {
+      std::snprintf(buf, sizeof buf, "; Windows limits the processor to %u MHz", limit);
+      line += buf;
+    }
+    if (load.system >= 0) {
+      std::snprintf(buf, sizeof buf, "; processors busy %.0f %% (this game %.0f %%, other programs %.0f %%)",
+                    load.system * 100, std::max(0.0, load.process) * 100,
+                    std::max(0.0, load.system - std::max(0.0, load.process)) * 100);
+      line += buf;
     }
   }
   threads_ = std::move(threads);

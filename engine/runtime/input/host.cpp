@@ -158,6 +158,12 @@ p1_dash = ["Left Shift"]
 p1_tactics_up = ["Q"]
 p1_tactics_middle = ["E"]
 p1_tactics_down = ["R"]
+p1_switch_player = ["A"]
+p1_keeper_out = ["S"]
+p1_menu_left = ["Left"]
+p1_menu_right = ["Right"]
+p1_menu_up = ["Up"]
+p1_menu_down = ["Down"]
 p2_left = ["J"]
 p2_right = ["L"]
 p2_up = ["I"]
@@ -170,6 +176,12 @@ p2_dash = ["Right Shift"]
 p2_tactics_up = ["7"]
 p2_tactics_middle = ["8"]
 p2_tactics_down = ["9"]
+p2_switch_player = ["U"]
+p2_keeper_out = ["O"]
+p2_menu_left = ["J"]
+p2_menu_right = ["L"]
+p2_menu_up = ["I"]
+p2_menu_down = ["K"]
 coin = ["5", "C"]
 service = ["F1"]
 test = ["F2"]
@@ -183,20 +195,32 @@ p1_start = ["start"]
 p1_short_pass = ["a"]
 p1_long_pass = ["x"]
 p1_shoot = ["b"]
-p1_dash = ["y", "rightshoulder"]
+p1_dash = ["rightshoulder"]
 p1_tactics_up = ["dpleft"]
 p1_tactics_middle = ["dpup"]
 p1_tactics_down = ["dpright"]
+p1_switch_player = ["leftshoulder"]
+p1_keeper_out = ["y"]
+p1_menu_left = ["dpleft"]
+p1_menu_right = ["dpright"]
+p1_menu_up = ["dpup"]
+p1_menu_down = ["dpdown"]
 p2_lever_x = ["leftx"]
 p2_lever_y = ["-lefty"]
 p2_start = ["start"]
 p2_short_pass = ["a"]
 p2_long_pass = ["x"]
 p2_shoot = ["b"]
-p2_dash = ["y", "rightshoulder"]
+p2_dash = ["rightshoulder"]
 p2_tactics_up = ["dpleft"]
 p2_tactics_middle = ["dpup"]
 p2_tactics_down = ["dpright"]
+p2_switch_player = ["leftshoulder"]
+p2_keeper_out = ["y"]
+p2_menu_left = ["dpleft"]
+p2_menu_right = ["dpright"]
+p2_menu_up = ["dpup"]
+p2_menu_down = ["dpdown"]
 # Back (Share, View) pauses: Start is the game's, for joining, the players'
 # change at half time and continuing. The coin is the touchpad's click
 # (PlayStation) or the misc button (Share on Xbox Series, Capture on Switch);
@@ -287,6 +311,12 @@ enum PlayerControl : std::size_t {
   kTacticsUp,
   kTacticsMiddle,
   kTacticsDown,
+  kSwitchPlayer,  // VS4 v.2006 Enhanced's own (not the cabinet's)
+  kKeeperOut,
+  kMenuLeft,  // the lever in the line-up's screens only
+  kMenuRight,
+  kMenuUp,
+  kMenuDown,
   kPerPlayer
 };
 enum SharedControl : std::size_t {
@@ -313,7 +343,13 @@ enum SharedControl : std::size_t {
       {"p" #N "_dash", P "Dash", false, false, N},                      \
       {"p" #N "_tactics_up", P "Tactics up", false, false, N},          \
       {"p" #N "_tactics_middle", P "Tactics middle", false, false, N},  \
-      {"p" #N "_tactics_down", P "Tactics down", false, false, N}
+      {"p" #N "_tactics_down", P "Tactics down", false, false, N},      \
+      {"p" #N "_switch_player", P "Switch player", false, false, N},    \
+      {"p" #N "_keeper_out", P "Through pass / Keeper out", false, false, N}, \
+      {"p" #N "_menu_left", P "Line-up left", false, true, N},          \
+      {"p" #N "_menu_right", P "Line-up right", false, true, N},        \
+      {"p" #N "_menu_up", P "Line-up up", false, true, N},              \
+      {"p" #N "_menu_down", P "Line-up down", false, true, N}
 constexpr ControlDef kPlayersControls[] = {
     VS4E_PLAYER_CONTROLS("P1 ", 1), VS4E_PLAYER_CONTROLS("P2 ", 2),
     {"coin", "Coin"}, {"test", "Test"}, {"service", "Service"}, {"pause", "Pause"},
@@ -332,7 +368,7 @@ constexpr ControlList kWheelList{kWheelControls, kPause, kDefaultConfig, true};
 constexpr ControlList kPlayersList{kPlayersControls, kPlayersPause, kPlayersConfig, false};
 static_assert(kProfileOverlay == kPause + 1 && kPlayersProfileOverlay == kPlayersPause + 1);
 // Enough for either list (poll() keeps its values on the stack).
-constexpr std::size_t kMaxControls = 40;
+constexpr std::size_t kMaxControls = 48;
 static_assert(kControlCount <= kMaxControls && kPlayersControlCount <= kMaxControls);
 
 // The bindings of one kind of device.
@@ -824,6 +860,17 @@ bool HostInput::load(const std::string& path, std::string* error) {
   } else if (!why.empty() && error) {
     *error = path + ": " + why;
   }
+  // A file from before the players' "keeper_out" (Y by default) had Y for
+  // Dash as well: Y leaves Dash there (once; the file is saved with it).
+  if (ok && impl_->list == &kPlayersList && text.find("_keeper_out") == std::string::npos) {
+    for (std::size_t player = 0; player < 2; ++player) {
+      std::vector<Source>& dash = impl_->config.gamepad.sources[player * kPerPlayer + kDash];
+      const auto y = std::remove_if(dash.begin(), dash.end(), [](const Source& s) {
+        return s.kind == Source::Kind::PadButton && s.index == SDL_GAMEPAD_BUTTON_NORTH;
+      });
+      if (y != dash.end()) dash.erase(y, dash.end()), impl_->dirty = true;
+    }
+  }
   impl_->apply_background();
   return ok;
 }
@@ -1079,6 +1126,10 @@ void HostInput::Impl::read_players(const std::array<float, kMaxControls>& amount
     p.tactics_up = on(kTacticsUp);
     p.tactics_middle = on(kTacticsMiddle);
     p.tactics_down = on(kTacticsDown);
+    p.switch_player = on(kSwitchPlayer);
+    p.keeper_out = on(kKeeperOut);
+    p.menu_x = std::clamp(amount[at + kMenuRight] - amount[at + kMenuLeft], -1.0f, 1.0f);
+    p.menu_y = std::clamp(amount[at + kMenuUp] - amount[at + kMenuDown], -1.0f, 1.0f);
   }
   c.coin = amount[kPlayersCoin] > 0.5f;
   c.test = amount[kPlayersTest] > 0.5f;

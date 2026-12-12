@@ -37,7 +37,7 @@ constexpr float kNoticeIn = 0.15f, kNoticeOut = 0.2f;  // seconds
 
 constexpr float kFadeIn = 0.15f;  // the menu's, seconds
 
-const char* const kPageNames[] = {"Game", "Video", "Sound", "Controls", "Camera", "Linked cabinets", "Performance"};
+const char* const kPageNames[] = {"Game", "Gameplay", "Video", "Sound", "Controls", "Linked cabinets", "Performance"};
 
 // The keyboard keys bound to pause, then the gamepad's buttons ("P / Pause /
 // Back"; with `first`, "P"), or "" if none.
@@ -582,6 +582,7 @@ bool Menu::page_shown(Page page, const MenuModel& m) {
 void Menu::draw_page(MenuModel& m) {
   switch (page_) {
     case Page::Game: page_game(m); break;
+    case Page::Gameplay: page_gameplay(m); break;
     case Page::Video: page_video(m); break;
     case Page::Sound: page_sound(m); break;
     case Page::Controls:
@@ -632,14 +633,8 @@ void Menu::page_game(MenuModel& m) {
   if (m.edited_data) {
     static const std::vector<std::string> kData = {"Original data", "Edited data"};
     int data = s.edited_data ? 1 : 0;
-    if (w::row_choice({"Players' names", "Edited data: the names in names_edited.toml in the user folder (for the next team selection)."}, &data, kData))
+    if (w::row_choice({"Players' names", "Edited data: the names in names_edited.toml in the user folder (for the next team selection), also the stadiums' names and capacities there."}, &data, kData))
       s.edited_data = data == 1;
-  }
-  if (m.camera_distance) {
-    float distance = static_cast<float>(s.camera_distance) / 100.0f;
-    if (w::row_slider({"Camera distance", "How much of the pitch the match's side camera shows (1.00: the game's own): its view widens. Set pieces and replays keep theirs."},
-                      &distance, 1.0f, kMaxCameraDistance / 100.0f, 0.05f, "%.2f"))
-      s.camera_distance = std::clamp(static_cast<int>(std::lround(distance * 20.0f)) * 5, 100, kMaxCameraDistance);
   }
   if (m.ball) {
     // In the order of kBalls.
@@ -649,33 +644,78 @@ void Menu::page_game(MenuModel& m) {
     if (w::row_choice({"Ball", "The ball the matches are played with, from the game's next start. Original: the game chooses."}, &ball, kBallNames))
       s.ball = ball;
   }
-  if (m.time_limits) {
-    static const std::vector<std::string> kLimits = {"Original", "Off"};
-    int limits = s.time_limits ? 0 : 1;
-    if (w::row_choice({"Time limits", "Off: choosing the team, changing players and the half time wait until you confirm. Continue? waits too: Start continues, Long pass or Shoot ends the game. Your throw-ins, goal kicks, corners, free kicks and penalties wait until you take them. A match of the COM against the COM keeps the original timers."}, &limits, kLimits))
-      s.time_limits = limits == 0;
-  }
   if (m.match_length) {
-    static const std::vector<std::string> kLengths = {"Original", "1.5\xC3\x97", "2\xC3\x97", "3\xC3\x97"};  // kMatchLengths
+    static const std::vector<std::string> kLengths = {"Original", "1.5\xC3\x97", "2\xC3\x97", "3\xC3\x97", "4\xC3\x97"};  // kMatchLengths
     int length = 0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < static_cast<int>(std::size(kMatchLengths)); ++i)
       if (kMatchLengths[i] == s.match_length) length = i;
     if (w::row_choice({"Match length", "How long a match lasts, times the test menu's TIME SET (Original: as set there, 1'30\" a half on a new cabinet). From the next match."}, &length, kLengths))
       s.match_length = kMatchLengths[length];
+  }
+  if (m.match_clock) {
+    static const std::vector<std::string> kClocks = {"Original", "Football"};  // kMatchClocks
+    int clock = std::clamp(s.match_clock, 0, 1);
+    if (w::row_choice({"Match clock", "The clock at the top. Original: the half's time left, as the game has it (01:30 down to 00:00, then LOSS TIME). Football: a real match's time, however long a half lasts: the first half 00:00 to 45:00, the second 45:00 to 90:00, added time and a golden goal counting on (46:20, 91:05). A goal's time as its minute (21', in added time 45+2'). At once."}, &clock, kClocks))
+      s.match_clock = clock;
+  }
+  if (m.substitutions) {
+    static const std::vector<std::string> kSubs = {"Original (3)", "5"};  // kSubstitutions
+    int subs = std::clamp(s.substitutions, 0, 1);
+    if (w::row_choice({"Substitutions", "How many players each team may bring on in a match: at half time and, after Start, at a stoppage. Original: three, as the game's half time allows them (its CHANGE PLAYERS counts them down). 5: five, at most three of them at a time. Changing the line-up before the kick-off is free. From the next change."}, &subs, kSubs))
+      s.substitutions = subs;
+  }
+  if (m.line_up) {
+    static const std::vector<std::string> kLineUpChoices = {"Auto", "With Start"};  // kLineUps
+    int line_up = std::clamp(s.line_up, 0, 1);
+    if (w::row_choice({"Line-up before the match", "Auto: before every match you play, after the team choice and before the match-up, the LINE UP screen comes: swap starters and substitutes, set formation and tactics; Start when ready. With Start: no such screen; during the walk-on Start opens CHANGE PLAYERS (a line at the bottom says so). Not in a penalty shoot-out alone. From the next match."}, &line_up, kLineUpChoices))
+      s.line_up = line_up;
+  }
+  if (m.squads) {
+    static const std::vector<std::string> kSquadChoices = {"Original", "Complete"};  // kSquads
+    int squads = std::clamp(s.squads, 0, 1);
+    if (w::row_choice({"Squads", "Original: eleven players and five on the bench, as the game has them. Complete: every player of the team's squad on the bench (most teams have 29 players), to bring on or into the starting eleven; CHANGE PLAYERS pages through the bench. The number of substitutions stays. From the next match."}, &squads, kSquadChoices))
+      s.squads = squads;
+  }
+  if (m.draws) {
+    static const std::vector<std::string> kDrawChoices = {"Original", "Penalties", "Golden goal + penalties"};  // kDraws
+    int draws = std::clamp(s.draws, 0, 2);
+    if (w::row_choice({"Draws", "A match level at the end, against the COM or for two players. Golden goal + penalties: extra time, two halves of a third of a half each with a break before each, the first goal wins, then a penalty shoot-out. Penalties: a penalty shoot-out at once. Both always find a winner. Original: as the test menu sets it (a new cabinet: a draw, Continue? against the COM). The league keeps its draws. From the next match."}, &draws, kDrawChoices))
+      s.draws = draws;
+  }
+  if (m.stadium) {
+    // Original, Random, then the stadiums by their load slots (kStadiums, 16 left out).
+    static const std::vector<std::string> kStadiumNames = {
+        "Original",           "Random",
+        "St. Read Stadium",   "Estadio Nou Esperanza", "Sun Light Stadium",  "Grand Stadium",
+        "Rose Brick Stadium", "Velvet Road Stadium",   "Square Garden",      "Sky Arena",
+        "Soleil Ar\xC3\xA8ne", "The Century Stadium",  "Original Stadium 1", "Original Stadium 1 (roof)",
+        "Original Stadium 2", "Original Stadium 2 (roof)", "Original Stadium 3", "Original Stadium 3 (roof)",
+        "W\xC3\xBCrde Berg Stadion", "Green Park Stadium"};
+    static constexpr int kSlots[] = {-1, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18};
+    int choice = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kSlots)); ++i)
+      if (kSlots[i] == s.stadium) choice = i;
+    if (w::row_choice({"Stadium", "Where the matches are played. Original: as the game chooses (by your team and the round). Random: another stadium for each match. Or one stadium for every match. The Original Stadiums are the player card's own stadium in three sizes. From the next match."}, &choice, kStadiumNames))
+      s.stadium = kSlots[choice];
+  }
+  if (m.ad_boards) {
+    // kAdBoards; 2005 only with a Rev A image beside the game's.
+    static const char* const kNames[] = {"2006", "2005", "2002", "SEGA", "Sonic"};
+    std::vector<int> offered = {0};
+    if (m.ad_boards_2005 || s.ad_boards == 1) offered.push_back(1);
+    for (int b : {2, 3, 4}) offered.push_back(b);
+    std::vector<std::string> names;
+    for (int b : offered) names.push_back(kNames[b]);
+    int chosen = static_cast<int>(std::find(offered.begin(), offered.end(), s.ad_boards) - offered.begin());
+    if (chosen >= static_cast<int>(offered.size())) chosen = 0;
+    if (w::row_choice({"Ad boards", "The advertising boards round the pitch. 2006: Ver.2006's own. 2005: those of Virtua Striker 4 (2005), from your Rev A image beside the game's. 2002: Virtua Striker 2002's. SEGA: SEGA's alone. Sonic: Sonic Team's, Sonic and Phantasy Star Online. From the next start."}, &chosen, names))
+      s.ad_boards = offered[static_cast<std::size_t>(chosen)];
   }
   if (m.time_of_day) {
     static const std::vector<std::string> kTimes = {"Clock", "Day", "Evening", "Night"};  // kTimesOfDay
     int time = std::clamp(s.time_of_day, 0, 3);
     if (w::row_choice({"Time of day", "Day, evening or night for the matches. Clock: the game's own choice, by this computer's clock. From the next match."}, &time, kTimes))
       s.time_of_day = time;
-  }
-  if (m.marker_size) {
-    static const std::vector<std::string> kSizes = {"100%", "75%", "50%", "25%"};  // kMarkerSizes
-    int size = 0;
-    for (int i = 0; i < static_cast<int>(std::size(kMarkerSizes)); ++i)
-      if (kMarkerSizes[i] == s.marker_size) size = i;
-    if (w::row_choice({"Player markers size", "The markers over the players (P1, COM and the dash gauge). 100%: the game's."}, &size, kSizes))
-      s.marker_size = kMarkerSizes[size];
   }
   if (m.best_replays) {
     static const std::vector<std::string> kReplays = {"Original", "Best"};
@@ -685,16 +725,76 @@ void Menu::page_game(MenuModel& m) {
   }
   if (m.ball_trail)
     w::row_toggle({"Ball trail in replays", "The ball's coloured trail in the replay of the day's best goal. Off: no trail (and no sound with it); the replay is the same otherwise."}, &s.ball_trail);
-  if (m.button_hints)
-    w::row_toggle({"Button hints", "The panel showing which button does what at a set piece or with the goalkeeper holding the ball. Off: no panel; the seconds left to choose stay, and the buttons work as before."}, &s.button_hints);
   if (m.com_level) {
     static const std::vector<std::string> kLevels = {"Auto", "0", "1", "2", "3", "4"};
     int level = std::clamp(s.com_level, -1, 4) + 1;
     if (w::row_choice({"COM strength", "How well the COM plays in the Arcade Cup. Auto: the game's own, by the test menu's difficulty and the round (stronger from round to round). 0 (weakest) to 4: that level in every match, as the league lets you choose for its COMs. From the next match."}, &level, kLevels))
       s.com_level = level - 1;
   }
+  if (m.com_keeper) {
+    static const std::vector<std::string> kKeepers = {"Original", "Weak", "Average", "Strong", "Superb"};  // kComKeepers
+    int keeper = std::clamp(s.com_keeper, 0, 4);
+    if (w::row_choice({"COM goalkeeper", "The COM's goalkeeper, apart from its other players (COM strength steers only those). Original: as the game has him (the best are Strong). Weak, Average, Strong or Superb: his goalkeeping set so in every match, in every mode. From the next match."}, &keeper, kKeepers))
+      s.com_keeper = keeper;
+  }
   if (m.shirt_names)
     w::row_toggle({"Names on shirts", "Each player's name on his back, in the lettering of his shirt, in place of the country. Off: the country, as the game has it. From the next match."}, &s.shirt_names);
+}
+
+void Menu::page_gameplay(MenuModel& m) {
+  Settings& s = *m.settings;
+
+  if (m.presets) {
+    w::section("Gameplay");
+    // Enhanced (Recommended's values for what happens on the pitch),
+    // Original (the cabinet's), Custom.
+    static const std::vector<std::string> kGameplays = {"Enhanced", "Original", "Custom"};
+    const Preset current = gameplay_of(s);
+    int gameplay = current == Preset::Recommended ? 0 : current == Preset::Original ? 1 : 2;
+    if (w::row_choice({"Gameplay", "What happens on the pitch, all at once. Enhanced: the player switch, Pass ahead, the extra buttons, set pieces that wait for you, a wider camera and smaller markers. Original: as at the cabinet. Changing one of the settings below makes it Custom. The other pages keep theirs."}, &gameplay, kGameplays))
+      if (gameplay < 2) apply_gameplay(gameplay == 0 ? Preset::Recommended : Preset::Original, &s);
+    take_focus();
+  }
+
+  w::section("Controls");
+  if (m.player_switch) {
+    static const std::vector<std::string> kSwitchChoices = {"Semi-auto (recommended)", "Original (full auto)"};  // kPlayerSwitches
+    int change = std::clamp(s.player_switch, 0, 1);
+    if (w::row_choice({"Player switch", "Which player you control. Semi-auto: the game still chooses, but keeps your player for a moment instead of switching back and forth (as it does with a pass or a loose ball under way); when someone touches the ball it chooses at once. Original (full auto): the game chooses again every moment, as it always has. With both, Switch player (LB / L1) gives you the player nearest the ball while the other side has it. At once."}, &change, kSwitchChoices))
+      s.player_switch = change;
+  }
+  if (m.action_buffer)
+    w::row_toggle({"Pass ahead", "A pass or shot you press while your player is still kicking the ball, or while your pass is on its way (for a first-time pass or shot), is kept for the player the ball goes to, and given to him at the ball (a long ball too). Off: as the game has it, where such a press goes to the player who passed and is lost. At once."}, &s.action_buffer);
+  if (m.extra_buttons)
+    w::row_toggle({"Extra buttons", "The buttons the cabinet does not have. Switch player (LB / L1): without the ball another player; held with Short pass, a one-two (you run on, the next pass comes back into your run). Y / Triangle with the ball: a through pass into the teammate's run; held, the teammate you face runs first and the pass goes when you let go. Y held without the ball: your goalkeeper comes out. Off: they do nothing, as at the cabinet. Their keys are on the Controls page. At once."}, &s.extra_buttons);
+  if (m.time_limits) {
+    static const std::vector<std::string> kLimits = {"Original", "Off"};
+    int limits = s.time_limits ? 0 : 1;
+    if (w::row_choice({"Time limits", "Off: choosing the team, changing players and the half time wait until you confirm. Continue? waits too: Start continues, Long pass or Shoot ends the game. Your throw-ins, goal kicks, corners, free kicks and penalties wait until you take them. A match of the COM against the COM keeps the original timers."}, &limits, kLimits))
+      s.time_limits = limits == 0;
+  }
+
+  w::section("Rules");
+  if (m.offside)
+    w::row_toggle({"Offside", "The offside rule, as the game has it: a player in an offside position when the ball is played to him is called offside (a free kick, its replay). Off: the referee never calls it; the players' play stays the same (an offside trap does nothing). At once."}, &s.offside);
+
+  w::section("View");
+  if (m.camera_distance) {
+    float distance = static_cast<float>(s.camera_distance) / 100.0f;
+    if (w::row_slider({"Camera distance", "How much of the pitch the match's side camera shows (1.00: the game's own): its view widens. Set pieces and replays keep theirs."},
+                      &distance, 1.0f, kMaxCameraDistance / 100.0f, 0.05f, "%.2f"))
+      s.camera_distance = std::clamp(static_cast<int>(std::lround(distance * 20.0f)) * 5, 100, kMaxCameraDistance);
+  }
+  if (m.marker_size) {
+    static const std::vector<std::string> kSizes = {"100%", "75%", "50%", "25%"};  // kMarkerSizes
+    int size = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kMarkerSizes)); ++i)
+      if (kMarkerSizes[i] == s.marker_size) size = i;
+    if (w::row_choice({"Player markers size", "The markers over the players (P1, COM and the dash gauge). 100%: the game's."}, &size, kSizes))
+      s.marker_size = kMarkerSizes[size];
+  }
+  if (m.button_hints)
+    w::row_toggle({"Button hints", "The panel showing which button does what at a set piece or with the goalkeeper holding the ball. Off: no panel; the seconds left to choose stay, and the buttons work as before."}, &s.button_hints);
 }
 
 void Menu::page_video(MenuModel& m) {
@@ -748,8 +848,24 @@ void Menu::page_sound(MenuModel& m) {
   float volume = static_cast<float>(s.volume);
   if (w::row_slider({"Volume", ""}, &volume, 0, 100, 1, "%.0f%%")) s.volume = static_cast<int>(std::lround(volume));
   take_focus();
-  if (m.music_2005)
-    w::row_toggle({"Music of 2005", "The title's and the team select's music of Virtua Striker 4 (2005), from your Rev A image beside the game's, in place of Ver.2006's. From the next start."}, &s.music_2005);
+  // Ver.2006's own and those the game offers (and the one chosen, if no longer there).
+  std::vector<int> offered = {0};
+  if (m.music_2005 || s.music == 1) offered.push_back(1);
+  if (m.music_2002 || s.music == 2) offered.push_back(2);
+  if (offered.size() > 1) {
+    std::vector<std::string> names;
+    for (int music : offered) names.push_back(kMusics[music]);
+    int chosen = static_cast<int>(std::find(offered.begin(), offered.end(), s.music) - offered.begin());
+    if (chosen >= static_cast<int>(offered.size())) chosen = 0;
+    if (w::row_choice({"Music", "2006: Ver.2006's own. 2005: the title's and the team select's of Virtua Striker 4 (2005), from your Rev A image beside the game's. 2002: Virtua Striker 2002's, from your image of it beside the game's, in the team select and main menu, the highlights, a win, a loss and the attract (the half time: its own setting below). From the next start."}, &chosen, names))
+      s.music = offered[static_cast<std::size_t>(chosen)];
+  }
+  if (m.music_2002 || s.half_time_music == 1) {
+    static const std::vector<std::string> kHalf = {"Original", "2002 (by score)"};
+    int half = std::clamp(s.half_time_music, 0, 1);
+    if (w::row_choice({"Half-time music", "Original: the game's own. 2002 (by score): Virtua Striker 2002's half-time music, one of its two pieces for a lead or one of its two for a deficit, by your score (a level score: any of the four). From your image of Virtua Striker 2002 beside the game's; from the next start."}, &half, kHalf))
+      s.half_time_music = half;
+  }
 }
 
 void Menu::page_controls(MenuModel& m) {
@@ -779,8 +895,10 @@ void Menu::page_controls(MenuModel& m) {
 
   // Cabinets with a lever and buttons for each player (Virtua Striker 4):
   // the pad's passes and shot as two football games lay them out, for each
-  // player; Custom once one of them is bound otherwise.
-  if (kind == Kind::Gamepad && !in.steers()) {
+  // player; Custom once one of them is bound otherwise. Shown at the top of
+  // that player's own controls (below), so that a row is not taken for a pad's.
+  const bool layouts = kind == Kind::Gamepad && !in.steers();
+  auto layout_row = [&](int player) {
     struct Layout {
       const char* short_pass;
       const char* long_pass;
@@ -793,28 +911,24 @@ void Menu::page_controls(MenuModel& m) {
                                 : "FIFA style: A pass, X long pass, B shoot. PES style: A pass, B long pass, X "
                                   "shoot. The other buttons stay as they are.";
     static const std::vector<std::string> names = {"FIFA style", "PES style", "Custom"};
-    for (int player = 1; player <= 2; ++player) {
-      const std::string p = "p" + std::to_string(player) + "_";
-      const std::size_t controls[] = {in.find_control(p + "short_pass"), in.find_control(p + "long_pass"),
-                                      in.find_control(p + "shoot")};
-      if (controls[2] >= in.control_count()) break;
-      int layout = 2;
-      for (int i = 0; i < 2; ++i) {
-        const char* buttons[] = {kLayouts[i].short_pass, kLayouts[i].long_pass, kLayouts[i].shoot};
-        bool same = true;
-        for (int k = 0; k < 3; ++k) same = same && in.bindings(kind, controls[k]) == std::vector<std::string>{buttons[k]};
-        if (same) layout = i;
-      }
-      const std::string label = "P" + std::to_string(player) + " button layout";
-      int chosen = layout;
-      if (w::row_choice({label.c_str(), help.c_str()}, &chosen, names) &&
-          chosen < 2) {
-        const char* buttons[] = {kLayouts[chosen].short_pass, kLayouts[chosen].long_pass, kLayouts[chosen].shoot};
-        for (int k = 0; k < 3; ++k) in.set_bindings(kind, controls[k], {buttons[k]});
-      }
+    const std::string p = "p" + std::to_string(player) + "_";
+    const std::size_t controls[] = {in.find_control(p + "short_pass"), in.find_control(p + "long_pass"),
+                                    in.find_control(p + "shoot")};
+    if (controls[2] >= in.control_count()) return;
+    int layout = 2;
+    for (int i = 0; i < 2; ++i) {
+      const char* buttons[] = {kLayouts[i].short_pass, kLayouts[i].long_pass, kLayouts[i].shoot};
+      bool same = true;
+      for (int k = 0; k < 3; ++k) same = same && in.bindings(kind, controls[k]) == std::vector<std::string>{buttons[k]};
+      if (same) layout = i;
     }
-    w::divider();
-  }
+    const std::string label = "P" + std::to_string(player) + " button layout";
+    int chosen = layout;
+    if (w::row_choice({label.c_str(), help.c_str()}, &chosen, names) && chosen < 2) {
+      const char* buttons[] = {kLayouts[chosen].short_pass, kLayouts[chosen].long_pass, kLayouts[chosen].shoot};
+      for (int k = 0; k < 3; ++k) in.set_bindings(kind, controls[k], {buttons[k]});
+    }
+  };
 
   // The cabinet's controls and what drives each.
   const float label_w = px(150), chip_h = px(30);
@@ -866,7 +980,25 @@ void Menu::page_controls(MenuModel& m) {
     }
     ImGui::PopID();
   };
-  for (std::size_t control = 0; control < in.cabinet_control_count(); ++control) binding_row(control);
+  // The controls by player (p1_..., p2_...: a section each, the second
+  // controller's are player 2's whichever pad presses), then the cabinet's.
+  int section = -1;
+  for (std::size_t control = 0; control < in.cabinet_control_count(); ++control) {
+    const std::string name = in.control_name(control);
+    const int player = name.rfind("p1_", 0) == 0 ? 1 : name.rfind("p2_", 0) == 0 ? 2 : 0;
+    if (player != section) {
+      if (section >= 0) w::divider();
+      section = player;
+      if (player)
+        w::section(player == 1 ? "Player 1" : "Player 2",
+                   player == 1 ? "The first controller to press a button, or these keys."
+                               : "The second controller to press a button, or these keys.");
+      else
+        w::section("Cabinet", "Coins, the test menu and pausing.");
+      if (player && layouts) layout_row(player);
+    }
+    binding_row(control);
+  }
 
   w::divider();
   w::section("Performance", "VS4 v.2006 Enhanced's own: they work while playing, not in the menu.");

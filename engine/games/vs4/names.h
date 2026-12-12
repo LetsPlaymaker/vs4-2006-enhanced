@@ -20,6 +20,16 @@ void set_edited_data(gekko::u8* base, const std::string& user_dir, bool on);
 // The game has loaded its table of players (at `table`).
 void on_table_loaded(gekko::u8* base, gekko::u32 table);
 
+// The game has loaded its stadiums (stage/stadium.txt, fn_800DD0C4): with
+// Edited data on, the names file's [stadium.<name>] sections give their names
+// and capacities (the game's own are kept, to put back). The game shows them
+// before a league's match (MATCH UPS), and stadium_caption on the walk-on.
+void on_stadiums_loaded(gekko::u8* base);
+
+// The line shown on the walk-on for the stadium in load slot `slot`, e.g.
+// "ROSE BRICK STADIUM   21.000" (as the game's table now has it), or "".
+std::string stadium_caption(const gekko::u8* base, int slot);
+
 // The name for the back of the shirt the file gives ("shirt") for a player
 // whose name in the table is `name` (as the file put it there), or "" (none,
 // or Edited data off): e.g. "ZE ROBERTO" for "Ze Roberto", whose last word

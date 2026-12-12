@@ -18,6 +18,13 @@ namespace app {
 // it in Recommended's place on a Steam Deck (machine_preset).
 enum class Preset : u8 { Recommended, Original, Custom, SteamDeck };
 
+// The Gameplay page's own choice, what happens on the pitch (the player
+// switch, Pass ahead, the extra buttons, time limits, offside, the camera,
+// the markers, the button hints): Recommended's values ("Enhanced"),
+// Original's, or Custom. Steam Deck's are Recommended's.
+Preset gameplay_of(const Settings& settings);
+void apply_gameplay(Preset preset, Settings* settings);  // Custom: nothing
+
 // Its name in the menus: "Recommended", "Original", "Custom", "Steam Deck".
 const char* preset_name(Preset preset);
 

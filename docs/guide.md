@@ -36,6 +36,17 @@ anisotropic filtering (4×); see [Steam Deck](#steam-deck).
 | Free play | on | off (coins) |
 | Time limits | off: choosing screens and your set pieces wait | as at the cabinet |
 | Match length | 2× | as set in the test menu |
+| Match clock | Football (0 to 90 minutes) | Original (a half's time left) |
+| Substitutions | Original (3 a match) | Original (3 a match) |
+| Line-up before the match | Auto | With Start |
+| Squads | Complete (the whole squad) | Original (16) |
+| Offside | On | On |
+| Gameplay | Enhanced | Original |
+| Player switch | Semi-auto | Original (full auto) |
+| Pass ahead | On | Off |
+| Extra buttons (switch player, through pass, keeper out) | On | Off |
+| Draws | Golden goal + penalties | as set in the test menu (a draw) |
+| Stadium | Original | Original |
 | Players' names | the names file (the squads around 2006, or yours) | the game's |
 | Camera distance | 1.75 | 1.00 (the game's) |
 | Player markers size (100, 75, 50 or 25%) | 50% | 100% |
@@ -44,9 +55,28 @@ anisotropic filtering (4×); see [Steam Deck](#steam-deck).
 | Button hints | Off | On |
 | Names on shirts | On | Off |
 | COM strength | Auto | Auto |
-| Music of 2005 (with Rev A only) | Off | Off |
+| COM goalkeeper | Original | Original |
+| Music (2005 with Rev A, 2002 with Virtua Striker 2002) | 2006 | 2006 |
+| Half-time music (with Virtua Striker 2002) | Original | Original |
+| Ad boards (2005 with Rev A) | 2006 | 2006 |
 | Time of day | Clock | Clock |
 | Ball | the game's | the game's |
+
+**Music** (Sound page): **2006** is the game's own. **2005** (with the Rev A image beside the game's)
+plays that release's title and team select music. **2002** (with Virtua Striker 2002 beside the
+game's image) plays that game's music in the team select and main menu, the highlights after a
+match, after a won and a lost match and in the attract; the title (with the announcer's call) and
+the cup's own pieces stay. From the next start.
+
+**Half-time music** (Sound page, with Virtua Striker 2002 beside the game's image): **2002 (by
+score)** plays Virtua Striker 2002's half-time music for your score: one of its two pieces when you
+lead, one of its two when you are behind, any of the four when level (drawn anew for each half
+time). **Original** is the game's own. It does not depend on *Music*. From the next start.
+
+**Ad boards** (Game page): the advertising boards round the pitch. **2006** is the game's own.
+**2005** (with the Rev A image beside the game's) shows that release's boards, **2002** Virtua
+Striker 2002's (the game's disc has them too, so no other image is needed), **SEGA** SEGA's alone
+and **Sonic** Sonic Team's, Sonic's and Phantasy Star Online's. From the next start.
 
 **Camera distance** (1.00 to 2.00) shows more of the pitch: the match's side camera stays where
 the game puts it and its view widens. Set pieces and replays keep the game's view.
@@ -68,6 +98,76 @@ stripes right behind the name the cloth around a short name looks a little smoot
 **COM strength**: how well the COM plays in the Arcade Cup. *Auto* is the game's own: by the test
 menu's difficulty and the round, stronger from round to round. *0* (weakest) to *4* sets that level
 for every match, as the league lets you choose for each of its COMs. From the next match.
+
+**COM goalkeeper**: the COM's strength steers its outfield players only; its goalkeeper plays by
+his own goalkeeping values. *Original* leaves them as the game has them (its best keepers are
+*Strong*). *Weak*, *Average*, *Strong* or *Superb* sets the COM's goalkeeper so in every match and
+mode, e.g. a strong keeper behind weak players (COM strength 0). From the next match.
+
+**Line-up before the match**: before every match you play (not the shoot-out alone), after the
+team choice and before the match-up (teams, stadium, announcer), the LINE UP screen: starters and substitutes, formation, tactics.
+The lever up and down moves the cursor freely over starters and bench; ENTER (short pass) picks a
+player (orange), ENTER on another swaps the two (two starters swap places, a starter and a
+substitute swap in and out, two substitutes their order); ENTER on the same one or CANCEL lets go. Start when ready. Here
+the whole bench may come in and it does not count as substitutions (LAST shows the match's three
+or five). Left and right change the formation: left goes round the team's own (its first
+and its tactics'), right to the next of all 63; the starters take the new formation's places. Your team's next line-up starts
+as your last one ended (formation and starters). In the Arcade Cup and SEGA Cup, the line-up comes before the bracket
+for the first match only; after a match the bracket comes first, then the line-up. With *Time limits* off it waits for you, else 30 seconds. The setting *Line-up before
+the match* (Game page): *Auto* shows it; *With Start* does not, and Start during the walk-on opens
+the half time's CHANGE PLAYERS instead (PRESS START TO SWITCH PLAYERS at the bottom).
+
+**Squads**: *Complete* puts every player of a team's squad on the bench (most teams have 29
+players, so 18 substitutes; Japan has 16), the COM's too. CHANGE PLAYERS shows five substitutes at a
+time; moving the cursor past the fifth pages on (*6-10/18* beside SUBSTITUTE). The substitutions
+allowed stay as set. *Original*: eleven and five, as the game has them. From the next match.
+
+**Changing players during the match**: press Start while playing: at the next stoppage (throw-in,
+goal kick, corner, free kick, penalty, or the kick-off after a goal) the CHANGE PLAYERS screen
+comes, then the set piece is taken, the crowd's sound as before. Until then *CHANGE PLAYERS AT THE
+NEXT STOPPAGE* stands below the clock; Start again takes the wish back. The clock stands still
+meanwhile. (The game's own walk-on of the substitutes is shown at half time only.) On CHANGE
+PLAYERS (at half time too) lever left and right change your formation as on the line-up; your
+team plays it as the screen ends.
+
+**Substitutions**: how many players each team may bring on in a match, at half time and at the
+stoppages together: *Original (3)*, as the game's half time allows them, or *5*. One change takes
+at most three, as in the game. CHANGE PLAYERS shows what is left at LAST (a pair of a starter and
+a substitute counts one; undoing it gives it back), the line below the clock as "(2 LEFT)". With
+none left the screen still opens, and refuses another pair. The line-up before the kick-off is free.
+
+**Match clock**: the clock at the top. *Original* shows a half's time left, as the game has it
+(01:30 down to 00:00, then LOSS TIME). *Football* shows a real match's time, however long a half
+lasts: the first half from 00:00 to 45:00, the second from 45:00 to 90:00, the added time and a
+golden goal counting on (46:20, 91:05). The goals' list during the match gives each goal's minute
+(21', in added time 45+2'); the statistics at half time and at the end give the minute too (a goal
+in added time as 45 or 90). At once, from the menu as well. With *Time limits* off the clock stands
+still at a throw-in, goal kick, corner, free kick or penalty until the ball is played (you may hold
+it as long as you like).
+
+**Offside**: *On* (in every preset) keeps the game's offside rule: a player in an offside position
+when the ball is played to him is called offside, a free kick for the other side and its replay.
+*Off*: the referee never calls offside; everything else, the players' play too, stays the game's
+(an offside trap then does nothing). At once, also during a match.
+
+**Draws**: what happens when a match against the COM, or of two players, is level at the end.
+*Golden goal + penalties*: extra time as in football: the final whistle, a break (CHANGE PLAYERS
+with Start, as at half time), two halves of extra time with a break between them, each a third of a
+half (90-105 and 105-120 on the football clock; with Match length 2×, 1 minute each); a goal in
+either ends the match (golden goal). Still level: a penalty shoot-out, five each, then one each
+until there is a winner. The breaks are headed *Extra time* (the half time's screen, its title in
+the game's lettering).
+*Penalties*: the shoot-out at once. Both always end with a winner; won against the COM, the Arcade
+Cup goes on to the next round. *Original* is the cabinet's test menu setting (a new cabinet: a
+draw, and *Continue?* against the COM). The league keeps its draws (a point each). The cabinet's
+own setting stays as it is. From the next match.
+
+**Stadium**: where the matches are played. *Original* is the game's choice: in the Arcade Cup by
+your team's confederation and the round (small stadiums first, the final in a big one), for two
+players the four small ones in turn, the league always Sun Light Stadium. *Random*: another of all
+18 stadiums for each match. Or one stadium for every match. The six *Original Stadiums* are the
+player card's own stadium (three sizes, each also with a roof), which the game shows only with a
+card. From the next match.
 
 **Time of day**: *Clock* is the game's own choice, by this computer's clock (day, evening or night);
 *Day*, *Evening* or *Night* sets it for every match, from the next one.
@@ -108,14 +208,67 @@ the menu is open** and **Pause when unfocused** (when another window is in front
 What the cabinet's operator sets (the difficulty, the match's **TIME SET**, Event Mode) is in
 the game's own **test menu** (F2, or *Test menu* in the menu): see below.
 
-## League
+## Exhibition and league
 
-After Start on the title the main menu offers **ARCADE CUP**, **LEAGUE** and **QUIT** (ends the program). A league
+After Start on the title the main menu offers **ARCADE CUP**, **SEGA CUP**, **EXHIBITION**,
+**PENALTIES**, **TOURNAMENT**, **LEAGUE** and **QUIT** (ends the program).
+
+**SEGA Cup** is the Arcade Cup's INTERNATIONAL CUP of 16 teams without its play-off: you choose
+your team as for the Arcade Cup, the game draws the other 15 and the cup begins at its bracket's
+first round. Only your matches are played (a second player can join as in the Arcade Cup), the
+others are the game's own results. Every match is decided: extra time with golden goal, then penalties. A loss
+offers CONTINUE as in the Arcade Cup.
+
+Each COM team of the SEGA Cup plays at its own level. Before the first match the bracket waits
+with each COM team's level in its cell: **ARC** (ARCADE, as in the Arcade Cup), **LV0** to **LV4**
+(LEVEL 0 to 4, as in the league) or **RND** (RANDOM, a level drawn anew for each match). Lever
+up/down chooses a team (first your first opponent; the line below names it and its level),
+left/right its level; Start or a short pass kicks off. On the SEGA CUP line in the main menu, lever
+left/right chooses the level all COM teams start with there; it is kept for the next start
+(`user\sega_cup_vs4.toml`).
+
+In the team choice of the exhibition, penalties, tournament and league the COM column has
+**RANDOM** below LEVEL 4: that COM plays each match at a level drawn anew.
+
+In the exhibition, penalties, tournament and league each country can be chosen once (no mirror
+matches): a country taken already is refused ("Taken: choose another one.").
+
+**Exhibition** is one match of any two teams: for each side you choose PLAYER or COM (with the
+COM's level) and a country, as in the league, then the match-ups come and the match starts. Player against player,
+player against the COM and the COM against the COM (to watch) all work. A draw is decided as
+*Draws* says; the stadium and time of day are those of the settings. After the match the main menu
+comes back; cancelling the team choice goes back to it too.
+
+**Penalties** is a penalty shoot-out only: the teams are chosen as for an exhibition, then the
+shoot-out begins at once (no huddles or kick-off): five each, then one each until there is a winner.
+No replay or highlights after the deciding kick: the winner's cheers, then the main menu.
+
+**Tournament** is a knock-out cup of 4 or 8 teams, chosen as for the league. The first round pairs
+the teams in the order chosen (1-2, 3-4, ...), then the winners play on to the final. Every match
+is decided: extra time with golden goal, then penalties. As in the league, a pass on the table plays the next
+match (or watches it, COM against COM) and a shot simulates it (a simulated draw is decided by a
+coin). At the end the final's winner is the champion. The table is the cup's bracket: the
+rounds' columns with each team's flag and goals, the next match lit, a match's loser grey, a
+player's team tinted (player 1 red, player 2 blue), the champion gold. Before each match the
+announcer calls its round (quarter-final, semi-final, final).
+
+A league
 has 2 to 8 teams; for each you choose PLAYER or COM (with the COM's level) and a country. The
 table shows who plays each team (**C** the COM, **P1**, **P2**, ... the players), every team's goals
 scored (GF), goal difference and points, and the results against each team (headed by its code); a pass goes on to the next
 match, a shot simulates it (see below). With time limits off the table waits for you. Teams are ordered by points, then goal difference, then goals scored, then the matches
 among the teams still level.
+On the league's first screen the lever up or down switches **HOME AND AWAY** on or off: on, each
+pair meets twice, the second time with the other team at home. In the table a row's results are
+that team's home matches (its column, its away matches).
+The table shows each team's flag and tints the rows (the leader gold, player 1 red, player 2 blue,
+other players green). The lever left or right turns to the **fixtures**: every round's matches,
+home team first, with their results and the next match lit; with home and away the second legs'
+rounds are marked * (more than 7 rounds take two pages), and on to the **statistics**: each
+team's matches, wins, draws, losses, goals for and against and its last five results (W, D, L).
+When the league's last match (or the tournament's final) makes a team champion, that match ends
+with the Arcade Cup's ceremony for it: the trophy, CONGRATULATIONS and the team's cheers; a champion who did not play the last match, or teams level at the
+top, get the table alone.
 With Virtua Striker 2002 in the ISO folder the league's screens have that game's league background.
 
 Before each match the table offers a choice: **pass** plays it (or, the COM against the COM,
@@ -151,11 +304,16 @@ league, a **shot** goes back to the main menu.
 | Shoot | Space | M |
 | Dash | Left Shift | Right Shift |
 | Tactics up / middle / down | Q / E / R | 7 / 8 / 9 |
+| Switch player (extra button) | A | U |
+| Through pass / Keeper out (extra button) | S | O |
 | Coin | 5 or C | |
 
 Gamepad (of the controllers in use, the one connected first is player 1, the next player 2): left stick = lever, A/Cross short pass,
-X/Square long pass, B/Circle shoot, Y/Triangle or RB dash, d-pad left / up / right
-tactics up / middle / down, Start/Options start.
+X/Square long pass, B/Circle shoot, RB/R1 dash, d-pad left / up / right
+tactics up / middle / down (in LINE UP and CHANGE PLAYERS the d-pad moves the cursor), Start/Options start.
+The extra buttons (Gameplay page): LB/L1 switch player (held with Short pass: a one-two), Y/Triangle
+with the ball a through pass (held: the teammate runs first, the ball goes when you let go),
+Y/Triangle held without the ball: your goalkeeper comes out.
 
 This program's own: **Esc** (or the PS/Guide button, or Back+Start together) opens the menu; **P** or
 **Back/Share/View** pauses; the coin on a gamepad is a click on the touchpad (PlayStation) or the Share/Capture
@@ -183,6 +341,19 @@ names back; `names_edited.example.toml` says how to write the file;
 glyph for), players given twice and players left out. The game uses the file with "Players'
 names: Edited data" (Recommended), from the next team selection. On the command line,
 `vs4-2006-enhanced.exe --check-names user\names_edited.toml` does the same check.
+
+The same file can rename the stadiums and change their capacity, one section each, named as for
+*Stadium* in `settings_vs4.toml`:
+
+```toml
+[stadium.rose_brick]
+name = "Rose Brick Park"   # up to 30 characters
+capacity = 25000           # 100 to 200000
+```
+
+The walk-on before an Arcade Cup or two players' match shows the stadium and its capacity at the
+bottom; the league's matches show them on the game's MATCH UPS screen. Both use the file's names
+with *Edited data*.
 
 ## The command line
 

@@ -48,4 +48,24 @@ bool replace(u8* base, const disc::Image& disc, const std::string& path, std::ve
   return true;
 }
 
+u32 entry(const u8* base, const disc::Image& disc, const std::string& path) {
+  u64 offset;
+  u32 size;
+  if (!disc.find_file(path, &offset, &size)) return 0;
+  return find_entry(base, static_cast<u32>(offset), size);
+}
+
+u32 add(const disc::Image& disc, std::vector<u8> bytes) {
+  const u64 place = (disc.size() + 0x7FFF) & ~u64{0x7FFF};
+  if (place + bytes.size() > 0xFFFFFFFFull) return 0;
+  disc.overlay(place, std::move(bytes));
+  return static_cast<u32>(place);
+}
+
+void point(u8* base, u32 entry, u32 offset, u32 size) {
+  if (!entry) return;
+  ppc::store_be<u32>(base + entry + 4, offset);
+  ppc::store_be<u32>(base + entry + 8, size);
+}
+
 }  // namespace vs4_disc_files

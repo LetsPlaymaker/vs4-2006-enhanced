@@ -17,17 +17,21 @@
 
 #include "app/launcher.h"
 #include "arcade.h"
+#include "boards.h"
 #include "disc/disc.h"
 #include "disc_files.h"
 #include "game_log.h"
 #include "league.h"
 #include "menus.h"
+#include "music.h"
 #include "names.h"
 #include "ppc/memory.h"
 #include "rev_a.h"
 #include "shirts.h"
 #include "teams.h"
+#include "titles.h"
 #include "voices.h"
+#include "vs2002.h"
 #include "ppc_recomp_shared.h"
 
 namespace guest {
@@ -42,7 +46,19 @@ void vs4_set_best_replays(gekko::u8* base, bool best);       // patches.cpp
 void vs4_set_ball_trail(gekko::u8* base, bool on);           // patches.cpp
 void vs4_set_button_hints(gekko::u8* base, bool on);         // patches.cpp
 void vs4_set_com_level(gekko::u8* base, int level);          // patches.cpp
+void vs4_set_com_keeper(gekko::u8* base, int keeper);        // patches.cpp
+void vs4_set_match_clock(gekko::u8* base, int clock);        // patches.cpp
+void vs4_set_substitutions(gekko::u8* base, int subs);       // patches.cpp
+void vs4_set_line_up(gekko::u8* base, int line_up);          // patches.cpp
+void vs4_set_player_switch(gekko::u8* base, int change);     // patches.cpp
+void vs4_set_action_buffer(gekko::u8* base, bool on);         // patches.cpp
+void vs4_set_extra_buttons(gekko::u8* base, bool on);         // patches.cpp
+void vs4_set_squads(gekko::u8* base, int squads);            // patches.cpp
+void vs4_set_offside(gekko::u8* base, bool on);              // patches.cpp
+void vs4_set_draws(gekko::u8* base, int draws);              // patches.cpp
+void vs4_set_stadium(gekko::u8* base, int stadium);          // patches.cpp
 void vs4_test_menu_controls(triforce::Controls& controls);   // patches.cpp
+void vs4_own_buttons(triforce::Controls& controls);   // patches.cpp
 void vs4_patches_state(hw::StateIO& io);                    // patches.cpp
 }
 
@@ -70,7 +86,10 @@ int main(int argc, char** argv) {
   game.dol_sha1 = VS4E_DOL_SHA1;
   game.set_game_log = vs4_log::enable;
   game.test_menu = arcade::test_menu_reboot;
-  game.set_edited_data = vs4_names::set_edited_data;
+  game.set_edited_data = [](gekko::u8* base, const std::string& user_dir, bool on) {
+    vs4_league::set_user_dir(user_dir);  // the SEGA CUP's level kept there (league.h)
+    vs4_names::set_edited_data(base, user_dir, on);
+  };
   game.set_free_play = guest::vs4_set_free_play;
   game.set_camera_distance = guest::vs4_set_camera_distance;
   game.set_ball = guest::vs4_set_ball;
@@ -82,6 +101,17 @@ int main(int argc, char** argv) {
   game.set_ball_trail = guest::vs4_set_ball_trail;
   game.set_button_hints = guest::vs4_set_button_hints;
   game.set_com_level = guest::vs4_set_com_level;
+  game.set_com_keeper = guest::vs4_set_com_keeper;
+  game.set_match_clock = guest::vs4_set_match_clock;
+  game.set_substitutions = guest::vs4_set_substitutions;
+  game.set_line_up = guest::vs4_set_line_up;
+  game.set_player_switch = guest::vs4_set_player_switch;
+  game.set_action_buffer = guest::vs4_set_action_buffer;
+  game.set_extra_buttons = guest::vs4_set_extra_buttons;
+  game.set_squads = guest::vs4_set_squads;
+  game.set_offside = guest::vs4_set_offside;
+  game.set_draws = guest::vs4_set_draws;
+  game.set_stadium = guest::vs4_set_stadium;
   // Save states: taken at the top of the main loop's frame (patches.cpp),
   // with what the hooks keep outside guest memory.
   game.quit_wanted = [](const gekko::u8*) { return vs4_league::quit_wanted(); };
@@ -101,6 +131,7 @@ int main(int argc, char** argv) {
   game.adjust_controls = [](triforce::Controls& c) {
     guest::vs4_test_menu_controls(c);
     swap_league_controls(c);
+    guest::vs4_own_buttons(c);
   };
   // At start-up (and when names on shirts are switched): the new teams'
   // panels and the announcer's calls are made the first time (teams.h,
@@ -112,25 +143,35 @@ int main(int argc, char** argv) {
       vs4_teams::prepare(base, disc);
       vs4_voices::prepare(base, disc);
       vs4_menus::prepare(base, disc);
+      vs4_titles::prepare(base, disc);
     }
     vs4_shirts::set_on(base, disc, on);
   };
-  // The title's and team select's music of the 2005 release, from a Rev A
-  // image beside the game's (rev_a.h): its files laid over this release's.
-  game.set_music_2005 = [](gekko::u8* base, const disc::Image& disc, bool on) {
+  // The music (Settings::music): 2005's title and team select from a Rev A
+  // image beside the game's (rev_a.h), its files laid over this release's;
+  // 2002's from Virtua Striker 2002's image there (music.h).
+  game.set_music = [](gekko::u8* base, const disc::Image& disc, int music) {
     const disc::Image* rev_a = vs4_rev_a::image(disc);
-    if (!rev_a) return false;
-    if (!on) return true;
-    int done = 0;
-    for (const auto& [from, to] : {std::pair<const char*, const char*>{"sound/BGM/title.adx", "sound/BGM/title_2006.adx"},
-                                   {"sound/BGM/select_main.adx", "sound/BGM/select_2006.adx"}}) {
-      std::vector<gekko::u8> bytes;
-      if (rev_a->read_file(from, &bytes) && vs4_disc_files::replace(base, disc, to, std::move(bytes))) ++done;
+    const bool vs2002 = !vs4_vs2002::find_music(disc.path()).empty();
+    if (music == 1 && rev_a) {
+      int done = 0;
+      for (const auto& [from, to] : {std::pair<const char*, const char*>{"sound/BGM/title.adx", "sound/BGM/title_2006.adx"},
+                                     {"sound/BGM/select_main.adx", "sound/BGM/select_2006.adx"}}) {
+        std::vector<gekko::u8> bytes;
+        if (rev_a->read_file(from, &bytes) && vs4_disc_files::replace(base, disc, to, std::move(bytes))) ++done;
+      }
+      std::fprintf(stderr, "[vs4] music of 2005: %d of 2 pieces\n", done);
+    } else if (music == 2 && vs2002) {
+      vs4_music::use_2002(base, disc);
     }
-    std::fprintf(stderr, "[vs4] music of 2005: %d of 2 pieces\n", done);
-    return true;
+    return (rev_a ? 1 : 0) | (vs2002 ? 2 : 0);
   };
-  game.spare_memory = vs4_shirts::kSpareMemory + vs4_teams::kSpareMemory + vs4_menus::kSpareMemory;
+  game.set_half_time_music = [](gekko::u8* base, const disc::Image& disc, int music) {
+    if (music == 1) vs4_music::use_2002_half_time(base, disc);
+  };
+  game.set_ad_boards = vs4_boards::apply;
+  game.spare_memory = vs4_shirts::kSpareMemory + vs4_teams::kSpareMemory + vs4_menus::kSpareMemory +
+                      vs4_menus::kFaceMemory;
   game.presets = true;
   // The uber-shader keeps up with at most 4x at 60 frames a second on a
   // mid-range card (RTX 3060, 4K): "Auto" chooses no more for now.

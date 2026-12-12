@@ -772,6 +772,30 @@ value = 0x2C1C000C  # cmpwi r28, 0xC; was 0xB (rows)
 # The league's markers (league.h): the label loaded for a side (fn_80053A70, the
 # branch for more than one player: "P1"/"P2" when the side's byte +6/+7 is 1, else
 # "COM") is the COM's for a side the COM plays.
+# A runner's arrow (patches.cpp, Run): fn_80033E74 draws a player's marker;
+# one not controlled (+0x1258 -2) gets the game's own smaller arrow, without
+# a label, only when facing the ball within a distance (r0 at 80033FA4) and
+# not while his team's +0x128 is 1 (r0 at 80033FC4). For a player who runs
+# ours, both say yes; and from its place to its arrow (80034328..800345A0) he
+# counts as controlled (r23 1), so the arrow is the controlled players' own,
+# in their colour and size (the game draws none for others in play), while
+# the label and gauge after it stay away.
+[[hook]]
+address = 0x80033FA4
+function = "Vs4RunnerArrowShown"
+
+[[hook]]
+address = 0x80033FC4
+function = "Vs4RunnerArrowTeam"
+
+[[hook]]
+address = 0x80034328
+function = "Vs4RunnerArrowDraw"
+
+[[hook]]
+address = 0x800345A0
+function = "Vs4RunnerArrowDone"
+
 [[hook]]
 address = 0x80053CE0
 function = "Vs4MarkerLabelFirst"
@@ -822,3 +846,125 @@ function = "Vs4TableGoalsFor"
 address = 0x8016166C
 function = "Vs4TableEndText"
 skip = true
+
+# v1.3 main menu with seven entries (league.h): ARCADE CUP, FREE CUP,
+# EXHIBITION, PENALTIES, TOURNAMENT, LEAGUE, QUIT (FREE CUP: shown as SEGA CUP). The start menu's entries (16 bytes each: text,
+# help, a mode or -1, what choosing it calls) are read from a table of seven in
+# our spare memory (vs4_menus::kLeagueText + 0x800 = 0x82180800, league.cpp
+# puts it there) instead of the game's three at 8025AC74: its drawing
+# (fn_800FC88C) draws seven, its update (fn_800FCA54) moves the cursor over seven.
+[[patch]]
+address = 0x800FC8DC
+value = 0x3C608218  # lis r3, 0x8218; was 0x8026
+[[patch]]
+address = 0x800FC8E4
+value = 0x3BE30800  # addi r31, r3, 0x800; was -0x538C
+[[patch]]
+address = 0x800FCA20
+value = 0x281D0007  # cmplwi r29, 7; was 3
+[[patch]]
+address = 0x800FCAC8
+value = 0x28000006  # cmplwi r0, 6; was 2
+[[patch]]
+address = 0x800FCACC
+value = 0x38800006  # li r4, 6; was 2
+[[patch]]
+address = 0x800FCAF0
+value = 0x3C608218  # lis r3, 0x8218
+[[patch]]
+address = 0x800FCAF8
+value = 0x38630800  # addi r3, r3, 0x800
+[[patch]]
+address = 0x800FCB24
+value = 0x3C608218  # lis r3, 0x8218
+[[patch]]
+address = 0x800FCB28
+value = 0x38630800  # addi r3, r3, 0x800
+
+# v1.3 RANDOM in the team choice's COM column (league.h): its sixth row (below
+# LEVEL 4, empty in the game) can be chosen (fn_801BB974's check, rows 1-5
+# before) and has its line in the box beside it (fn_801BB344, the same).
+[[patch]]
+address = 0x801BBBB4
+value = 0x2C050006  # cmpwi r5, 6; was 5
+[[patch]]
+address = 0x801BB5D4
+value = 0x2C050006  # cmpwi r5, 6; was 5
+
+# Complete squads (patches.cpp, Settings::squads): CHANGE PLAYERS' bench cursor
+# (fn_80192A3C, r13-0x2EC) runs over the whole bench, not "mod 5": its stores
+# "sth r8, 0(r22)" and, for the next player when one may not come on,
+# "sth r12, 0(r22)".
+[[hook]]
+address = 0x80192F24
+function = "Vs4BenchCursor"
+
+[[hook]]
+address = 0x80193000
+function = "Vs4BenchCursorNext"
+
+# The line-up screen before the match (patches.cpp, pre_match_line_up): its
+# bench cursor (fn_80193EAC, r13-0x2EC, "mod 5") likewise over the whole
+# bench: "sth r8, 0(r24)" (r12 raw) and "sth r12, 0(r24)" (r17 raw).
+[[hook]]
+address = 0x80194114
+function = "Vs4LineUpBenchCursor"
+
+[[hook]]
+address = 0x801941F0
+function = "Vs4LineUpBenchCursorNext"
+
+# Its starters (state 3, the cursor r13-0x2F0): the game's cursor runs over
+# the suspended players (r13-0x2F8, their count, "lbz r4, 0(r25)") and
+# ENTER takes the cursor's suspended player (its scans' "cmpwi r11, -2" as it
+# is picked, "cmpwi r0, -2" as it is paired, "cmpwi r10, -2" twice as a
+# pairing is cancelled; none found: the first place of the first side). Before the match-up the cursor
+# runs over the eleven starters and ENTER takes the cursor's starter of the
+# cursor's side (patches.cpp: Vs4LineUpStarters, Vs4LineUpStarterPicked/Paired/Cancelled).
+[[hook]]
+address = 0x80194060
+function = "Vs4LineUpStarters"
+
+[[hook]]
+address = 0x80194360
+function = "Vs4LineUpStarterPicked"
+
+[[hook]]
+address = 0x80194548
+function = "Vs4LineUpStarterPaired"
+
+[[hook]]
+address = 0x80194718
+function = "Vs4LineUpStarterCancelled"
+
+# Its rows drawn as the half time's change of players' (fn_80190FE4's r4 2,
+# not the suspension's 1: patches.cpp, Vs4LineUpRows).
+[[hook]]
+address = 0x80193E10
+function = "Vs4LineUpRows"
+
+# Its chart of the starters' places (fn_801981C8 with r8 1, each starter at
+# his +0x10's place, not 3, the database's: patches.cpp, Vs4LineUpChart).
+[[hook]]
+address = 0x80193E64
+function = "Vs4LineUpChart"
+
+[[hook]]
+address = 0x801948C8
+function = "Vs4LineUpStarterCancelled"
+
+# The league's team choice: its grid below TEAM SELECT and above the tables
+# under it, its rows lower when there are many (patches.cpp, Vs4ChoiceGrid*;
+# fn_801BC718: "extsh r27, r0" the headings' row, "bl fn_80189A3C" a cell
+# with r9 its height, "addi r25, r25, 1" after a row's step).
+[[hook]]
+address = 0x801BC744
+function = "Vs4ChoiceGridTop"
+
+[[hook]]
+address = 0x801BC8CC
+function = "Vs4ChoiceGridCell"
+
+[[hook]]
+address = 0x801BC8E8
+function = "Vs4ChoiceGridStep"

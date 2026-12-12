@@ -25,6 +25,15 @@
 # letters). With "Names on shirts" on, it is the name on the back of the
 # shirt (else the surname).
 #
+# Stadiums: a section per stadium, [stadium.<name>] with the names used for
+# "stadium" in settings_vs4.toml (st_read, nou_esperanza, sun_light, grand,
+# rose_brick, velvet_road, square_garden, sky_arena, soleil_arene, century,
+# original_1, original_1_roof, original_2, original_2_roof, original_3,
+# original_3_roof, wuerde_berg, green_park), and in it its name (up to 30
+# characters, the same letters as above) and capacity (100 to 200000).
+# Either can be left out. They show on the walk-on before the match and on
+# the league's MATCH UPS screen.
+#
 # To check a file without starting the game:
 #   vs4-2006-enhanced.exe --check-names names_edited.toml
 #   (or Check the file on the launcher's Names page)
@@ -37,3 +46,7 @@
 # [team.49]
 # 0 = "K.Navas"
 # 9 = { name = "P.Wanchope", shirt = "WANCHOPE" }
+#
+# [stadium.rose_brick]
+# name = "Rose Brick Park"
+# capacity = 25000

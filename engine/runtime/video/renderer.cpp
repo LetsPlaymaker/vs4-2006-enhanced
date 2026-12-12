@@ -195,6 +195,7 @@ Renderer::~Renderer() {
     if (t) SDL_ReleaseGPUTexture(device_, t);
   if (vertex_buffer_) SDL_ReleaseGPUBuffer(device_, vertex_buffer_);
   if (index_buffer_) SDL_ReleaseGPUBuffer(device_, index_buffer_);
+  if (rebind_buffer_) SDL_ReleaseGPUBuffer(device_, rebind_buffer_);
   if (transfer_) SDL_ReleaseGPUTransferBuffer(device_, transfer_);
   poll_reads(true);
   for (SDL_GPUTransferBuffer* b : read_buffers_) SDL_ReleaseGPUTransferBuffer(device_, b);
@@ -289,6 +290,10 @@ bool Renderer::init(SDL_Window* window, u32 scale, std::string* error) {
   msl_ = SDL_GetGPUShaderFormats(device_) == SDL_GPU_SHADERFORMAT_MSL ||
          !(SDL_GetGPUShaderFormats(device_) & (SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXBC));
   dxbc_ = std::string(SDL_GetGPUDeviceDriver(device_)) == "direct3d12";
+  if (dxbc_) {
+    SDL_GPUBufferCreateInfo info{SDL_GPU_BUFFERUSAGE_VERTEX, 256, 0};
+    rebind_buffer_ = SDL_CreateGPUBuffer(device_, &info);
+  }
   free_memory_ = os::free_graphics_memory();
   if (window) {
     if (!SDL_ClaimWindowForGPUDevice(device_, window)) {
@@ -865,7 +870,37 @@ bool Renderer::upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& f) {
   const u32 ibytes = static_cast<u32>(f.indices.size() * sizeof(u32));
   const u32 tbytes = static_cast<u32>(f.texels.size());
   const u32 cbytes = static_cast<u32>(carried_texels_.size());
-  const u32 total = vbytes + ibytes + tbytes + cbytes;
+  // Direct3D 12 copies a texture from a buffer directly only from an offset
+  // that is a multiple of 512, with rows a multiple of 256 bytes apart,
+  // unless the device can do without (D3D12 Options13, which SDL cannot ask
+  // older Windows for); else SDL goes a slower way. There each level is
+  // laid out so after the indices.
+  struct Level {
+    const u8* src;
+    u32 at, w, h, pitch;  // pitch in bytes
+  };
+  const bool align = dxbc_;
+  std::vector<Level> levels;
+  u32 abytes = 0;
+  if (align) {
+    u32 at = vbytes + ibytes;
+    const auto lay_out = [&](const gx::TextureUpload& up, const u8* texels) {
+      const u8* src = texels + up.offset;
+      for (u32 l = 0, w = up.width, h = up.height; l < up.levels; ++l) {
+        at = (at + 511) & ~511u;
+        const u32 pitch = (w * 4 + 255) & ~255u;
+        levels.push_back({src, at, w, h, pitch});
+        at += pitch * h;
+        src += std::size_t{w} * h * 4;
+        w = std::max(1u, w / 2);
+        h = std::max(1u, h / 2);
+      }
+    };
+    for (const gx::TextureUpload& up : carried_uploads_) lay_out(up, carried_texels_.data());
+    for (const gx::TextureUpload& up : f.uploads) lay_out(up, f.texels.data());
+    abytes = at - (vbytes + ibytes);
+  }
+  const u32 total = vbytes + ibytes + (align ? abytes : tbytes + cbytes);
   if (total == 0) return true;
 
   if (total > transfer_capacity_) {
@@ -884,8 +919,13 @@ bool Renderer::upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& f) {
   if (!dst) return false;
   std::memcpy(dst, f.vertices.data(), vbytes);
   std::memcpy(dst + vbytes, f.indices.data(), ibytes);
-  std::memcpy(dst + vbytes + ibytes, f.texels.data(), tbytes);
-  if (cbytes) std::memcpy(dst + vbytes + ibytes + tbytes, carried_texels_.data(), cbytes);
+  if (align) {
+    for (const Level& lv : levels)
+      for (u32 y = 0; y < lv.h; ++y) std::memcpy(dst + lv.at + y * lv.pitch, lv.src + std::size_t{y} * lv.w * 4, lv.w * 4);
+  } else {
+    std::memcpy(dst + vbytes + ibytes, f.texels.data(), tbytes);
+    if (cbytes) std::memcpy(dst + vbytes + ibytes + tbytes, carried_texels_.data(), cbytes);
+  }
   SDL_UnmapGPUTransferBuffer(device_, transfer_);
 
   SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -901,6 +941,7 @@ bool Renderer::upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& f) {
   }
   // Textures carried from frames that could not be drawn first (their
   // texels follow this frame's), then this frame's.
+  std::size_t next_level = 0;
   const auto make_texture = [&](const gx::TextureUpload& up, u32 texels_at) {
     SDL_GPUTexture* tex = pooled_texture(up.width, up.height, up.levels);
     const bool reused = tex != nullptr;
@@ -915,10 +956,18 @@ bool Renderer::upload(SDL_GPUCommandBuffer* cmd, const gx::Frame& f) {
       t.num_levels = up.levels;
       tex = SDL_CreateGPUTexture(device_, &t);
     }
-    if (!tex) return;
+    if (!tex) {
+      if (align) next_level += up.levels;
+      return;
+    }
     u32 offset = texels_at + static_cast<u32>(up.offset);
     for (u32 l = 0, w = up.width, h = up.height; l < up.levels; ++l) {
       SDL_GPUTextureTransferInfo src{transfer_, offset, w, h};
+      if (align) {  // laid out above, in this order
+        const Level& lv = levels[next_level++];
+        src.offset = lv.at;
+        src.pixels_per_row = lv.pitch / 4;
+      }
       SDL_GPUTextureRegion region{};
       region.texture = tex;
       region.mip_level = l;
@@ -961,6 +1010,7 @@ void Renderer::begin_efb(SDL_GPUCommandBuffer* cmd) {
   pass_ = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
   pass_is_efb_ = true;
   bound_pipeline_ = nullptr;
+  bound_vertex_size_ = 0;
   pushed_uniforms_ = ~0u;
   scissor_valid_ = false;
   samplers_bound_ = false;
@@ -1013,6 +1063,12 @@ void Renderer::draw(const gx::Frame& f, const gx::DrawCmd& d) {
   if (pipeline != bound_pipeline_) {
     SDL_BindGPUGraphicsPipeline(pass_, pipeline);
     bound_pipeline_ = pipeline;
+  }
+  if (rebind_buffer_ && vertex_buffer_ && s.pipeline.vertex_size() != bound_vertex_size_) {
+    const SDL_GPUBufferBinding other{rebind_buffer_, 0}, vb{vertex_buffer_, 0};
+    SDL_BindGPUVertexBuffers(pass_, 0, &other, 1);
+    SDL_BindGPUVertexBuffers(pass_, 0, &vb, 1);
+    bound_vertex_size_ = s.pipeline.vertex_size();
   }
   set_scissor(s.scissor[0] * static_cast<int>(scale_), s.scissor[1] * static_cast<int>(scale_),
               s.scissor[2] * static_cast<int>(scale_), s.scissor[3] * static_cast<int>(scale_));
@@ -1450,7 +1506,9 @@ void Renderer::render(const gx::Frame& f, Image* capture_image, bool present_xfb
         }
         copy(cmd, f.copies[c.index]);
         break;
-      case gx::Command::Type::Readback: read_efb(cmd, f.readbacks[c.index]); break;
+      case gx::Command::Type::Readback:
+        read_efb(cmd, f.readbacks[c.index]);
+        break;
     }
   }
   if (efb_dump && !dump_color) take_efb_dump();

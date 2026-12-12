@@ -49,8 +49,22 @@ struct MenuModel {
   bool ball_trail = false;          // the game offers "Ball trail in replays"
   bool button_hints = false;        // the game offers "Button hints"
   bool shirt_names = false;         // the game offers "Names on shirts"
-  bool music_2005 = false;          // the game offers "Music of 2005"
+  bool music_2005 = false;          // the game offers "Music" 2005
+  bool music_2002 = false;          // the game offers "Music" 2002
+  bool ad_boards = false;           // the game offers "Ad boards"
+  bool ad_boards_2005 = false;      // ... and 2005's among them
   bool com_level = false;           // the game offers "COM strength"
+  bool com_keeper = false;          // the game offers "COM goalkeeper"
+  bool match_clock = false;         // the game offers "Match clock"
+  bool substitutions = false;       // the game offers "Substitutions"
+  bool line_up = false;             // the game offers "Line-up before the match"
+  bool player_switch = false;       // the game offers "Player switch"
+  bool action_buffer = false;       // the game offers "Pass ahead"
+  bool extra_buttons = false;       // the game offers "Extra buttons"
+  bool squads = false;              // the game offers "Squads"
+  bool offside = false;             // the game offers "Offside"
+  bool draws = false;               // the game offers "Draws"
+  bool stadium = false;             // the game offers "Stadium"
   bool presets = false;             // the game offers presets (app/presets.h)
   bool link_page = true;            // the cabinet links to others (its page)
   // Live performance information, kept in memory only.
@@ -64,7 +78,7 @@ enum class NoticeKind { Info, Problem };
 
 class Menu final : public video::Overlay {
  public:
-  enum class Page { Game, Video, Sound, Controls, Link, Profiler };
+  enum class Page { Game, Gameplay, Video, Sound, Controls, Link, Profiler };
 
   Menu() = default;
   ~Menu() override;
@@ -142,6 +156,7 @@ class Menu final : public video::Overlay {
   void draw_page(MenuModel& m);
   static bool page_shown(Page page, const MenuModel& m);
   void page_game(MenuModel& m);
+  void page_gameplay(MenuModel& m);
   void page_video(MenuModel& m);
   void page_sound(MenuModel& m);
   void page_controls(MenuModel& m);

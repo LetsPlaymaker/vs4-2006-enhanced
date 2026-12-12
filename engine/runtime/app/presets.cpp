@@ -28,8 +28,21 @@ struct PresetValues {
   bool ball_trail;
   bool button_hints;
   bool shirt_names;
-  bool music_2005;
+  int music;  // Settings::music
+  int half_time_music;
+  int ad_boards;  // Settings::ad_boards
   int com_level;  // Settings::com_level
+  int com_keeper;  // Settings::com_keeper
+  int match_clock;  // Settings::match_clock
+  int substitutions;  // Settings::substitutions
+  int line_up;        // Settings::line_up
+  int player_switch;  // Settings::player_switch
+  bool action_buffer;
+  bool extra_buttons;
+  int squads;         // Settings::squads
+  bool offside;       // Settings::offside
+  int draws;      // Settings::draws
+  int stadium;    // Settings::stadium
   WindowMode window_mode;  // set with full_screen only, not telling presets apart
   bool full_screen;  // set when chosen; not part of telling presets apart (the window can change any time)
 };
@@ -53,8 +66,21 @@ constexpr PresetValues kOriginal = {
     .ball_trail = true,
     .button_hints = true,
     .shirt_names = false,
-    .music_2005 = false,
+    .music = 0,
+    .half_time_music = 0,
+    .ad_boards = 0,
     .com_level = -1,
+    .com_keeper = 0,
+    .match_clock = 0,
+    .substitutions = 0,
+    .line_up = 1,
+    .player_switch = 1,
+    .action_buffer = false,
+    .extra_buttons = false,
+    .squads = 0,
+    .offside = true,
+    .draws = 0,
+    .stadium = -1,
     .window_mode = WindowMode::Borderless,
     .full_screen = false,
 };
@@ -62,8 +88,9 @@ constexpr PresetValues kOriginal = {
 // For a PC: the window's shape (widescreen), the resolution it needs
 // (Game::max_auto_scale), sharp textures, no coins, screens that wait,
 // the player's names, matches twice as long, more of the pitch in view,
-// smaller markers over the players, no button hints at set pieces (the
-// seconds to choose stay), full screen (exclusive: the smoothest). Supersampling stays off until it is
+// smaller markers over the players, every player of a squad on the bench,
+// no button hints at set pieces (the
+// seconds to choose stay), a draw decided by a golden goal and penalties, full screen (exclusive: the smoothest). Supersampling stays off until it is
 // known which graphics cards keep up with it.
 constexpr PresetValues kRecommended = {
     .aspect = AspectRatio::Auto,
@@ -82,8 +109,21 @@ constexpr PresetValues kRecommended = {
     .ball_trail = true,
     .button_hints = false,
     .shirt_names = true,
-    .music_2005 = false,
+    .music = 0,
+    .half_time_music = 0,
+    .ad_boards = 0,
     .com_level = -1,
+    .com_keeper = 0,
+    .match_clock = 1,
+    .substitutions = 0,
+    .line_up = 0,
+    .player_switch = 0,
+    .action_buffer = true,
+    .extra_buttons = true,
+    .squads = 1,
+    .offside = true,
+    .draws = 2,
+    .stadium = -1,
     .window_mode = WindowMode::Fullscreen,
     .full_screen = true,
 };
@@ -116,10 +156,40 @@ bool has(const Settings& s, const PresetValues& v) {
          s.match_length == v.match_length && s.time_of_day == v.time_of_day &&
          s.marker_size == v.marker_size && s.best_replays == v.best_replays &&
          s.ball_trail == v.ball_trail && s.button_hints == v.button_hints &&
-         s.shirt_names == v.shirt_names && s.music_2005 == v.music_2005 && s.com_level == v.com_level;
+         s.shirt_names == v.shirt_names && s.music == v.music && s.half_time_music == v.half_time_music &&
+         s.ad_boards == v.ad_boards && s.com_level == v.com_level && s.com_keeper == v.com_keeper &&
+         s.match_clock == v.match_clock && s.substitutions == v.substitutions &&
+         s.line_up == v.line_up && s.player_switch == v.player_switch && s.action_buffer == v.action_buffer && s.extra_buttons == v.extra_buttons && s.squads == v.squads && s.offside == v.offside &&
+         s.draws == v.draws && s.stadium == v.stadium;
+}
+
+// The settings of what happens on the pitch (the menus' Gameplay page).
+bool has_gameplay(const Settings& s, const PresetValues& v) {
+  return s.player_switch == v.player_switch && s.action_buffer == v.action_buffer && s.extra_buttons == v.extra_buttons &&
+         s.time_limits == v.time_limits && s.offside == v.offside && s.camera_distance == v.camera_distance &&
+         s.marker_size == v.marker_size && s.button_hints == v.button_hints;
 }
 
 }  // namespace
+
+Preset gameplay_of(const Settings& s) {
+  for (Preset p : {Preset::Recommended, Preset::Original})
+    if (has_gameplay(s, *values(p))) return p;
+  return Preset::Custom;
+}
+
+void apply_gameplay(Preset preset, Settings* s) {
+  const PresetValues* v = values(preset);
+  if (!v) return;
+  s->player_switch = v->player_switch;
+  s->action_buffer = v->action_buffer;
+  s->extra_buttons = v->extra_buttons;
+  s->time_limits = v->time_limits;
+  s->offside = v->offside;
+  s->camera_distance = v->camera_distance;
+  s->marker_size = v->marker_size;
+  s->button_hints = v->button_hints;
+}
 
 void apply_preset(Preset preset, Settings* s) {
   const PresetValues* v = values(preset);
@@ -140,8 +210,21 @@ void apply_preset(Preset preset, Settings* s) {
   s->ball_trail = v->ball_trail;
   s->button_hints = v->button_hints;
   s->shirt_names = v->shirt_names;
-  s->music_2005 = v->music_2005;
+  s->music = v->music;
+  s->half_time_music = v->half_time_music;
+  s->ad_boards = v->ad_boards;
   s->com_level = v->com_level;
+  s->com_keeper = v->com_keeper;
+  s->match_clock = v->match_clock;
+  s->substitutions = v->substitutions;
+  s->line_up = v->line_up;
+  s->player_switch = v->player_switch;
+  s->action_buffer = v->action_buffer;
+  s->extra_buttons = v->extra_buttons;
+  s->squads = v->squads;
+  s->offside = v->offside;
+  s->draws = v->draws;
+  s->stadium = v->stadium;
   s->fullscreen = v->full_screen;
   if (v->full_screen) s->window_mode = v->window_mode;  // a window keeps the player's
 }
