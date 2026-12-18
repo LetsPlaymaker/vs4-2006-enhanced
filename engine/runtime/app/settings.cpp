@@ -163,6 +163,13 @@ bool read_settings(const std::string& text, const std::string& path, Settings* s
     else warn("unknown goal_replay \"" + *replay + "\" (original or best)");
   }
   s.ball_trail = game["ball_trail"].value_or(s.ball_trail);
+  s.replay_videos = game["replay_videos"].value_or(s.replay_videos);
+  s.hud_names = game["show_names"].value_or(s.hud_names);
+  s.hud_tactics = game["show_tactics"].value_or(s.hud_tactics);
+  s.hud_radar = game["show_radar"].value_or(s.hud_radar);
+  s.hud_scoreboard = game["show_scoreboard"].value_or(s.hud_scoreboard);
+  s.hud_markers = game["show_markers"].value_or(s.hud_markers);
+  s.hud_gauge = game["show_gauge"].value_or(s.hud_gauge);
   if (const auto hints = game["button_hints"].value<std::string>()) {
     if (*hints == "on" || *hints == "off") s.button_hints = *hints == "on";
     else warn("unknown button_hints \"" + *hints + "\" (on or off)");
@@ -355,7 +362,7 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
       << s.camera_distance / 100 << "." << (s.camera_distance % 100 < 10 ? "0" : "") << s.camera_distance % 100
       << "\n"
          "# Virtua Striker 4: the matches' ball: \"original\" (the game's choice), \"teamgeist\", \"f50\",\n"
-         "# \"telstar\", \"pelias2\", \"pelias\", \"fevernova\" or \"roteiro\".\n"
+         "# \"telstar\", \"telstar_inv\" (white with black spots), \"pelias2\", \"pelias\", \"fevernova\" or \"roteiro\".\n"
          "ball = \""
       << kBalls[std::clamp(s.ball, 0, kBallCount - 1)]
       << "\"\n"
@@ -384,6 +391,25 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
          "# Virtua Striker 4: the ball's trail in the replay of the day's best goal (true: as the game draws it).\n"
          "ball_trail = "
       << (s.ball_trail ? "true" : "false") << "\n"
+         "# Virtua Striker 4: replays' videos (true: while a replay plays, D-pad down or the cursor key down\n"
+         "# saves it as an MP4 in the videos folder, with its sound).\n"
+         "replay_videos = "
+      << (s.replay_videos ? "true" : "false") << "\n"
+         "# Virtua Striker 4: the match display's parts (true: shown, as the game has them): the players'\n"
+         "# names along the foot, the tactics and formations, the radar, the scoreboard (score and clock).\n"
+         "show_names = "
+      << (s.hud_names ? "true" : "false") << "\n"
+         "show_tactics = "
+      << (s.hud_tactics ? "true" : "false") << "\n"
+         "show_radar = "
+      << (s.hud_radar ? "true" : "false") << "\n"
+         "show_scoreboard = "
+      << (s.hud_scoreboard ? "true" : "false") << "\n"
+         "# ... the markers over the players (P1, P2, COM), the power gauge over a name (a kick's power).\n"
+         "show_markers = "
+      << (s.hud_markers ? "true" : "false") << "\n"
+         "show_gauge = "
+      << (s.hud_gauge ? "true" : "false") << "\n"
          "# Virtua Striker 4: the panel showing which button does what at a set piece: \"on\" or \"off\"\n"
          "# (the seconds to choose stay).\n"
          "button_hints = "
@@ -442,15 +468,15 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
            "# (every player of the team's squad on the bench). From the next match.\n"
            "squads = \""
         << kSquads[std::clamp(s.squads, 0, 1)] << "\"\n"
+        << "# Virtua Striker 4: the buttons the cabinet does not have (Switch player, with Short pass a one-two; Y: through pass, Keeper out) work\n"
+           "# (true) or do nothing (false).\n"
+           "extra_buttons = "
+        << (s.extra_buttons ? "true" : "false") << "\n"
         << "# Virtua Striker 4: the offside rule: true (as the game has it) or false (never called).\n"
            "offside = "
         << (s.offside ? "true" : "false") << "\n"
         << "# Virtua Striker 4: a match drawn at the end, against the COM and for two players (not in the\n"
            "# league): \"original\" (as the test menu sets it; a new cabinet: a draw), \"penalties\" (a penalty\n"
-        << "# Virtua Striker 4: the buttons the cabinet does not have (Switch player, with Short pass a one-two; Y: through pass, Keeper out) work\n"
-           "# (true) or do nothing (false).\n"
-           "extra_buttons = "
-        << (s.extra_buttons ? "true" : "false") << "\n"
            "# shoot-out) or \"golden_goal\" (extra time, two halves of a third of a half, the first goal\n"
            "# winning, then penalties).\n"
            "draws = \""

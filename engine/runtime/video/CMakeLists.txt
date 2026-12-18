@@ -118,7 +118,7 @@ vs4e_shader(blit.frag blit_frag kBlitFrag)
 vs4e_shader(present.frag present_frag kPresentFrag)
 vs4e_shader(sample.frag sample_frag kSampleFrag)
 
-add_library(vs4e_video STATIC renderer.cpp png.cpp tev_config.cpp d3d.cpp ${shader_headers} ${shader_sources})
+add_library(vs4e_video STATIC renderer.cpp png.cpp tev_config.cpp d3d.cpp recorder.cpp ${shader_headers} ${shader_sources})
 target_include_directories(vs4e_video PRIVATE ${shader_out})
 if(VS4E_METAL_SHADERS)
   target_compile_definitions(vs4e_video PRIVATE VS4E_METAL_SHADERS)
@@ -129,3 +129,7 @@ endif()
 target_link_libraries(vs4e_video
   PUBLIC vs4e_machine SDL3::SDL3
   PRIVATE vs4e_warnings)
+if(WIN32)
+  # The replays' videos (recorder.cpp): Media Foundation's encoders.
+  target_link_libraries(vs4e_video PRIVATE mfplat mfreadwrite mfuuid ole32)
+endif()

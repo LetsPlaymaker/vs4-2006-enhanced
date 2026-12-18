@@ -1,5 +1,153 @@
 # Changes
 
+## 1.4
+
+### New
+
+- **Replays as videos**: while a replay plays (a goal's, a chance's, the highlights after the final
+  whistle, the instant replay), **D-pad down** (the cursor key down) saves it as a video with its
+  sound: the whole replay, from its start to its end, an MP4 (1080p, H.264 and AAC, Windows' own
+  encoders) in the user folder's `videos`; a bar along the foot shows the key. Setting *Replay
+  videos* (on).
+- **The match display's parts on or off**: Player names, Tactics (and formations), Radar,
+  Scoreboard (score and clock), Player markers (P1, P2, COM, the bar beside them) and the Power
+  gauge over a name (a pass's, a cross's, a shot's power), each in the settings and in a match's
+  Settings, at once: the picture behind the menu shows it, the paused match stays where it was.
+- **A match's options menu**: in a match (kick-off to the final whistle) the pause control
+  (**Back/Share/View**, **P**) opens the menu, and so does a person's **Start** (Enter for player 1):
+  **Resume**, **Substitutions** (the CHANGE PLAYERS screen at the next stoppage, as Start was in
+  1.3; set, it reads *Substitutions: cancel*), **Instant replay**, **Save state**, **Abandon
+  match**, **Settings** (what takes at once: the camera distance and the match display's parts) and
+  **Quit VS4 v.2006**. The other
+  settings and the test menu only outside a match (or F2): they take at the next match or start.
+  The left stick moves through the menu as the d-pad does. The game stands still while it is open. Outside a match the pause control pauses as
+  before (Pause + Y: save state). In the walk-on before the kick-off Start still asks for the
+  change before the kick-off. When a person's player is sent off (a red card or a second
+  yellow), the CHANGE PLAYERS screen comes by itself before the free kick or penalty, the
+  player already shown sent off (as after the kick he is).
+- **Instant replay**: the last 30 seconds as the game's own replay (its REPLAY lettering; it
+  begins up to 30 seconds before the menu was opened), from the options menu, in play and at a
+  stoppage (not in a goal's replay, the half time or CHANGE PLAYERS). It begins with the match's
+  own camera, as you were playing; X goes on to the game's replay camera, then five more. A bar
+  along the foot shows the controls. Gamepad: LT / RT (held) play it backwards / on twice as
+  fast (the players' movements stay smooth), the right stick turns the view round the ball (left,
+  right: all the way round, the stands on every side) and brings it nearer or farther (up, down;
+  the players' shadows stay however near),
+  whatever the camera (X sets it back), LB and RB a frame back / on (and stop), A stops
+  and goes on, Y takes a screenshot (as F12; also paused); Start or Back returns to the match at
+  the very moment it was left (no kick-off).
+  No commentary in it. At its start and end the picture stands; it ends only when you leave it.
+  The keyboard: the lever (on: twice as fast), Switch / Dash a frame, Short pass stop, Long pass
+  camera, Start or P back. Your save state is not touched.
+- **Abandon match**: from the options menu, after a question. Against the COM the match counts as
+  lost 0:3 (the league's table, the tournament's and cups' brackets go on from there); two players,
+  or the COM against the COM: not counted (the league plays the same match again, the
+  competition stays where it was). Not in the title's demo.
+- **Suspensions**: a player of a person's team sent off is suspended: a red card for 2 matches, a
+  second yellow for 1 (yellow cards are not added up over matches). In the league, tournament and
+  both cups. A suspended player sits dimmed on the bench (he can't come on); was he in your
+  starting eleven, a bench player takes his place, one of his position first. A match served is
+  counted at the walk-on; a match quit without counting is not served. The suspensions end when
+  the competition does (the main menu) and are kept in a save state. The COM's teams have none.
+- **High through pass**: with the ball, **LB/L1 held + Y/Triangle** (keyboard: Switch player + Through
+  pass): the game's lofted pass, rising at 25 degrees, sails down into the teammate's run (a few
+  steps before he meets it). Y held sends him running first, as with the low one. With the
+  *Extra buttons* setting on.
+- **Each player's overall** on the line-ups (LINE UP before the match, CHANGE PLAYERS, the half
+  time's), right of his strong foot: 10 to 99, the mean of his ability values in the game's own
+  data times 11 (a goalkeeper's: his three goalkeeping values), green from 80, red under 60. A
+  player's cards stand right after his name now (they were where the overall is).
+- **A new ball, Telstar (Inv.)**: the Telstar with its colours turned round (white with black
+  patches), in the settings' *Ball*.
+- **Skipping a replay, the cheers or the highlights** works for any person playing in every mode
+  (it was the league only): a COM goal's replay could not be skipped in the SEGA Cup.
+- **Performance diagnostics in `user/log.txt`**: the `[perf]` lines name what was on the screen
+  (play, a corner, a goal's replay, CHANGE PLAYERS, the menus), and every 10 minutes a summary
+  says how many frames came on time, which scenes lost frames, how fast the processor ran then
+  and how busy the machine was. For reports of stutter.
+
+### Changed
+
+- **Penalties without the tactics boards**: at a penalty and in the shoot-out the match display
+  leaves out both sides' tactics rows (names and radar stay).
+- **A newer press counts**: with a long pass chosen but not yet kicked, a press of another pass or
+  shot button (or Y) takes its place at once (it was lost while the first waited).
+- **Matchups**: the announcer's matchups call ends when you click on.
+- **Controls, the button layouts** (FIFA style, PES style, Custom for each player) now lay out the
+  whole pad as the two games do. *FIFA style* (the default): A pass, X long pass, B shoot, Y through
+  pass, LB switch player (LB + pass: one-two, LB + Y: lofted through pass), **RT dash** (it was RB),
+  the d-pad tactics. *PES style*: A pass, B long pass, X shoot, Y through pass, LB switch player,
+  RB dash. Choosing one sets all of that player's buttons; change any of them and it reads Custom
+  (before, only the passes and the shot counted: a player bound all anew with the passes where
+  they were still read *FIFA style*). A controls file from 1.3 has RB for dash and so reads Custom:
+  choose a layout to take it. **A button or key is on one of a player's controls only**: chosen for
+  another, it is taken from the one it was on (a notice says so). A file with a button on two (both
+  acted at once) has that player's controls set anew on starting: the pad's PES style, the keyboard's
+  and other controllers' defaults. And a pad's buttons are named as it prints them (A or Cross, LB or L1, RT or R2,
+  D-pad up, Left stick L/R) instead of SDL's names ("rightshoulder", "leftx"). The page says what
+  the extra buttons do together. In the instant replay a gamepad's
+  LB / RB step a frame back / on whatever they are bound to (dash on RT winds it on, no step).
+- **Through pass softer**: the low through pass (Y, and the one-two's return) comes into the
+  runner's stride a little slower than his sprint (it ran away from him before), at most 0.38 a
+  frame (0.5) and at most 18 units ahead of him (24).
+- **Through pass held, offside**: the teammate sent running (Y held, or the one-two's passer) stops
+  a step or two past the offside line (the other side's last but one player, the ball or the
+  halfway line) instead of running on; the game's players take him back. With *Offside* off he
+  runs on.
+- **The goals' list at the kick-off** (the score and the scorers at the foot), and the scorer's
+  line in a goal's replay (*REPLAY Goal!!*): his name without his position before it ("FW").
+- **Through pass, the arrow**: only a teammate sent running by Y held (or a one-two) has the
+  arrow over his head. A pass tapped still sends its receiver after the ball, without one (it
+  came with every through pass). Y counts as held after a quarter of a second (a sixth before).
+- **Extra time**: the announcer no longer calls "Half time" in the break before extra time or
+  between its halves (only at the real half time).
+- **Short through pass to a standing teammate** faster: it reaches him still rolling (about 0.13
+  a frame, as to a runner). Before, its pace went by the way alone, and a short one starved on
+  its way (8 units: about a second and a half).
+
+### Fixed in 1.4
+
+- **The red card's symbol on CHANGE PLAYERS**: a player sent off stood there greyed but without
+  his card.
+- **The tournament's bracket**: the 15 added countries showed Latvia's flag, and a slot could turn
+  grey.
+- **A long pass chosen while dribbling** never came: each touch of the ball started its count again.
+- **Your goalkeeper's pass lost**: a pass pressed while a teammate's ball still rolled to him ran
+  out before it came, and he only took the ball in. It is pressed again for him now, as for the
+  outfield players, until he has it.
+- **A steady beep instead of the sound**, now and then after leaving the instant replay or the
+  pause menu: a state taken while the sound processor was still mixing lacked its "done" message; put
+  back, the game waited for it for good and the last few milliseconds of sound played on and on.
+- **A long pass after a won tackle**: with a turbo button (or quick presses) each press of the slide
+  chose the long pass anew, and the game played it as soon as the ball was won. The press from the
+  tackle is now dropped as the ball is won; Long pass, Short pass and Shoot then count again once
+  let go for a moment (at most three quarters of a second later). In a duel, with the other side
+  at the ball again, every press counts at once.
+- **Through pass to a one-two's runner far too short**: a teammate near the passer but sent running
+  (a one-two, Y held) was led only a few units, the ball died behind him. He is now led on along his
+  run, up to its end.
+- **A short crackle in the sound** as a state was taken or put back (opening and leaving the instant
+  replay, a save state): the machine's clock was meant to stand still meanwhile, but the launcher's
+  pause handling let it run on, and the game's sound repeated a few milliseconds. The machine now
+  holds its clock itself.
+- **Passes and shots pressed a moment too early were lost**: the game gives a pass, long pass or
+  shot only a short count (10 to 30 frames) to begin the kick; a player still taking in the ball
+  coming to him, or with his dribble's ball a step ahead, let it run out and only took the ball
+  (an old weakness of the game's). Now, with *Pass ahead* on, the press is made again for him at once,
+  for up to a second and a half after the first, while his side has the ball near him: he plays
+  it as soon as he has it. A through pass given so too.
+- **Y / Triangle pressed while the ball was still on its way to you** (a teammate's pass) did
+  nothing: your player took the ball in, turned and often lost it. Now it is kept for up to a
+  second and a half and becomes the through pass as he has the ball.
+- *Extra buttons* changed in the in-game menu took effect only after a restart (unless *Pass
+  ahead* was changed with it), and in `settings_vs4.toml` its comment stood inside the one of
+  *draws*. Both since 1.3.
+- Y / Triangle (Through pass) did nothing, however often pressed, with your goalkeeper's ball (in
+  his hands or at his feet) and at your set pieces (throw-in, goal kick, corner, free kick): a goal
+  kick waited on. There it is now the game's Short pass (with LB / L1 held its Long pass): the
+  throw, kick or pass. Since 1.3.
+
+
 ## 1.3 (2026-12-12)
 
 ### New

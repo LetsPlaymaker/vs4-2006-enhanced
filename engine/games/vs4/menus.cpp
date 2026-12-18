@@ -405,4 +405,24 @@ bool heading(const u8* base) {
   return y < g_top_before + 2.0f;
 }
 
+// The game's flags there are its layout's frames by team number (fn_8017D4C8:
+// the slot's display, fn_8011BA1C, frame = team), 0-63: a new team's number
+// (72 on) is past the last frame, which shows Latvia's. Its flag from the
+// atlas over it, in the same place (measured: the cell's flag 18x12 at x 56
+// and 421, y 98 + 38 a row; the slots in the bracket's order, cup record
+// +5 the order, +0x2D the teams).
+void bracket_flags(::ppc::Context& ctx, u8* base) {
+  const u32 cup = ppc::load_be<u32>(base + kR13 - 0x7FB0);
+  if (!cup || !g_flags.ok) return;
+  for (u32 slot = 0; slot < 16; ++slot) {
+    const int at = static_cast<gekko::s8>(base[cup + 5 + slot]);
+    if (at < 0 || at >= 16) continue;
+    const int team = static_cast<gekko::s8>(base[cup + 0x2D + static_cast<u32>(at)]);
+    if (team < 72) continue;
+    const vs4_panels::Cell c = vs4_panels::atlas_cell(64 + (team - 72));
+    const float x = slot < 8 ? 55.0f : 420.0f, y = 96.0f + 38.0f * static_cast<float>(slot % 8);
+    queue(ctx, base, g_flags, x, y, x + 20, y + 16, 0.05f, c.u0, c.v0, c.u1, c.v1);
+  }
+}
+
 }  // namespace vs4_menus

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/profiler.h"
@@ -47,6 +48,8 @@ struct MenuModel {
   bool marker_size = false;         // the game offers "Player markers size"
   bool best_replays = false;        // the game offers "Goal replay"
   bool ball_trail = false;          // the game offers "Ball trail in replays"
+  bool replay_videos = false;       // the game offers the replays' videos
+  bool hud = false;                 // the game offers the match display's parts (names, tactics, radar, scoreboard)
   bool button_hints = false;        // the game offers "Button hints"
   bool shirt_names = false;         // the game offers "Names on shirts"
   bool music_2005 = false;          // the game offers "Music" 2005
@@ -67,6 +70,12 @@ struct MenuModel {
   bool stadium = false;             // the game offers "Stadium"
   bool presets = false;             // the game offers presets (app/presets.h)
   bool link_page = true;            // the cabinet links to others (its page)
+  // The card's options of a match (Game::match_options), while one is played.
+  bool match = false;
+  bool can_change_players = false, change_wished = false, can_replay = false;
+  std::function<void()> change_players, instant_replay, quit_match;
+  // "Save state" on the card (null: the game has none).
+  std::function<void()> save_state;
   // Live performance information, kept in memory only.
   Profiler::LiveStats profile;
   bool overlay = false;
@@ -110,6 +119,15 @@ class Menu final : public video::Overlay {
   // Under the prompt, a bar filled to `fraction` (0-1; below 0: none).
   void set_progress(float fraction) { progress_ = fraction; }
 
+  // A bar along the picture's foot while the menu is closed (empty: none):
+  // pairs of a control and what it does (the instant replay's). `compact`:
+  // a small plate at the bottom left instead, only as wide as its pairs
+  // (an automatic replay's save key); a pair with no control is text alone.
+  void set_hint_bar(std::vector<std::pair<std::string, std::string>> hints, bool compact = false) {
+    hint_bar_ = std::move(hints);
+    hint_compact_ = compact;
+  }
+
   // Shows the live profiler overlay over the game while the menu is closed.
   void set_profiler_overlay(bool on) { overlay_ = on; }
 
@@ -125,6 +143,7 @@ class Menu final : public video::Overlay {
   // with the settings' pages where it wants them, and the frame ends (with
   // the menu's confirmations). Events go to ImGui (ImGui_ImplSDL3_ProcessEvent).
   void begin_frame();
+  void stick_as_arrows();
   void draw_settings_page(Page page, MenuModel& model);
   void end_frame(MenuModel& model);
 
@@ -134,9 +153,9 @@ class Menu final : public video::Overlay {
 
  private:
   using Clock = std::chrono::steady_clock;
-  enum class Screen { Card, Settings };
+  enum class Screen { Card, Settings, MatchSettings };
   static constexpr int kPageCount = 7;
-  enum class Confirm { None, Quit, TestMenu, RestoreDefaults };
+  enum class Confirm { None, Quit, QuitMatch, TestMenu, RestoreDefaults };
   struct Notice {
     std::string text;
     NoticeKind kind;
@@ -152,6 +171,8 @@ class Menu final : public video::Overlay {
   void take_focus();  // the last widget drawn gets the focus, if one is due
   void draw_scrims(float alpha);
   void draw_card(MenuModel& m);
+  void draw_match_settings(MenuModel& m);
+  void hud_rows(Settings& s);
   void draw_settings(MenuModel& m);
   void draw_page(MenuModel& m);
   static bool page_shown(Page page, const MenuModel& m);
@@ -166,7 +187,7 @@ class Menu final : public video::Overlay {
   void draw_hints(bool pages);
   void draw_paused(MenuModel& m);
   void draw_profiler_overlay(MenuModel& m);
-  void draw_notices();
+  void draw_notices(float lift = 0);  // lift: above the foot's hint bar
 
 
   SDL_Window* window_ = nullptr;
@@ -178,6 +199,9 @@ class Menu final : public video::Overlay {
   std::string prompt_, prompt_answers_;
   float progress_ = -1;  // under the prompt: a bar (0-1), or none (below 0)
   void draw_prompt();
+  float draw_hint_bar();  // how high it reaches from the foot
+  std::vector<std::pair<std::string, std::string>> hint_bar_;
+  bool hint_compact_ = false;
   bool overlay_ = false;  // the live profiler overlay, while the menu is closed
   bool focus_window_ = false;  // focus the screen's window on its next frame
   bool focus_item_ = false;    // focus the screen's first widget on its next frame
@@ -187,6 +211,7 @@ class Menu final : public video::Overlay {
   bool popup_was_open_ = false;  // a drop-down list was open last frame (Esc closes it, not the screen)
   bool pad_block_ = false;     // gamepad navigation is off (a capture)
   bool was_capturing_ = false; // an input was being chosen last frame
+  int stick_dir_ = 0;          // the left stick held up (-1) or down (1): stick_as_arrows
   float scale_ = 0.0f;         // UI scale in use
   float open_t_ = 0.0f;        // the fade-in, 0 to 1
   Screen screen_ = Screen::Card;

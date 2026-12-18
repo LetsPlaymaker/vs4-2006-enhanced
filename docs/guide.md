@@ -81,6 +81,22 @@ and **Sonic** Sonic Team's, Sonic's and Phantasy Star Online's. From the next st
 **Camera distance** (1.00 to 2.00) shows more of the pitch: the match's side camera stays where
 the game puts it and its view widens. Set pieces and replays keep the game's view.
 
+**Player names**, **Tactics**, **Radar**, **Scoreboard**: the match display's parts, each on or off
+(at once, also from a match's Settings): the names of the players on the ball along the foot
+(with their positions), each side's tactics and formations, the little pitch with all the
+players, and the score and clock at the top. **Player markers**: P1, P2 and COM over the players
+with the bar beside them (and the arrows at the picture's edge); **Power gauge**: the bar over a
+player's name while a pass's, a cross's or a shot's button is held (L.PASS, SHOOT, ...). Replays
+keep their own display.
+
+**Replay videos**: while a replay plays - a goal's, a chance's, the highlights after the final
+whistle, or the instant replay - **D-pad down** (on the keyboard the cursor key down) saves it as a
+video with its sound, from the replay's start to its end (the instant replay: from when you open it
+to when you leave it, as you watched it). A bar along the foot shows the key while a replay plays. It is written when the replay ends: an MP4 (1920x1080,
+H.264 and AAC, made with Windows' own encoders) in the user folder's `videos`, named
+`replay_<date>_<time>.mp4` (`instant_replay_...`). Off: no video is made (each replay's costs a
+little: the picture read back and encoded while it plays).
+
 **Ball trail in replays**: the game draws the ball's coloured trail in the replay of the day's best
 goal; *Off* leaves it out (and its sound), the replay stays the same.
 
@@ -116,6 +132,10 @@ as your last one ended (formation and starters). In the Arcade Cup and SEGA Cup,
 for the first match only; after a match the bracket comes first, then the line-up. With *Time limits* off it waits for you, else 30 seconds. The setting *Line-up before
 the match* (Game page): *Auto* shows it; *With Start* does not, and Start during the walk-on opens
 the half time's CHANGE PLAYERS instead (PRESS START TO SWITCH PLAYERS at the bottom).
+
+**Overall**: every line-up (LINE UP, CHANGE PLAYERS) shows each player's overall right of his
+strong foot (R/L): 10 to 99, the mean of his ability values in the game's data times 11 (a
+goalkeeper's: his goalkeeping values); green from 80, red under 60. His cards follow his name.
 
 **Squads**: *Complete* puts every player of a team's squad on the bench (most teams have 29
 players, so 18 substitutes; Japan has 16), the COM's too. CHANGE PLAYERS shows five substitutes at a
@@ -309,14 +329,18 @@ league, a **shot** goes back to the main menu.
 | Coin | 5 or C | |
 
 Gamepad (of the controllers in use, the one connected first is player 1, the next player 2): left stick = lever, A/Cross short pass,
-X/Square long pass, B/Circle shoot, RB/R1 dash, d-pad left / up / right
+X/Square long pass, B/Circle shoot, RT/R2 dash, d-pad left / up / right
 tactics up / middle / down (in LINE UP and CHANGE PLAYERS the d-pad moves the cursor), Start/Options start.
+That is *FIFA style*; *PES style* (Controls, Gamepad: each player's button layout) has B/Circle long
+pass, X/Square shoot and RB/R1 dash, the rest the same. Choosing a layout sets all of that player's
+buttons; change any and it reads *Custom*. A button is on one of a player's controls only: chosen for another, it is taken from the one it was on.
 The extra buttons (Gameplay page): LB/L1 switch player (held with Short pass: a one-two), Y/Triangle
-with the ball a through pass (held: the teammate runs first, the ball goes when you let go),
-Y/Triangle held without the ball: your goalkeeper comes out.
+with the ball a through pass (held: the teammate runs first, an arrow over his head, the ball goes
+when you let go; a step or two past the offside line he stops running on; with LB/L1 held a high
+one, sailing into his run), Y/Triangle held without the ball: your goalkeeper comes out.
 
 This program's own: **Esc** (or the PS/Guide button, or Back+Start together) opens the menu; **P** or
-**Back/Share/View** pauses; the coin on a gamepad is a click on the touchpad (PlayStation) or the Share/Capture
+**Back/Share/View** pauses (in a match: opens the match's options, below); the coin on a gamepad is a click on the touchpad (PlayStation) or the Share/Capture
 button (Xbox Series, Switch). Each coin makes the game's coin sound, a short click.
 F11 or Alt+Enter: full screen. F12: screenshot. F2: the cabinet's test menu.
 
@@ -325,6 +349,44 @@ wherever you are (menus, league table, a match). "State saved" confirms it, and 
 **Quit the game?**: Y quits, any other button goes back to the game. When the game starts next,
 it asks **Resume save state?**: Y resumes it, any other button starts the game as usual and
 deletes the save state. There is one save state; a new one replaces it.
+
+**In a match** (kick-off to the final whistle) **P** or **Back/Share/View**, and a person's **Start**,
+open the match's options, the game standing still:
+
+- **Resume**.
+- **Substitutions**: the CHANGE PLAYERS screen at the next stoppage (again: *Substitutions:
+  cancel*). In the walk-on before the kick-off Start still asks for it at once. When one of your
+  players is sent off (red, or a second yellow), CHANGE PLAYERS comes by itself before the free
+  kick or penalty, the player already shown sent off (he can still swap places).
+- **Instant replay**: the last 30 seconds again, from their start, seen first with the match's
+  own camera. LT / RT held (keyboard: the lever left / right): backwards / on twice as fast; the
+  right stick left / right turns the view round the ball (all the way round), up / down
+  brings it nearer / farther; LB/RB (keyboard: Switch / Dash): a frame back / on; A (Short pass): stop and
+  go on; X (Long pass): the next camera (the game's replay camera, then five more; the view as
+  that camera has it again); Y (Keeper out, or F12): a screenshot of the picture as it stands (in
+  the screenshots folder beside the settings); D-pad down (cursor down): the replay saved as a
+  video as you leave it (see Replay videos); Start, Back or P: back to the match, at the very
+  moment you left it.
+  A bar along the foot of the picture shows these. Not in a goal's replay, the half time or
+  CHANGE PLAYERS (greyed).
+- **Save state**: as above; "State saved", and the match goes on.
+- **Abandon match**: after a question, the match ends. Against the COM it counts as lost 0:3; between
+  two players, or the COM against the COM, it isn't counted (the competition stays where it was,
+  the league plays that match again).
+- **Settings**: what takes at once - **Camera distance** (as on the Gameplay page) and the match
+  display's parts: **Player names**, **Tactics**, **Radar**, **Scoreboard**, **Player markers**,
+  **Power gauge** (each on or off; the picture behind the menu shows it at once, the match stays
+  where it was).
+- **Quit VS4 v.2006**.
+
+The other settings (they take at the next match or start) and the test menu are on the menu
+outside a match, or F2. The left stick moves through the menu as the d-pad does.
+
+**Suspensions**: in the league, tournament and the cups, a player of a person's team who is sent
+off misses the next matches: after a red card 2, after a second yellow 1 (yellow cards are not
+added up). He sits dimmed on the bench and can't come on; was he in your starting eleven, a bench
+player takes his place (one of his position first). A match quit without counting doesn't count
+as served. Back in the main menu, all suspensions end. The COM's teams have none.
 
 **The test menu** goes by the cabinet's buttons: **Service** (F1) moves to the next item, **Test** (F2)
 chooses it. While it is open, the lever up and down (arrows, stick) move up and down, and a short pass
@@ -420,7 +482,7 @@ on the Deck and can be deleted.
 ### Good to know
 
 - **Controls**: the Deck's own buttons are a gamepad (see [Controls](#controls-defaults)): the left
-  stick is the lever, A short pass, X long pass, B shoot, Y or R1 dash. The Steam button
+  stick is the lever, A short pass, X long pass, B shoot, Y through pass, LB switch player, R2 dash. The Steam button
   belongs to Steam: open the game's menu with **View + Menu** together (Back+Start).
 - **Refresh rate**: keep the Deck at 60 Hz (Quick Access > Performance) without a frame limit
   below 60 and without a lowered TDP. An OLED Deck at 90 Hz gets the advice to set 60 Hz.

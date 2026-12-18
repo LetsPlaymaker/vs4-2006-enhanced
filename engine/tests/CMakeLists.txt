@@ -111,6 +111,11 @@ target_include_directories(test_performance PRIVATE ../runtime)
 target_link_libraries(test_performance PRIVATE gekko_isa doctest vs4e_warnings)
 add_test(NAME performance COMMAND test_performance)
 
+add_executable(test_play_log test_play_log.cpp ../runtime/app/benchmark.cpp)
+target_include_directories(test_play_log PRIVATE ../runtime)
+target_link_libraries(test_play_log PRIVATE vs4e_machine doctest vs4e_warnings)
+add_test(NAME play_log COMMAND test_play_log)
+
 if(TARGET vs4e_input)
   add_executable(test_controls test_controls.cpp)
   target_link_libraries(test_controls PRIVATE vs4e_input doctest vs4e_warnings)

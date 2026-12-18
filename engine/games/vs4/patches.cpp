@@ -8,12 +8,21 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <iterator>
+#include <thread>
+#include <type_traits>
 #include <random>
 #include <optional>
 #include <vector>
 #include <map>
 #include <utility>
 
+#include "balls.h"
 #include "league.h"
 #include "menus.h"
 #include "music.h"
@@ -22,6 +31,8 @@
 #include "teams.h"
 #include "titles.h"
 #include "os/reboot.h"
+#include "os/utf8.h"
+#include "app/launcher.h"
 #include "save_states.h"
 #include "ppc/memory.h"
 #include "triforce/io_ports.h"
@@ -245,7 +256,14 @@ void vs4_set_camera_distance(gekko::u8*, int percent) {
   g_camera_distance.store(static_cast<float>(percent) / 100.0f, std::memory_order_relaxed);
 }
 
-void vs4_set_ball(gekko::u8*, int ball) { g_ball.store(ball - 1, std::memory_order_relaxed); }
+// Settings::ball (kBalls' order: original, teamgeist, f50, telstar,
+// telstar_inv, pelias2, ...) to the game's index; Telstar (Inv.) is the
+// game's Telstar with its sheet turned (balls.h).
+void vs4_set_ball(gekko::u8* base, int ball) {
+  constexpr int kTelstarInv = 4;
+  g_ball.store(ball <= 0 ? -1 : ball <= kTelstarInv ? std::min(ball, kTelstarInv - 1) - 1 : ball - 2, std::memory_order_relaxed);
+  vs4_balls::set_inverted(base, ball == kTelstarInv);
+}
 
 void vs4_set_time_limits(gekko::u8*, bool on) { g_time_limits.store(on, std::memory_order_relaxed); }
 
@@ -326,6 +344,7 @@ constexpr gekko::u32 kAddedTime = 0x4000, kSecondHalf = 0x20000, kGoldenGoal = 0
 constexpr gekko::u32 kClockDraw = 0x8016AB1C, kClockDrawEnd = 0x8016AFB0;
 constexpr gekko::u32 kLossTime = 0x80262FA8 + 0x194, kInjTime = 0x80262FA8 + 0x1A0, kGoldenText = 0x8068D020 - 0x2900;
 constexpr gekko::u32 kGoalList = 0x80609140, kGoalEntry = 8, kGoalCount = 3;
+constexpr gekko::u32 kNoText = 0x8068D020 - 0x29EC + 6;  // the end of the game's "%2dsec": ""
 constexpr gekko::u16 kGoalMinute = 0x4000;
 constexpr int kHalfSeconds = 45 * 60;
 
@@ -388,6 +407,7 @@ void lineup_frame(gekko::u8* base);  // below, with the change of players before
 bool pre_line_up_on(const gekko::u8* base);  // below: the line-up screen before the match-up is up
 void keep_line_up_starters(const gekko::u8* base, int side);  // below, with it
 void keep_team_line_up(const gekko::u8* base, int side);     // below, with the formations
+bool apply_suspensions(ppc::Context& ctx, gekko::u8* base, int side, bool to_bench);  // below, with the cards
 
 // Each frame: while a half's time runs, the count the half began with.
 void clock_frame(gekko::u8* base) {
@@ -471,6 +491,23 @@ PPC_FUNC(fn_8016A688) {
   __imp__fn_8016A688(ctx, base);
 }
 
+// The replay banner's scorer line (fn_8008A688, the place of the next
+// text: f1 x, f2 y; from 801677B8 to 80167A74), by the banner's side: his
+// position at x 455 or 27, his number ("%d", the last) at 481 or 53, his
+// name (or the line in its place) at 496 or 68, his country below at 455
+// or 27. The position left out (see fn_80088260's hook), number and name
+// move left by kBannerShift: the number where the position was, the line
+// in line with the country.
+constexpr double kBannerNumberX[2] = {481.0, 53.0}, kBannerNameX[2] = {496.0, 68.0}, kBannerShift = 26.0;
+PPC_FUNC(fn_8008A688) {
+  if (const gekko::u32 from = static_cast<gekko::u32>(ctx.lr); from > 0x801677B8u && from <= 0x80167A74u) {
+    const double x = ctx.fpr[1].d0();
+    if (x == kBannerNumberX[0] || x == kBannerNumberX[1] || x == kBannerNameX[0] || x == kBannerNameX[1])
+      ctx.fpr[1].set0(x - kBannerShift);
+  }
+  __imp__fn_8008A688(ctx, base);
+}
+
 // A goal (fn_8016A0A0, the scorer's side in r3): its entry in the list gets
 // the football minute.
 PPC_FUNC(fn_8016A0A0) {
@@ -529,8 +566,26 @@ PPC_FUNC(fn_80166E70) {
   __imp__fn_80166E70(ctx, base);
 }
 
+bool power_gauge_hidden(gekko::u32 from);  // below
+// A line-up row's cards (fn_801967D8: the red at x+0x121 from 80197178, the
+// yellows from x+0x129 from 80197250 and 80197358; its sprite's x at +4)
+// moved to just after his name (v1.4 round 30, asked for: there they were
+// where his overall is now; below, fn_801967D8, g_name_end), kCardGap
+// after it, as they were to each other; at the latest so that a red and two
+// yellows (x+0x121 to x+0x133) end before his stamina's bar (x+0xDE): a
+// long name's end then under them.
+extern bool g_overall_row;
+extern double g_name_end, g_row_x;
+constexpr double kCardGap = 3.0, kCardsLatest = 0xDE - 2 - (0x133 - 0x121);
 PPC_FUNC(fn_801058C4) {
   if (static_cast<gekko::u32>(ctx.lr) == kStatsSec && football_clock()) return;  // no "sec" after a minute
+  if (power_gauge_hidden(static_cast<gekko::u32>(ctx.lr))) return;
+  if (const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+      g_overall_row && g_name_end >= 0.0 && (from == 0x8019717Cu || from == 0x80197254u || from == 0x8019735Cu)) {
+    const gekko::u32 sprite = static_cast<gekko::u32>(ctx.gpr[3]);
+    const double shift = std::min(g_name_end + kCardGap, g_row_x + kCardsLatest) - (g_row_x + 0x121);
+    store_float(base + sprite + 4, static_cast<float>(load_float(base + sprite + 4) + shift));
+  }
   __imp__fn_801058C4(ctx, base);
 }
 
@@ -950,13 +1005,74 @@ PPC_FUNC(fn_800882F8) {
 constexpr gekko::u32 kReplayDisplay = 0x8016D688, kReplayDisplayEnd = 0x8016E120;
 bool in_replay_display(const ::ppc::Context& ctx) { return ctx.lr > kReplayDisplay && ctx.lr < kReplayDisplayEnd; }
 
+
+// The match display's parts (Settings::hud_*, Game::set_hud): 1 the
+// players' names along the foot (fn_80167AB4 from the play's display
+// fn_8016FDC4, their panels 0x1A, 0x1B and 0x34 to 0x39 of the match
+// display's layout, 4), 2 the tactics and formations (fn_8016F840 from it,
+// panels 0x18, 0x19, 0x26 to 0x2F), 4 the radar (fn_8016AFB0 from it at
+// 80170238, panel 0x17), 8 the scoreboard (fn_8016F9A0 the clock, panels
+// 0x1C to 0x25: the sides' boxes, flags and digits, the clock's box, the
+// half): their layout's nodes left out as they are drawn (fn_80237420). 16
+// the players' markers and the bar beside them (GXLoadPosMtxImm), 32 the
+// power gauge over a name (fn_801058C4 from fn_8016BEC4).
+std::atomic<int> g_hud{63};
+void vs4_set_hud(gekko::u8*, int shown) { g_hud.store(shown, std::memory_order_relaxed); }
+bool hud_hidden(int part) { return (g_hud.load(std::memory_order_relaxed) & part) == 0; }
+constexpr int kHudNames = 1, kHudTactics = 2, kHudRadar = 4, kHudScoreboard = 8, kHudMarkers = 16, kHudGauge = 32;
+constexpr gekko::u32 kPlayDisplay = 0x8016FDC4, kPlayDisplayEnd = 0x801704DC;
+// A node of the match display's layout by its animation: the part it is
+// of (0: none of them). Left out as it is drawn (fn_80237420).
+int hud_part_of(int animation) {
+  if (animation == 0x17) return kHudRadar;
+  if (animation == 0x1A || animation == 0x1B || (animation >= 0x34 && animation <= 0x39)) return kHudNames;
+  if (animation == 0x18 || animation == 0x19 || (animation >= 0x26 && animation <= 0x2F)) return kHudTactics;
+  if (animation >= 0x1C && animation <= 0x25) return kHudScoreboard;
+  return 0;
+}
+PPC_FUNC(fn_8016AFB0) {
+  if (ctx.lr == 0x8017023Cu && hud_hidden(kHudRadar)) return;
+  __imp__fn_8016AFB0(ctx, base);
+}
+
+// At a penalty (PMD_PK, 11: the kicker's run-up and kick; and in a penalty
+// shoot-out) the play's display (fn_8016FDC4, from 80170278 to 801703C4 a
+// side's tactics: its attacking and defending tactic and its two formations,
+// a row each) leaves the tactics out and switches their panels off after it
+// (their boxes 0x18 and 0x19, their rows 0x26 to 0x2F; the names' and the
+// radar's stay).
+constexpr gekko::u32 kPlayTactics = 0x80170278, kPlayTacticsEnd = 0x801703C4;
+bool penalty_now(const gekko::u8* base) {
+  if (ppc::load_be<gekko::u32>(base + kPlayState) == kPenaltyKick) return true;
+  const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+  return match && base[match + 0x13] == kPenaltiesPhase;
+}
+
+// fn_8016BEC4 (from the play's display, a side) draws its player's FAR or
+// NEAR badge above his name (fn_8016817C, from 8016BFC4 and 8016BFE8) or,
+// while a pass's, a cross's or a shot's button is held, the power gauge
+// ("L.PASS", its bar: fn_801058C4 from 8016C19C, 8016C334, 8016C480) in
+// its place; fn_8016B8A0 after it the COM's gauge in the same way
+// (fn_801058C4 from 8016BA80, 8016BC8C, 8016BE08). Only the drawing is left
+// out: the functions run (the badge's counter).
+bool power_gauge_hidden(gekko::u32 from) {
+  return (from == 0x8016C1A0u || from == 0x8016C338u || from == 0x8016C484u || from == 0x8016BA84u ||
+          from == 0x8016BC90u || from == 0x8016BE0Cu) &&
+         hud_hidden(kHudGauge);
+}
+PPC_FUNC(fn_8016817C) {
+  if ((ctx.lr == 0x8016BFC8u || ctx.lr == 0x8016BFECu) && hud_hidden(kHudNames)) return;
+  __imp__fn_8016817C(ctx, base);
+}
 PPC_FUNC(fn_8016F840) {
   if (in_replay_display(ctx)) return;
+  if (ctx.lr > kPlayTactics && ctx.lr < kPlayTacticsEnd && (penalty_now(base) || hud_hidden(kHudTactics))) return;
   __imp__fn_8016F840(ctx, base);
 }
 
 PPC_FUNC(fn_80167AB4) {
   if (in_replay_display(ctx)) return;
+  if (ctx.lr > kPlayDisplay && ctx.lr < kPlayDisplayEnd && hud_hidden(kHudNames)) return;
   __imp__fn_80167AB4(ctx, base);
 }
 
@@ -993,19 +1109,27 @@ PPC_FUNC(fn_8016FDC4) {
     return;
   }
   __imp__fn_8016FDC4(ctx, base);
+  if (!penalty_now(base)) return;
+  const ::ppc::Context saved = ctx;
+  for (gekko::u32 animation : {0x18u, 0x19u, 0x26u, 0x27u, 0x28u, 0x29u, 0x2Au, 0x2Bu, 0x2Cu, 0x2Du, 0x2Eu, 0x2Fu}) {
+    ctx.gpr[3] = 4;
+    ctx.gpr[4] = animation;
+    fn_8011BDEC(ctx, base);
+  }
+  ctx = saved;
 }
 
 // Skipping a replay, the cheers or the draw (fn_800774B8, r3 the side whose
-// person may skip; true if one pressed a pass or a shot): in a league match
-// any person playing may (league.h).
+// person may skip; true if one pressed a pass or a shot): in any match any
+// person playing may (league.h).
 PPC_FUNC(fn_800774B8) {
   __imp__fn_800774B8(ctx, base);
   if (static_cast<gekko::s8>(ctx.gpr[3]) == 0 && vs4_league::person_skips(base)) ctx.gpr[3] = 1;
 }
 
 // The highlights after the final whistle (PMD_GoalRush's update) end on the
-// winner's player's pass or shot: in a league match any person's is put to
-// both players for it (league.h).
+// winner's player's pass or shot: in any match any person's is put to both
+// players for it (league.h).
 //
 // After a penalty shoot-out the highlights are only its last kick (8009472C
 // as the shoot-out ends, fn_80070674): they end at once, as if skipped (the
@@ -1044,7 +1168,114 @@ PPC_FUNC(fn_8006B324) {
   fn_8008EF0C(ctx, base);
 }
 
+// QUIT MATCH (the options menu, Game::quit_match). A person against the
+// COM: lost 0:3; two persons, or the COM against the COM: not counted.
+// - The league's (its tournament's and exhibition's too): on to the match's
+//   end screen (44), as the COM's match left with Start (league_skip). Its
+//   exit (fn_8015F8C4) puts the match in the table (fn_8017F8A8) and goes on
+//   to the next (fn_8017F7C4): not counted, neither, the next match the same.
+// - Elsewhere the match ends as at its final whistle: in the second half
+//   (the match's phase +0x13 3), the time up's flag set and the referee's
+//   whistle (the play's sub-state, +0x16B of r13-0xE38: from 3 on, normal
+//   play asks for the time up, 15, fn_80075AD4 on). That is normal play's
+//   (4): from a kick-off or a set piece play is asked for first; other
+//   states (a foul, a goal and its replay) go on to one by themselves. Lost,
+//   the game's own way follows (lost 22, the continue or the end); not
+//   counted, what the time up asks for next (the winner 21, lost 22, a draw
+//   25, extra time or penalties) becomes the end without a continue (31).
+// Not counted, a suspension served in it is given back (unserve_suspensions).
+void unserve_suspensions(gekko::u8* base);  // below, with the suspensions
+constexpr gekko::u32 kLeagueMode = 10, kMatchEndScreen = 44;
+constexpr gekko::u32 kPlaySub = kR13 - 0xE38, kPlaySubWhistle = 0x16B, kTimeUpState = 15;
+bool in_play(gekko::u32 state);  // below: from the kick-off to the time up
+constexpr gekko::u32 kQuitKickOff = 3, kQuitPlay = 4;  // (kKickOffState, kInPlayState below)
+std::atomic<bool> g_quit_asked{false};
+enum class Quit { none, waiting, whistled };
+Quit g_quit = Quit::none;
+bool g_quit_counted = false;
+bool g_quit_league_uncounted = false;  // the league's end screen: not in the table
+void vs4_quit_match() { g_quit_asked.store(true, std::memory_order_relaxed); }
+
+// Who plays: the persons' count, and the side of the one against the COM.
+int quit_persons(const gekko::u8* base, int* person_side) {
+  int persons = 0;
+  for (int side = 0; side < 2; ++side)
+    if (human(base, side)) ++persons, *person_side = side;
+  return persons;
+}
+
+void set_quit_score(gekko::u8* base, int person_side) {
+  const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+  for (gekko::u32 side = 0; side < 2; ++side) {
+    const gekko::u16 goals = static_cast<int>(side) == person_side ? 0 : 3;
+    ppc::store_be<gekko::u16>(base + match + side * 0x18 + 0x1E, goals);
+    ppc::store_be<gekko::u16>(base + match + side * 0x18 + 0x20, goals);
+  }
+}
+
+// Each frame, from the main loop.
+void quit_frame(::ppc::Context& ctx, gekko::u8* base) {
+  const bool asked = g_quit_asked.exchange(false, std::memory_order_relaxed);
+  const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+  const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+  if (!match) {
+    g_quit = Quit::none;
+    return;
+  }
+  // (Not the title's demo, mode 2: the menu doesn't offer it there either.)
+  if (asked && g_quit == Quit::none && in_play(state) && ppc::load_be<gekko::u32>(base + kMode) != 2) {
+    int person_side = 0;
+    g_quit_counted = quit_persons(base, &person_side) == 1;
+    if (!g_quit_counted) unserve_suspensions(base);  // not counted: no suspension served in it
+    std::fprintf(stderr, "[vs4] quit match (%s, state %u)\n", g_quit_counted ? "lost 0:3" : "not counted", state);
+    if (ppc::load_be<gekko::u32>(base + kMode) == kLeagueMode) {
+      if (g_quit_counted) set_quit_score(base, person_side);
+      g_quit_league_uncounted = !g_quit_counted;
+      const ::ppc::Context saved = ctx;
+      ctx.gpr[3] = kMatchEndScreen;
+      fn_80051CD0(ctx, base);
+      ctx = saved;
+      return;
+    }
+    g_quit = Quit::waiting;
+  }
+  switch (g_quit) {
+    case Quit::none:
+      return;
+    case Quit::waiting:
+      if (state == kQuitPlay) {
+        int person_side = 0;
+        if (g_quit_counted && quit_persons(base, &person_side) == 1) set_quit_score(base, person_side);
+        base[match + 0x13] = kSecondHalfPhase;
+        const gekko::u32 flags = ppc::load_be<gekko::u32>(base + kClockFlags);
+        ppc::store_be<gekko::u32>(base + kClockFlags, (flags | kSecondHalf | kTimeUpFlag) & ~(kAddedTime | kGoldenGoal));
+        ppc::store_be<gekko::u32>(base + kHalfLeft, 0);
+        ppc::store_be<gekko::u32>(base + kAddedLeft, 0);
+        base[ppc::load_be<gekko::u32>(base + kPlaySub) + kPlaySubWhistle] = 3;
+        g_quit = Quit::whistled;
+      } else if (state == kQuitKickOff || (state >= kThrowIn && state <= kPenaltyKick)) {
+        if (ppc::load_be<gekko::u32>(base + kPlayRequest) == kNoRequest) ppc::store_be<gekko::u32>(base + kPlayRequest, kQuitPlay);
+      } else if (!in_play(state)) {
+        g_quit = Quit::none;  // (over meanwhile)
+      }
+      return;
+    case Quit::whistled:
+      if (state == kTimeUpState) {
+        const gekko::u32 request = ppc::load_be<gekko::u32>(base + kPlayRequest);
+        if (!g_quit_counted && request != kNoRequest && request != kNoContinueEnd)
+          ppc::store_be<gekko::u32>(base + kPlayRequest, kNoContinueEnd);
+      } else if (state != kQuitPlay) {
+        g_quit = Quit::none;
+      }
+      return;
+  }
+}
+
 PPC_FUNC(fn_8015F8C4) {
+  if (g_quit_league_uncounted) {
+    g_quit_league_uncounted = false;  // the match not in the table, the next the same
+    return;
+  }
   if (vs4_league::skip_wanted_whole()) {
     int goals[2];
     simulate_match(ctx, base, vs4_league::side_team(base, 0), vs4_league::side_team(base, 1), goals);
@@ -1066,10 +1297,18 @@ PPC_FUNC(fn_8017F7C4) {
 // length is put in place (see kMatchTimes). The title's opening can be
 // skipped, and on the title any button starts (see kFilm).
 
+void instant_replay_frame(::ppc::Context& ctx, gekko::u8* base);  // below
+void replay_video_frame(const gekko::u8* base);                   // below
+void vs4_instant_replay();
+void marker_frame(gekko::u8* base);  // below: the marker
 PPC_FUNC(fn_80051D18) {
   // Save states are taken and put back here, at the top of a frame
   // (save_states.h): every other guest thread waits in the same place then.
   save_states::frame_point(ctx);
+  marker_frame(base);
+  instant_replay_frame(ctx, base);
+  replay_video_frame(base);
+  quit_frame(ctx, base);
   vs4_names::on_frame(base);
   title_buttons(base);
   vs4_league::on_frame(base);
@@ -1317,6 +1556,26 @@ PPC_FUNC(GXLoadPosMtxImm) {
   // players). Their x and y in view space grow by as much again, so they sit
   // over the heads at the size they have from the game's view.
   const float widen = g_drawing_markers && side_camera(base) ? camera_widening() : 1.0f;
+  // The markers off (Settings::hud_markers): their pieces' matrix zero,
+  // the piece drawn to nothing. Loaded from (the return address) 80034384
+  // the arrow at the picture's edge, 8003450C the arrow under the marker,
+  // 800345B8 the marker (P1, COM), 800346D4 and 80034734 the bar beside it
+  // (the dash's), its frame and its bar.
+  if (g_drawing_markers) {
+    const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+    if ((from == 0x80034384u || from == 0x8003450Cu || from == 0x800345B8u || from == 0x800346D4u ||
+         from == 0x80034734u) && hud_hidden(kHudMarkers)) {
+      gekko::u8* m = base + static_cast<gekko::u32>(ctx.gpr[3]);
+      float saved[12];
+      for (int i = 0; i < 12; ++i) {
+        saved[i] = load_float(m + 4 * i);
+        store_float(m + 4 * i, 0.0f);
+      }
+      __imp__GXLoadPosMtxImm(ctx, base);
+      for (int i = 0; i < 12; ++i) store_float(m + 4 * i, saved[i]);
+      return;
+    }
+  }
   if (!g_drawing_markers || (scale == 1.0f && widen == 1.0f)) {
     __imp__GXLoadPosMtxImm(ctx, base);
     return;
@@ -1402,8 +1661,472 @@ bool best_replay_now(const gekko::u8* base) {
          ppc::load_be<gekko::u32>(base + kPlayState) == kGoalReplay;
 }
 
+// Instant replay (v1.4, the options menu's INSTANT REPLAY): the last seconds
+// of the match again, the game's own replay as it plays one for an offside.
+// The game records each frame of a match in a ring (the recorder r13-0xA70:
+// 640 frames, 10.7 s); fn_8009736C (r3 the recorder, r4 the ball's touches
+// r13-0xED8) makes the scene of it, then state 14 (kGoalReplay) plays it:
+// "REPLAY" and the game's cameras. A replay of the game's ends in a
+// kick-off: here the match as it was before is kept in memory
+// (save_states::request_keep) and put back when the player leaves the
+// replay, and it goes on where it was, the same moment.
+//
+// The replay's play (fn_8009354C, each frame: r3 the recorder): the scene's
+// place, frames from its start, a float at +0x3C, goes on by the game's
+// replay speed (a float at r13-0xCA4, 1.0) and puts players, ball and camera
+// where they were then (fn_80096780, fn_800954F0). The speed set around the
+// call plays it backward (-1) or stands it (0: the replay does not end then).
+// The camera: the camera's (r13-0xEC8) replay camera, a byte at +0x1E0,
+// chosen as the replay begins (fn_8009BD34 from fn_8009354C: fn_8009B718 by
+// the scene) and followed each frame, so another one there takes at once.
+// The game's are 2-0xF and 0x41, each a set of places it cuts between as
+// the ball goes; Long pass goes through the game's choice and
+// kReplayCameras. Left out: 5, 6 and 0xF stay close on one player (the ball
+// out of the picture), 2 stands low behind the boards, the others are much
+// like those kept.
+//
+// The player steers it (the host's input; the game gets none meanwhile):
+// a gamepad's right trigger (or the lever right) plays it on twice as fast,
+// the left trigger (or the lever left) back (let go: on again), Short pass
+// stands it and plays it on, Switch player / Dash a frame back / on (and it
+// stands), Long pass the next camera, Start back to the match. At either
+// end it stands. A gamepad's right stick turns the view round the ball
+// (left, right) and brings it nearer or farther (up, down): fn_8007F818
+// below. It begins with the match's camera (as the player saw the match,
+// fn_800225D4 below), then the game's choice and the others. It says
+// nothing (fn_8008EF0C: the game's "So close" at its start, ours
+// "Nice save").
+constexpr gekko::u32 kRecorder = kR13 - 0xA70, kReplaySpeed = kR13 - 0xCA4, kBallTouches = kR13 - 0xED8;
+constexpr gekko::u32 kScenePlace = 0x3C, kReplayCamera = 0x1E0;
+constexpr float kReplayFast = 2.0f;  // the lever right
+// The free camera at full stick: a quarter turn in under a second, the
+// distance halved or doubled in about one; from a sixth to 2.5 times it
+// (its near plane made for it: fn_800F2E70).
+constexpr float kIrTurnRate = 0.03f, kIrZoomRate = 0.012f, kIrZoomMin = 0.16f, kIrZoomMax = 2.5f;
+// 3 high behind the play, 7 lower and closer, 4 and 9 from the stands and
+// high (cutting), 0x41 the whole pitch from high behind a goal.
+constexpr gekko::u8 kReplayCameras[] = {3, 7, 4, 9, 0x41};
+enum class Ir { idle, keeping, playing, leaving };
+Ir g_ir = Ir::idle;                    // game thread
+std::atomic<bool> g_ir_on{false};      // the replay has the controls (any thread)
+std::atomic<bool> g_ir_asked{false};   // the menu asked for one
+std::atomic<int> g_menu_change{0};     // the options menu's CHANGE PLAYERS: the player + 1 (below)
+// The host's input while it has them: the lever (-1, 0, 1) and presses.
+std::atomic<int> g_ir_lever{0};
+std::atomic<float> g_ir_turn{0.0f}, g_ir_near{0.0f};  // a gamepad's right stick (right, up: -1 to 1)
+std::atomic<unsigned> g_ir_toggle{0}, g_ir_back{0}, g_ir_on_step{0}, g_ir_camera{0}, g_ir_leave{0};
+struct IrPlay {
+  unsigned toggle = 0, back = 0, step = 0, camera_presses = 0, leave = 0;  // presses taken
+  bool standing = false;
+  int camera = 0;        // 0 the match's camera, 1 the game's choice, else kReplayCameras[camera - 2]
+  int game_camera = -1;  // the game's choice, once known
+  gekko::u8 match_camera = 1;  // the match's camera's state as the menu was opened (1 or 2)
+  int frames = 0;
+  int calls = 0;         // its play's (fn_8009354C)
+  float turn = 0.0f, zoom = 1.0f;  // the free camera (fn_8007F818): radians round the ball, its distance times
+};
+IrPlay g_ir_play;
+
+// 30 seconds: the game's ring holds 640 frames (10.7 s), 40 blocks of 16
+// frames, 0x318 bytes each, at the recorder's +0x1C (fn_8009713C writes a
+// frame each frame of play: +0x24 the next one, +0x28 and +0x2C the ring's
+// first and last, +0x38 set once it went round; the scene from +0x30, the
+// oldest whole block, to +0x34, the block being written). Each block it
+// writes is copied into a ring of ours of kReplayBlocks (kReplayRing, in
+// guest memory: a save state has it too), and so are the blocks before it
+// still in the game's ring: the game writes into earlier frames too (who
+// had the ball, once a pass is taken; left as it was, the replay found a
+// player -2 and crashed). The instant replay puts ours
+// in the recorder before the game makes its scene (the match, the recorder
+// with it, is put back after the replay). The replay begins at the
+// ring's start: up to 30 seconds before the menu was opened.
+constexpr gekko::u32 kRingBlock = 0x318, kRingBlockFrames = 16, kGameRingLast = 0x27F;
+constexpr gekko::u32 kReplayRing = vs4_menus::kReplayRing, kReplayBlocks = 114;  // 30.4 s
+constexpr gekko::u32 kReplayRingLast = kReplayBlocks * kRingBlockFrames - 1;
+// After the blocks, words: the game's ring and its block last copied, its
+// next frame then, ours: the block, the next frame, gone round (a byte),
+// the game's gone round then (a byte); at +0x18 the blocks copied since
+// the game's ring began.
+constexpr gekko::u32 kReplayRingState = kReplayRing + kReplayBlocks * kRingBlock;
+constexpr gekko::u32 kReplayLaidOut = vs4_menus::kReplayRing + 0x18000;
+constexpr gekko::u32 kPlayScene = 0x8049E3C0, kPlaySceneRing = 0x8049ECC0;
+static_assert(kReplayRingState + 0x20 <= vs4_menus::kReplayRing + 0x18000 && kReplayBlocks * kRingBlock <= 0x18000);
+
+void mirror_replay_ring(gekko::u8* base, gekko::u32 rec) {
+  if (!rec || rec != ppc::load_be<gekko::u32>(base + kRecorder)) return;
+  const gekko::u32 ring = ppc::load_be<gekko::u32>(base + rec + 0x1C), next = ppc::load_be<gekko::u32>(base + rec + 0x24);
+  if (!ring || ppc::load_be<gekko::u32>(base + rec + 0x28) != 0 || ppc::load_be<gekko::u32>(base + rec + 0x2C) != kGameRingLast ||
+      next > kGameRingLast)
+    return;  // (not the game's own ring: ours, in a replay)
+  const gekko::u32 s = kReplayRingState;
+  const bool round = base[rec + 0x38] != 0;
+  const gekko::u32 seen_ring = ppc::load_be<gekko::u32>(base + s), seen_next = ppc::load_be<gekko::u32>(base + s + 8);
+  if (ring == seen_ring && next == seen_next) return;  // nothing written
+  const gekko::u32 written = next == 0 ? kGameRingLast : next - 1;
+  const gekko::u32 block = written / kRingBlockFrames;
+  gekko::u32 ours = ppc::load_be<gekko::u32>(base + s + 0xC), blocks = ppc::load_be<gekko::u32>(base + s + 0x18);
+  bool ours_round = base[s + 0x14] != 0;
+  if (ring != seen_ring || (!round && next < seen_next) || (base[s + 0x15] && !round)) {
+    ours = 0;  // the game's ring begun again
+    ours_round = false;
+    blocks = 0;
+  } else if (block != ppc::load_be<gekko::u32>(base + s + 4) && ++ours == kReplayBlocks) {
+    ours = 0;
+    ours_round = true;
+  }
+  if (block != ppc::load_be<gekko::u32>(base + s + 4) || blocks == 0) ++blocks;
+  constexpr gekko::u32 kGameBlocks = (kGameRingLast + 1) / kRingBlockFrames;
+  for (gekko::u32 k = 0; k < std::min(blocks, kGameBlocks); ++k)
+    std::memcpy(base + kReplayRing + (ours + kReplayBlocks - k) % kReplayBlocks * kRingBlock,
+                base + ring + (block + kGameBlocks - k) % kGameBlocks * kRingBlock, kRingBlock);
+  gekko::u32 ours_next = ours * kRingBlockFrames + written % kRingBlockFrames + 1;
+  if (ours_next > kReplayRingLast) {
+    ours_next = 0;
+    ours_round = true;
+  }
+  ppc::store_be<gekko::u32>(base + s, ring);
+  ppc::store_be<gekko::u32>(base + s + 4, block);
+  ppc::store_be<gekko::u32>(base + s + 8, next);
+  ppc::store_be<gekko::u32>(base + s + 0xC, ours);
+  ppc::store_be<gekko::u32>(base + s + 0x10, ours_next);
+  base[s + 0x14] = ours_round;
+  base[s + 0x15] = round;
+  ppc::store_be<gekko::u32>(base + s + 0x18, std::min(blocks, kReplayBlocks));
+}
+
+PPC_FUNC(fn_8009713C) {
+  const gekko::u32 rec = static_cast<gekko::u32>(ctx.gpr[3]);
+  __imp__fn_8009713C(ctx, base);
+  mirror_replay_ring(base, rec);
+}
+
+// Before the instant replay's scene: ours in the recorder, when it holds
+// more than the game's (and is up to date).
+void replay_ring_in(gekko::u8* base) {
+  const gekko::u32 rec = ppc::load_be<gekko::u32>(base + kRecorder);
+  if (!rec) return;
+  const gekko::u32 s = kReplayRingState;
+  const gekko::u32 ring = ppc::load_be<gekko::u32>(base + rec + 0x1C), next = ppc::load_be<gekko::u32>(base + rec + 0x24);
+  if (ppc::load_be<gekko::u32>(base + rec + 0x2C) != kGameRingLast || ring != ppc::load_be<gekko::u32>(base + s) ||
+      next != ppc::load_be<gekko::u32>(base + s + 8))
+    return;
+  const gekko::u32 frames_game = base[rec + 0x38] ? kGameRingLast + 1 - kRingBlockFrames : next & ~(kRingBlockFrames - 1);
+  const gekko::u32 ours_next = ppc::load_be<gekko::u32>(base + s + 0x10);
+  const bool ours_round = base[s + 0x14] != 0;
+  const gekko::u32 end = ours_next & ~(kRingBlockFrames - 1);
+  const gekko::u32 start = ours_round ? (end + kRingBlockFrames) % (kReplayRingLast + 1) : 0;
+  const gekko::u32 frames = ours_round ? kReplayRingLast + 1 - kRingBlockFrames : end;
+  if (frames <= frames_game) return;
+  // The scene's ring is its +0x54. The replay (fn_8009472C) lays it out
+  // from its start in the ring of the scene it plays (fn_80092A50:
+  // kPlayScene, its own of 1280 frames at most, 0x8049ECC0, larger ones ran
+  // over into the game's data): that one gets ours, kReplayLaidOut.
+  const gekko::u32 scene = ppc::load_be<gekko::u32>(base + rec + 0x4C);
+  if (!scene || ppc::load_be<gekko::u32>(base + scene + 0x54) != ring ||
+      ppc::load_be<gekko::u32>(base + kPlayScene + 0x54) != kPlaySceneRing)
+    return;
+  ppc::store_be<gekko::u32>(base + scene + 0x54, kReplayRing);
+  ppc::store_be<gekko::u32>(base + kPlayScene + 0x54, kReplayLaidOut);
+  ppc::store_be<gekko::u32>(base + rec + 0x1C, kReplayRing);
+  ppc::store_be<gekko::u32>(base + rec + 0x24, ours_next);
+  ppc::store_be<gekko::u32>(base + rec + 0x28, 0);
+  ppc::store_be<gekko::u32>(base + rec + 0x2C, kReplayRingLast);
+  ppc::store_be<gekko::u32>(base + rec + 0x30, start);
+  ppc::store_be<gekko::u32>(base + rec + 0x34, end);
+  base[rec + 0x38] = ours_round;
+  std::fprintf(stderr, "[replay] %u frames (the game's %u)\n", frames, frames_game);
+}
+
+// The states a replay can be asked in: play and its stoppages (kick-off to
+// the set pieces), not a replay, the half time, the end.
+bool instant_replay_allowed(const gekko::u8* base) {
+  const gekko::u32 ps = ppc::load_be<gekko::u32>(base + kPlayState);
+  return (ps == 4 || (ps >= 7 && ps <= 11)) && ppc::load_be<gekko::u32>(base + kRecorder) != 0;
+}
+
+void vs4_instant_replay() { g_ir_asked.store(true, std::memory_order_relaxed); }
+bool vs4_instant_replay_on() { return g_ir_on.load(std::memory_order_relaxed); }
+// A screenshot asked for in the instant replay (Y / Keeper out; the
+// launcher's Game::screenshot_asked, taken once).
+std::atomic<bool> g_ir_shot{false};
+bool vs4_screenshot_asked() { return g_ir_shot.exchange(false, std::memory_order_relaxed); }
+
+// From the host's input (vs4_own_buttons): while the replay has the
+// controls, they are its, and the game gets none.
+// The replays' videos (the launcher's, Game::replay_shown): a replay of the
+// game's is shown (1: the match's state 14, a goal's or a chance's, or 19,
+// the highlights after the final whistle; 2: the instant replay), from the
+// main loop's top each frame. While one is, the save key (a menu's down:
+// D-pad down, the cursor key down) asks for its video (Game::replay_save_asked).
+constexpr gekko::u32 kHighlightsState = 19;  // PMD_GoalRush
+std::atomic<int> g_replay_shown{0};
+std::atomic<bool> g_replay_save{false};
+void replay_video_frame(const gekko::u8* base) {
+  int shown = 0;
+  if (g_ir != Ir::idle) shown = 2;
+  else if (ppc::load_be<gekko::u32>(base + kMatch) && ppc::load_be<gekko::u32>(base + kMode) != 2) {  // (not the title's demo)
+    const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+    if (state == kGoalReplay || state == kHighlightsState) shown = 1;
+  }
+  g_replay_shown.store(shown, std::memory_order_relaxed);
+}
+int vs4_replay_shown() { return g_replay_shown.load(std::memory_order_relaxed); }
+bool vs4_replay_save_asked() { return g_replay_save.exchange(false, std::memory_order_relaxed); }
+void replay_save_key(const triforce::Controls& c) {
+  static bool held = true;  // held as a replay comes: not a press
+  bool down = false;
+  for (const triforce::PlayerControls& p : c.players) down |= p.menu_y < -0.5f;
+  if (!g_replay_shown.load(std::memory_order_relaxed)) {
+    held = down;
+    return;
+  }
+  if (down && !held) g_replay_save.store(true, std::memory_order_relaxed);
+  held = down;
+}
+
+void instant_replay_controls(triforce::Controls& c) {
+  static bool held[6] = {};
+  if (!g_ir_on.load(std::memory_order_relaxed)) {
+    for (bool& h : held) h = true;  // a button held as it comes is not a press
+    return;
+  }
+  float lever = 0.0f;
+  bool now[6] = {};
+  for (const triforce::PlayerControls& p : c.players) {
+    if (std::abs(p.lever_x) > std::abs(lever)) lever = p.lever_x;
+    now[0] |= p.short_pass;
+    // (Not while a trigger winds it: Dash may be the right trigger, FIFA
+    // style. A gamepad's shoulders step it whatever they are bound to.)
+    if (c.pad_left_trigger <= 0.5f && c.pad_right_trigger <= 0.5f) {
+      now[1] |= p.switch_player;
+      now[2] |= p.dash;
+    }
+    now[3] |= p.long_pass;
+    now[4] |= p.start;  // (Back: the launcher's, game.instant_replay)
+    now[5] |= p.keeper_out;  // Y: a screenshot
+  }
+  now[4] |= c.start;
+  now[1] |= c.pad_left_shoulder;
+  now[2] |= c.pad_right_shoulder;
+  std::atomic<unsigned>* const counts[5] = {&g_ir_toggle, &g_ir_back, &g_ir_on_step, &g_ir_camera, &g_ir_leave};
+  for (int i = 0; i < 5; ++i) {
+    if (now[i] && !held[i]) counts[i]->fetch_add(1, std::memory_order_relaxed);
+    held[i] = now[i];
+  }
+  if (now[5] && !held[5]) g_ir_shot.store(true, std::memory_order_relaxed);
+  held[5] = now[5];
+  int way = lever > 0.5f ? 1 : lever < -0.5f ? -1 : 0;
+  if (c.pad_right_trigger > 0.5f) way = 1;
+  if (c.pad_left_trigger > 0.5f) way = -1;
+  g_ir_lever.store(way, std::memory_order_relaxed);
+  // The right stick, past a dead zone of a fifth.
+  const auto stick = [](float v) { return std::fabs(v) < 0.2f ? 0.0f : (v - std::copysign(0.2f, v)) / 0.8f; };
+  g_ir_turn.store(stick(c.pad_right_x), std::memory_order_relaxed);
+  g_ir_near.store(stick(c.pad_right_y), std::memory_order_relaxed);
+  const triforce::Controls none;
+  c.start = false;
+  c.players = none.players;
+}
+
+// Each frame, from the main loop (after the save states' point).
+void instant_replay_frame(::ppc::Context& ctx, gekko::u8* base) {
+  const bool asked = g_ir_asked.exchange(false, std::memory_order_relaxed);
+  switch (g_ir) {
+    case Ir::idle:
+      if (!asked) return;
+      if (!instant_replay_allowed(base)) {
+        std::fprintf(stderr, "[replay] not now (match state %u)\n", ppc::load_be<gekko::u32>(base + kPlayState));
+        return;
+      }
+      save_states::request_keep();
+      g_ir = Ir::keeping;
+      return;
+    case Ir::keeping: {
+      if (save_states::keeping()) return;
+      if (!save_states::kept() || !instant_replay_allowed(base)) {
+        // (Not kept, or the match went on meanwhile: a goal, a foul.)
+        std::fprintf(stderr, "[replay] not now (%s, match state %u)\n", save_states::kept() ? "the match went on" : "no state",
+                     ppc::load_be<gekko::u32>(base + kPlayState));
+        save_states::drop_kept();
+        g_ir = Ir::idle;
+        return;
+      }
+      replay_ring_in(base);
+      const ::ppc::Context saved = ctx;
+      ctx.gpr[3] = ppc::load_be<gekko::u32>(base + kRecorder);
+      ctx.gpr[4] = ppc::load_be<gekko::u32>(base + kBallTouches);
+      ctx.lr = 0;
+      fn_8009736C(ctx, base);
+      ctx = saved;
+      ppc::store_be<gekko::u32>(base + kPlayRequest, kGoalReplay);
+      g_ir_play = IrPlay{};
+      g_ir_play.toggle = g_ir_toggle.load(std::memory_order_relaxed);
+      g_ir_play.back = g_ir_back.load(std::memory_order_relaxed);
+      g_ir_play.step = g_ir_on_step.load(std::memory_order_relaxed);
+      g_ir_play.camera_presses = g_ir_camera.load(std::memory_order_relaxed);
+      g_ir_play.leave = g_ir_leave.load(std::memory_order_relaxed);
+      if (const gekko::u32 camera = ppc::load_be<gekko::u32>(base + kCamera); camera && (base[camera + 0x118] == 1 || base[camera + 0x118] == 2))
+        g_ir_play.match_camera = base[camera + 0x118];
+      g_ir_on.store(true, std::memory_order_relaxed);
+      g_ir = Ir::playing;
+      std::fprintf(stderr, "[replay] on (match state %u)\n", ppc::load_be<gekko::u32>(base + kPlayState));
+      return;
+    }
+    case Ir::playing: {
+      const unsigned leave = g_ir_leave.load(std::memory_order_relaxed);
+      const bool ended = ++g_ir_play.frames > 30 && ppc::load_be<gekko::u32>(base + kPlayState) != kGoalReplay;
+      if (leave == g_ir_play.leave && !ended && !asked) return;
+      if (ended) std::fprintf(stderr, "[replay] the game left the replay (state %u)\n", ppc::load_be<gekko::u32>(base + kPlayState));
+      save_states::request_restore();
+      g_ir = Ir::leaving;
+      return;
+    }
+    case Ir::leaving:
+      if (save_states::restoring()) return;
+      save_states::drop_kept();
+      g_ir_on.store(false, std::memory_order_relaxed);
+      g_ir = Ir::idle;
+      std::fprintf(stderr, "[replay] back to the match\n");
+      return;
+  }
+}
+
+PPC_FUNC(fn_8009354C) {
+  if (g_ir != Ir::playing || ppc::load_be<gekko::u32>(base + kPlayState) != kGoalReplay) {
+    __imp__fn_8009354C(ctx, base);
+    return;
+  }
+  const gekko::u32 rec = static_cast<gekko::u32>(ctx.gpr[3]);
+  IrPlay& p = g_ir_play;
+  const auto take = [](std::atomic<unsigned>& count, unsigned& taken) {
+    const unsigned now = count.load(std::memory_order_relaxed);
+    const int n = static_cast<int>(now - taken);
+    taken = now;
+    return n;
+  };
+  if (take(g_ir_toggle, p.toggle) % 2) p.standing = !p.standing;
+  const int steps = take(g_ir_on_step, p.step) - take(g_ir_back, p.back);
+  const int cameras = take(g_ir_camera, p.camera_presses);
+  int lever = g_ir_lever.load(std::memory_order_relaxed);
+  float speed = 1.0f;
+  if (lever < 0) speed = -1.0f;
+  else if (lever > 0) {
+    p.standing = false;
+    speed = kReplayFast;
+  }
+  else if (p.standing) speed = 0.0f;
+  float place = load_float(base + rec + kScenePlace);
+  if (steps) {
+    p.standing = true;
+    speed = 0.0f;
+    place += static_cast<float>(steps);
+  }
+  // Either end: it stands there. The scene in the ring: from its start
+  // (+0x30) to its end (+0x34), the ring's last frame at +0x2C.
+  const float ring = static_cast<float>(ppc::load_be<gekko::u32>(base + rec + 0x2C) + 1);
+  const float first = static_cast<float>(ppc::load_be<gekko::u32>(base + rec + 0x30));
+  float length = static_cast<float>(ppc::load_be<gekko::u32>(base + rec + 0x34)) - first;
+  if (length < 0.0f) length += ring;
+  const float last = length - 2.0f;  // (at its end the game ends the replay)
+  ++p.calls;
+  const float into = place - first;
+  float to = std::clamp(into, 0.0f, last);
+  if (to + speed < 0.0f) speed = -to;
+  if (to + speed > last) speed = last - to;
+  place += to - into;
+  store_float(base + rec + kScenePlace, place);
+  const float game_speed = load_float(base + kReplaySpeed);
+  store_float(base + kReplaySpeed, speed * game_speed);
+  // Other than on at its speed (back, faster, a step): each player's pose
+  // made anew from the scene (as at its first frame, r4 1). The game's
+  // following one (r4 0) goes on from the last frame's, one frame on,
+  // and stood or jumped (the players twitched).
+  if (speed != 1.0f || steps) ctx.gpr[4] = 1;
+  __imp__fn_8009354C(ctx, base);
+  store_float(base + kReplaySpeed, game_speed);
+  // The free camera: the right stick each frame; another camera sets it back.
+  if (cameras) p.turn = 0.0f, p.zoom = 1.0f;
+  p.turn = std::remainder(p.turn + kIrTurnRate * g_ir_turn.load(std::memory_order_relaxed), 6.2831853f);
+  p.zoom = std::clamp(p.zoom * std::exp(-kIrZoomRate * g_ir_near.load(std::memory_order_relaxed)), kIrZoomMin, kIrZoomMax);
+  // The camera (after the call: its first frame chooses the game's).
+  if (const gekko::u32 camera = ppc::load_be<gekko::u32>(base + kR13 - 0xEC8)) {
+    if (p.game_camera < 0) p.game_camera = base[camera + kReplayCamera];
+    constexpr int kChoices = 2 + static_cast<int>(sizeof kReplayCameras);
+    p.camera = (p.camera + cameras) % kChoices;
+    // (The game's own is skipped in the list: it comes second.)
+    if (p.camera > 1 && kReplayCameras[p.camera - 2] == p.game_camera) p.camera = (p.camera + 1) % kChoices;
+    base[camera + kReplayCamera] = p.camera <= 1 ? static_cast<gekko::u8>(p.game_camera) : kReplayCameras[p.camera - 2];
+    // Back from the match's camera: the replay's again, at once.
+    if (p.camera != 0 && base[camera] == 0 && (base[camera + 0x118] == 1 || base[camera + 0x118] == 2)) base[camera + 0x118] = 10;
+  }
+}
+// The match's camera in the instant replay (its first choice, as the
+// player saw the match): the camera function (fn_800225D4) runs the match's
+// camera (kind 0) by its state (+0x118, fn_80024520), which in the match's
+// states 14, 19 and 28 (a replay) it sets to 10, the replay's camera
+// (kReplayCamera). Here it runs as in play (state 4): the side camera that
+// follows the ball, in the state it had, with the player's camera distance.
+PPC_FUNC(fn_800225D4) {
+  const gekko::u32 camera = ppc::load_be<gekko::u32>(base + kCamera);
+  if (g_ir != Ir::playing || g_ir_play.camera != 0 || !camera || base[camera] != 0 ||
+      ppc::load_be<gekko::u32>(base + kPlayState) != kGoalReplay) {
+    __imp__fn_800225D4(ctx, base);
+    return;
+  }
+  if (base[camera + 0x118] != 1 && base[camera + 0x118] != 2) base[camera + 0x118] = g_ir_play.match_camera;
+  ppc::store_be<gekko::u32>(base + kPlayState, 4);
+  __imp__fn_800225D4(ctx, base);
+  ppc::store_be<gekko::u32>(base + kPlayState, kGoalReplay);
+}
+// The instant replay's free camera (the right stick, IrPlay::turn and
+// zoom): the view's look-at (fn_8007F818, called from the camera function
+// at 80023008 with r4 the eye and r5 the point looked at, copies of the
+// camera's +0x04 and +0x1C): the eye is turned round the upright through
+// the point (the replay's cameras look at the ball, or close by: the
+// match's ball, r13-0xE38, stands still in a replay, the replay's own is
+// another) and its distance from it scaled; whatever camera is chosen, the
+// view goes round the ball. The eye stays above the grass. It stays so on the
+// stack: the camera function makes the view's angles of it next (801FBFE4:
+// the camera's +0x28E, +0x290), by which the stadium (fn_80079278) chooses
+// which of each stand's four copies (as made, turned, mirrored, both) to
+// draw; with the game's eye there the stand behind its side camera was left
+// out (the picture black).
+float g_ir_eye_height = 0.0f;  // the free camera's eye's height (0: the game's eye)
+PPC_FUNC(fn_8007F818) {
+  if (ctx.lr != 0x80023008u || g_ir != Ir::playing || (g_ir_play.turn == 0.0f && g_ir_play.zoom == 1.0f)) {
+    if (ctx.lr == 0x80023008u) g_ir_eye_height = 0.0f;  // the game's eye: its near plane
+    __imp__fn_8007F818(ctx, base);
+    return;
+  }
+  gekko::u8* const eye = base + static_cast<gekko::u32>(ctx.gpr[4]);
+  const gekko::u8* const point = base + static_cast<gekko::u32>(ctx.gpr[5]);
+  const float bx = load_float(point), by = load_float(point + 4), bz = load_float(point + 8);
+  const float c = std::cos(g_ir_play.turn), s = std::sin(g_ir_play.turn);
+  const float dx = load_float(eye) - bx, dy = load_float(eye + 4) - by, dz = load_float(eye + 8) - bz;
+  const float z = g_ir_play.zoom;
+  store_float(eye, bx + z * (dx * c - dz * s));
+  store_float(eye + 4, std::max(by + z * dy, 0.6f));
+  store_float(eye + 8, bz + z * (dx * s + dz * c));
+  g_ir_eye_height = load_float(eye + 4);
+  __imp__fn_8007F818(ctx, base);
+}
+
+// The near plane of the match's view: the frame's draw (fn_8007C7EC, at
+// 8007C944) makes it of the camera's eye (+0x08, its height) less 0.1,
+// between 0.1 and 10 (0.1 if r13-0xB54 is set): the eye looks down, so the
+// grass nearer it than that is not in the picture. The free camera's eye
+// (on the stack only, fn_8007F818) is lower and nearer than the camera's:
+// with the camera's plane (up to 9.5 m) the players' shadows nearer the eye
+// than it were cut away (the grass itself is drawn otherwise). Made of the
+// free camera's eye, as the game makes it of its own.
+constexpr gekko::u32 kCloseNear = kR13 - 0xB54;
+PPC_FUNC(fn_800F2E70) {
+  if (ctx.lr == 0x8007C948u && g_ir == Ir::playing && g_ir_eye_height > 0.0f && !ppc::load_be<gekko::u32>(base + kCloseNear))
+    ctx.fpr[1].set0(std::clamp(g_ir_eye_height - 0.1f, 0.1f, 10.0f));
+  __imp__fn_800F2E70(ctx, base);
+}
 PPC_FUNC(fn_8009472C) {
-  g_goal_replay = ppc::load_be<gekko::u32>(base + kPlayState) == kGoalReplay;
+  g_goal_replay = ppc::load_be<gekko::u32>(base + kPlayState) == kGoalReplay && g_ir == Ir::idle;  // (not an instant replay)
   __imp__fn_8009472C(ctx, base);
 }
 
@@ -1575,13 +2298,20 @@ bool com_side(const gekko::u8* base, int side) {
   return match && ppc::load_be<gekko::u32>(base + match + 0x18u * static_cast<gekko::u32>(side) + 0x48) == 2;
 }
 
+// (The match display's parts: see fn_80237420.)
+constexpr gekko::u32 kChildrenDrawnFrom = 0x802365A8;
+bool g_hud_parent_hidden = false, g_hud_last_hidden = false;  // game thread
 PPC_FUNC(fn_80236558) {
   const int side = hint_panel(base, static_cast<gekko::u32>(ctx.gpr[3]));
   if (side >= 0 && (!g_button_hints.load(std::memory_order_relaxed) || com_side(base, side))) return;
   // The COM's side's seconds to choose, too.
   const int seconds = match_part(base, static_cast<gekko::u32>(ctx.gpr[3]), kHintSeconds);
   if (seconds >= 0 && com_side(base, seconds)) return;
+  // A node's children left out with it (the match display's parts, below).
+  const bool parent_was = g_hud_parent_hidden;
+  g_hud_parent_hidden = ctx.lr == kChildrenDrawnFrom && g_hud_last_hidden;
   __imp__fn_80236558(ctx, base);
+  g_hud_parent_hidden = parent_was;
 }
 
 // Names on shirts (shirts.h): fn_800AC80C draws a player (r3, his record);
@@ -1781,6 +2511,19 @@ PPC_FUNC(fn_80088260) {
       ctx.gpr[3] = kGoalTimeText;
     }
   }
+  // The goals' list (fn_801691D0, after a goal at the kick-off): no
+  // position before the scorer's name ("GK ", "DF ", "MF ", "FW " from
+  // 8016951C, 8016952C, 8016953C, 8016954C): an empty line (the end of
+  // "%2dsec").
+  if (const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+      from == 0x80169520u || from == 0x80169530u || from == 0x80169540u || from == 0x80169550u)
+    ctx.gpr[3] = kNoText;
+  // The replay's banner ("REPLAY Goal!", the scorer; from 801676E0): the
+  // same ("GK " .. "FW " from 80167784, 80167794, 801677A4, 801677B4); his
+  // number and name are drawn in its place (fn_8008A688's hook).
+  if (const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+      from == 0x80167788u || from == 0x80167798u || from == 0x801677A8u || from == 0x801677B8u)
+    ctx.gpr[3] = kNoText;
   // A highlight's caption (fn_8017889C at 80178B54: "%s %dsec", r4 the half,
   // "1st" or "2nd", r5 its seconds in the half): the football minute, as
   // the goals' list has it ("2nd 119sec" with two minutes a half: 90').
@@ -1969,11 +2712,36 @@ constexpr gekko::u32 kLineupHint = kClockText + 0x90;  // its line (0x30 bytes)
 constexpr gekko::u32 kInPlay = kClockText + 0x84, kInPlayResume = kClockText + 0x88;
 constexpr gekko::u32 kInPlayOn = 3, kInPlayResuming = 4, kInPlayScene = 5;
 constexpr gekko::u32 kGoalState = 13, kReplayState = 14;  // kThrowIn to kPenaltyKick above
-void hint_line(::ppc::Context& ctx, gekko::u8* base, const char* text, double y, double x = 320.0);  // below
+void hint_line(::ppc::Context& ctx, gekko::u8* base, const char* text, double y, double x = 320.0, gekko::u32 colour = 0xFFFFFFFFu);  // below
 
 // While the match is played: from the kick-off to the time up (the goal's
 // celebration and replay among it).
 bool in_play(gekko::u32 state) { return state >= kKickOffState && state <= kReplayState && state != kMemberChange; }
+
+// What the game shows, for the log's [perf] lines (Game::scene): which
+// scenes cost the frames on a slow computer (a player's log: drops every
+// 10 to 40 seconds, one or two seconds long, of what it did not say).
+const char* vs4_scene(const gekko::u8* base) {
+  if (g_ir_on.load(std::memory_order_relaxed)) return "instant replay";
+  const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+  switch (state) {
+    case kCircleState: case kVersusState: return "walk-on";
+    case kKickOffState: return "kick-off";
+    case 4: return "play";  // kInPlayState (below)
+    case kThrowIn: return "throw-in";
+    case kGoalKick: return "goal kick";
+    case kCornerKick: return "corner";
+    case kFreeKick: return "free kick";
+    case kPenaltyKick: return "penalty";
+    case kMemberChange: return "change players";
+    case kGoalState: return "goal";
+    case kReplayState: return "goal replay";
+    case kHalfTime: return "half time";
+    case kLatterHalfStart: return "second half";
+    case kNoPlayState: return "menus";
+    default: return "match, other";
+  }
+}
 
 // Substitutions. CHANGE PLAYERS (state 12: set up by fn_80193864, run by
 // fn_80192A3C) lets each side bring on at most three: a byte per side at
@@ -2276,6 +3044,98 @@ PPC_FUNC(fn_80191C8C) {
   __imp__fn_80191C8C(ctx, base);
 }
 
+// A player's overall (v1.4 round 30) on the line-ups' rows (LINE UP before
+// the match, CHANGE PLAYERS, the half time's), right of his strong foot. A
+// row's texts and icons are drawn by fn_801967D8 (r3 his squad place, whose
+// +8 is his record of the database, personal_data's 0x4C bytes; r4 the
+// side's x, 0 or 0x132; r5 the row's y): his number at x+0x2A, the foot's
+// letter at x+0x10C (13 wide, from the record's +0x1A bits 0x70: 1 L, 3 R)
+// in its box. The game keeps no overall: the record has 16 values of a
+// player's abilities, 1-9 (nibbles at +0x23 to +0x2A; the first high for
+// forwards, the eighth for defenders) and a goalkeeper's 3 (the first three
+// nibbles at +0x2B; 7-9 for keepers, 1-2 for the others). The overall is
+// their mean times 11 (10-99): Ronaldinho 85, Zidane 82, Buffon 99.
+// Its y: the row's less 6 (centred on it). Dimmed as the row's number is
+// (r6 set: the game's colour at r2-0x1E10; a side not choosing, one who may
+// not play), else white.
+// Its x: centred at x+0x126, just right of the foot's box (to x+0x11D),
+// where the game drew the cards (x+0x121 on; now after the name, above).
+constexpr double kOverallX = 0x126, kOverallY = -6.0;
+// Coloured by its value (v1.4 round 30, asked for): from 80 green, under 60
+// red, else white (RGBA).
+constexpr int kOverallHigh = 80, kOverallLow = 60;
+constexpr gekko::u32 kOverallHighColour = 0x50E650FFu, kOverallLowColour = 0xFF5A46FFu;
+bool g_overall_row = false;
+double g_row_x = 0.0;  // the row's side's x (fn_801967D8 r4)
+// A line-up row's name (fn_80167510 from 80192040 or 80192054: r3 the
+// record, its name at +0, "\ddd" an escaped character; r4 its x): drawn,
+// its width measured in its lettering (fn_80087B34 r3 0, r4 the text: f1),
+// for the cards after it (fn_801058C4 above). -1: none known.
+double g_name_end = -1.0;
+PPC_FUNC(fn_80167510) {
+  const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  const ::ppc::Context entry = ctx;
+  __imp__fn_80167510(ctx, base);
+  if (from != 0x80192040u && from != 0x80192054u) return;
+  g_name_end = -1.0;
+  const gekko::u32 record = static_cast<gekko::u32>(entry.gpr[3]);
+  if (record < 0x80000000u || record >= 0x81800000u - 0x14) return;
+  char name[0x30] = {};
+  for (gekko::u32 i = 0, n = 0; i < 0x14 && base[record + i] && n + 1 < sizeof name;) {
+    const gekko::u8* c = base + record + i;
+    if (c[0] == '\\' && i + 3 < 0x14 && c[1] && c[2] && c[3]) {
+      name[n++] = static_cast<char>(((c[1] - '0') << 6) + ((c[2] - '0') << 3) + (c[3] - '0'));
+      i += 4;
+    } else {
+      name[n++] = static_cast<char>(c[0]);
+      ++i;
+    }
+  }
+  std::memcpy(base + kLineupHint, name, sizeof name);
+  ::ppc::Context measure = entry;
+  measure.lr = 0, measure.gpr[3] = 0, measure.gpr[4] = kLineupHint;
+  fn_80087B34(measure, base);
+  g_name_end = static_cast<gekko::s16>(entry.gpr[4]) + measure.fpr[1].d0();
+}
+int player_overall(const gekko::u8* base, gekko::u32 record) {
+  if (record < 0x80000000u || record >= 0x81800000u - 0x4C) return -1;
+  const bool keeper = (base[record + 0x17] & 3) == 0;
+  int sum = 0, count = 0;
+  const gekko::u32 from = keeper ? 0x2B : 0x23;
+  const int nibbles = keeper ? 3 : 16;
+  for (int i = 0; i < nibbles; ++i, ++count) {
+    const gekko::u8 b = base[record + from + static_cast<gekko::u32>(i / 2)];
+    sum += i % 2 ? (b & 0xF) : (b >> 4);
+  }
+  return std::clamp(static_cast<int>(std::lround(11.0 * sum / count)), 10, 99);
+}
+PPC_FUNC(fn_801967D8) {
+  const ::ppc::Context entry = ctx;
+  const gekko::u32 place = static_cast<gekko::u32>(entry.gpr[3]);
+  const bool known = place >= 0x80000000u && place < 0x81800000u;
+  const int overall = known ? player_overall(base, ppc::load_be<gekko::u32>(base + place + 8)) : -1;
+  g_overall_row = overall >= 0;
+  g_row_x = static_cast<gekko::s16>(entry.gpr[4]);
+  __imp__fn_801967D8(ctx, base);
+  g_overall_row = false;
+  g_name_end = -1.0;
+  if (overall < 0) return;
+  char text[4];
+  std::snprintf(text, sizeof text, "%d", overall);
+  ::ppc::Context draw = entry;
+  const double x = static_cast<gekko::s16>(entry.gpr[4]) + kOverallX;
+  const double y = static_cast<gekko::s16>(entry.gpr[5]) + kOverallY;
+  gekko::u32 colour = overall >= kOverallHigh ? kOverallHighColour : overall < kOverallLow ? kOverallLowColour : 0xFFFFFFFFu;
+  if (entry.gpr[6]) {  // dimmed: as the game's colour for it (white times it)
+    const gekko::u32 dim = ppc::load_be<gekko::u32>(base + static_cast<gekko::u32>(entry.gpr[2]) - 0x1E10);
+    gekko::u32 mixed = dim & 0xFFu;
+    for (int shift = 8; shift < 32; shift += 8)
+      mixed |= (((colour >> shift) & 0xFFu) * ((dim >> shift) & 0xFFu) / 0xFFu) << shift;
+    colour = mixed;
+  }
+  hint_line(draw, base, text, y, x, colour);
+}
+
 // The bench's cursor (from 801915A4: r4 its row).
 PPC_FUNC(fn_80197660) {
   if (ctx.lr == 0x801915A8u) {
@@ -2330,7 +3190,15 @@ bool pre_line_up_on(const gekko::u8* base) {
 PPC_FUNC(fn_80192684) {
   const int side = static_cast<gekko::s16>(ctx.gpr[3]);
   const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  // A suspension (apply_suspensions): with our line-up before the match-up
+  // it was there; else (CHANGE PLAYERS only after Start) it is put in place
+  // now, without a screen (the game's own for it, asked for here, passes at
+  // once without a card): Start in the walk-on shows it.
+  const bool person = (side == 0 || side == 1) && human(base, side);
+  const bool ours_before = person && ppc::load_be<gekko::u32>(base + kPreLineUp);
+  if (person && !ours_before) apply_suspensions(ctx, base, side, true);
   __imp__fn_80192684(ctx, base);
+  if (ours_before) ctx.gpr[3] = 0;
   if (ctx.gpr[3] || (side != 0 && side != 1) || !human(base, side) || !pre_match_line_up(base) ||
       ppc::load_be<gekko::u32>(base + kPreLineUp))  // it came before the match-up
     return;
@@ -2801,9 +3669,22 @@ std::atomic<unsigned> g_switch_presses[2];
 std::atomic<bool> g_keeper_held[2];
 std::atomic<bool> g_switch_held[2];  // Switch player held (with the ball and Short pass: a one-two)
 extern std::atomic<unsigned> g_through_presses[2];  // below
+extern std::atomic<bool> g_through_high[2];         // below: the last press with Switch player held
+// The own buttons as the game's frame takes them: latched once a frame with
+// its controls (fn_8003C1CC), so a frame sees one state of them and the
+// marker can keep and play them again (below).
+struct OwnButtons {
+  unsigned switch_presses = 0;   // taken (zeroed) by the player switch
+  unsigned through_presses = 0;  // since the last frame, taken (zeroed) by the through pass
+  bool through_high = false, keeper_held = false, switch_held = false;
+};
+OwnButtons g_own[2];
 std::atomic<bool> g_extra_buttons{true};  // Settings::extra_buttons: off, they do nothing
 void vs4_set_extra_buttons(gekko::u8*, bool on) { g_extra_buttons.store(on, std::memory_order_relaxed); }
+void instant_replay_controls(triforce::Controls& c);  // above
 void vs4_own_buttons(triforce::Controls& c) {
+  replay_save_key(c);  // before the instant replay takes the players' controls
+  instant_replay_controls(c);
   if (now_ms() - g_line_up_seen.load(std::memory_order_relaxed) < 100)
     for (triforce::PlayerControls& p : c.players) {
       if (p.menu_x == 0.0f && p.menu_y == 0.0f) continue;
@@ -2820,7 +3701,10 @@ void vs4_own_buttons(triforce::Controls& c) {
     if (c.players[i].keeper_out && !back_held[i]) vs4_league::back_pressed();
     back_held[i] = c.players[i].keeper_out;
     if (switching && !held[i][0]) g_switch_presses[i].fetch_add(1, std::memory_order_relaxed);
-    if (keeper && !held[i][1]) g_through_presses[i].fetch_add(1, std::memory_order_relaxed);  // with the ball: a through pass
+    if (keeper && !held[i][1]) {  // with the ball: a through pass (high with Switch player held)
+      g_through_high[i].store(switching, std::memory_order_relaxed);
+      g_through_presses[i].fetch_add(1, std::memory_order_release);
+    }
     g_keeper_held[i].store(keeper, std::memory_order_relaxed);
     g_switch_held[i].store(switching, std::memory_order_relaxed);
     held[i][0] = switching;
@@ -2905,7 +3789,7 @@ PPC_FUNC(fn_800E30E0) {
     kept = {g_switch_frames, touch};
   }
   for (int person = 0; person < 2; ++person) {
-    if (!g_switch_presses[person].exchange(0, std::memory_order_relaxed) || !in_play || !ball || !players) continue;
+    if (!std::exchange(g_own[person].switch_presses, 0u) || !in_play || !ball || !players) continue;
     const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
     if (!p || !ppc::load_be<gekko::u32>(base + p + 4)) continue;
     const int now = static_cast<gekko::s8>(base[p + 0xA]);
@@ -2945,7 +3829,7 @@ constexpr gekko::u32 kKeeperOutAsk = 0x800AF144, kShootHeld = 0x400, kKeeperOutF
 PPC_FUNC(fn_800399C8) {
   const gekko::u32 person = ctx.gpr[3], mask = ctx.gpr[4], from = ctx.lr, counts = ctx.gpr[30];
   __imp__fn_800399C8(ctx, base);
-  if (from != kKeeperOutAsk || mask != kShootHeld || person >= 2 || !g_keeper_held[person].load(std::memory_order_relaxed)) return;
+  if (from != kKeeperOutAsk || mask != kShootHeld || person >= 2 || !g_own[person].keeper_held) return;
   ctx.gpr[3] = kShootHeld;
   // The game counts on from here: past 14 at once.
   if (ppc::load_be<gekko::u16>(base + counts + 0x36) < kKeeperOutFrames)
@@ -3012,6 +3896,7 @@ struct ActionBuffer {
 };
 ActionBuffer g_buffers[2];  // by person
 gekko::u8 g_actions_before[22];
+gekko::u8 g_kinds_before[22];  // each motion's kind last frame (kKickKind: his kick)
 // The ball's last touch in play (a place) and whether it was a goalkeeper's,
 // for the replay's calls: the game may move its own on for the set piece
 // after (a corner), and in the replay its players are not those of the
@@ -3019,6 +3904,8 @@ gekko::u8 g_actions_before[22];
 int g_live_touch = -1;
 bool g_live_touch_keeper = false;
 unsigned g_kicked_at[22], g_ended_at[22], g_played_at[22], g_buffer_frame;
+constexpr int kKickKind = 3, kShotKind = 5;  // a motion's kind (+0x16 & 0x3F): a kick, a shot
+constexpr unsigned kEndedKicked = 8;  // an action ended this soon after his kick: played by it
 int g_touch_before = -1;
 float g_ball_before[2];
 
@@ -3060,12 +3947,27 @@ void action_buffer(gekko::u8* base) {
     if (g_touch_before >= 0) g_played_at[g_touch_before] = g_kicked_at[g_touch_before] = g_ended_at[g_touch_before] = 0;
     g_touch_before = touch;
   }
-  // Whose chosen action has ended (his kick begun), and who has just
-  // played the ball (it flies from his touch).
+  // His motion's kind: kKickKind, kShotKind his kick.
+  auto kind_of = [&](int slot) -> int {
+    const gekko::u32 player = player_at(slot);
+    const gekko::u32 rec = player ? ppc::load_be<gekko::u32>(base + player + 0x10D8) : 0u;
+    const gekko::u32 motion = rec ? ppc::load_be<gekko::u32>(base + rec) : 0u;
+    return motion ? base[motion + 0x16] & 0x3F : -1;
+  };
+  // Whose chosen action has ended in his kick (begun), and who has just
+  // played the ball (it flies from his touch). An action the game let go
+  // without a kick (its time up: a long pass chosen as he dribbled on) is
+  // no kick begun: a press after it was kept back until the ball was gone
+  // (marked: a short pass, eighty frames).
+  auto kicking = [](int kind) { return kind == kKickKind || kind == kShotKind; };
   for (int slot = 0; slot < 22; ++slot) {
     const int action = in_play && ball ? action_of(slot) : 0;
-    if (g_actions_before[slot] && !action) g_ended_at[slot] = g_buffer_frame;
+    const int kind = in_play && ball ? kind_of(slot) : -1;
+    if (g_actions_before[slot] && !action &&
+        (kicking(kind) || kicking(g_kinds_before[slot]) || (g_kicked_at[slot] && g_buffer_frame - g_kicked_at[slot] <= kEndedKicked)))
+      g_ended_at[slot] = g_buffer_frame;
     g_actions_before[slot] = static_cast<gekko::u8>(action);
+    g_kinds_before[slot] = static_cast<gekko::u8>(kind);
   }
   if (ball) {
     const float bx = load_float(base + ball + 0x38), bz = load_float(base + ball + 0x40);
@@ -3220,14 +4122,17 @@ void action_buffer(gekko::u8* base) {
 // a new one. And he sprints: a player moves with his animation (fn_800B1AFC),
 // whose rate (+0x10C) the game sets at each animation's start (fn_800B2094);
 // while he runs ours it is kSprintRate times the game's, his legs and his
-// pace as much faster (1.45: about 0.17 a frame), and once his run ends the
-// game's again (unless an animation of its own has set another meanwhile).
-constexpr float kSprintRate = 1.45f;
+// pace as much faster (1.25: about 0.15 a frame; 1.45 looked hurried,
+// marked), and once his run ends the game's again (unless an animation of
+// its own has set another meanwhile).
+constexpr float kSprintRate = 1.25f;
 struct Run {
   bool on = false;
   float x = 0, z = 0;
   bool sprinting = false;  // his rate is ours
   float game_rate = 1;     // ... the game's own
+  bool arrow = false;      // the arrow over his head: a run asked for (Y held, a one-two)
+  bool offside_stop = false;  // a run before the pass: it ends a little past the offside line
 };
 void sprint(gekko::u8* base, gekko::u32 player, Run& r) {
   const float rate = load_float(base + player + 0x10C);
@@ -3317,6 +4222,9 @@ bool start_run_forward(gekko::u8* base, int slot) {
 // within kRunCone), led along his run if he runs on (to where he and the
 // ball arrive together, the ball faster than he runs), else towards the
 // other side's goal (kThroughLeadStanding); the pace by the way (through_aim).
+// High through pass (Switch player held as Y is pressed: L1 + Y): the same,
+// given as a Long pass press; the game's lofted kick (rise 25 degrees) is
+// turned so, its pace and the meeting point by its flight (through_aim).
 //
 // One-two (Extra buttons: Switch player held and Short pass, with the ball):
 // the pass is the game's; once the ball is off, its passer runs forward
@@ -3325,6 +4233,7 @@ bool start_run_forward(gekko::u8* base, int slot) {
 // as a through pass; any other is the game's. Dropped when the other
 // side touches the ball, play stops, or the passer gets it.
 std::atomic<unsigned> g_through_presses[2];
+std::atomic<bool> g_through_high[2];
 struct Meeting {  // see through_aim
   int slot = -1;
   float x = 0, z = 0;
@@ -3340,7 +4249,6 @@ constexpr float kChaseHandOver = 4.0f;  // the ball this near him: his to take (
 Chase g_chase[2];
 constexpr unsigned kChaseExtra = 40;  // frames after the ball's
 struct ThroughPass {
-  unsigned seen = 0;  // presses of g_through_presses taken
   int slot = -1;      // the kicker, his pass a through pass
   unsigned age = 0;
   unsigned giving = 0;  // frames the Short pass press was given (0: not)
@@ -3353,8 +4261,15 @@ struct ThroughPass {
   unsigned hold = 0;     // frames held
   int runner = -1;       // the teammate it is for (-1: the pass's way chooses)
   bool ran = false;      // held: he ran, the pass is his whatever its way
+  bool high = false;     // Switch player held with the press: a high one (the game's long pass)
 };
 ThroughPass g_through[2];
+constexpr unsigned kYWait = 90;  // frames a Y press waits for the ball coming to him
+constexpr float kYLooseNear = 25.0f;  // a free ball he runs to: at most this far from him
+constexpr float kYLooseFree = 8.0f;   // ... and at least this far from its last touch (Y on
+                                      // defence brings the keeper out: not with the other's ball)
+unsigned g_y_wait[2];  // by person
+int g_y_from[2] = {-1, -1};  // ... the ball's last touch as it was pressed
 struct OneTwo {
   int passer = -1;     // none
   int receiver = -1;   // the one who got the ball (-1: not yet)
@@ -3370,11 +4285,16 @@ OneTwo g_one_two[2];
 float g_place_before[22][2], g_pace[22][2];  // each player's place and pace (a frame, smoothed)
 constexpr float kThroughCone = 0.80f;  // cos of 37 degrees
 constexpr float kRunCone = 0.50f;      // cos of 60 degrees
-constexpr float kThroughLeadMin = 4.0f, kThroughLeadRunMax = 24.0f, kThroughLeadStanding = 3.5f;
-constexpr float kRunnerSprintPace = 0.17f;  // a frame, sprinting (kSprintRate)
-constexpr double kBallFlatFrames = 10.0, kBallRollOut = 0.013, kThroughPaceOverRun = 0.06, kMeetBallPace = 0.18;
-constexpr double kThroughPaceBase = 0.09, kThroughPacePerUnit = 0.0077, kThroughPaceMin = 0.14;  // a frame; by the way (units)
-constexpr unsigned kThroughHold = 10, kThroughHoldMax = 180, kOneTwoFrames = 300;
+constexpr float kThroughLeadMin = 4.0f, kThroughLeadRunMax = 18.0f, kThroughLeadStanding = 3.5f, kThroughLeadByWay = 0.6f;
+constexpr float kRunnerSprintPace = 0.15f;  // a frame, sprinting (kSprintRate)
+constexpr double kBallFlatFrames = 10.0, kBallRollOut = 0.013, kThroughPaceOverRun = 0.04, kMeetBallPace = 0.13;
+constexpr double kMeetRunnerPace = 0.09;  // a runner's ball at the meeting point (through_aim)
+constexpr double kThroughPaceBase = 0.08, kThroughPacePerUnit = 0.007, kThroughPaceMin = 0.13;  // a frame; by the way (units)
+constexpr double kThroughPaceMax = 0.38;  // (0.5 was too hard: for a near one)
+constexpr double kThroughPaceLongMax = 0.62, kThroughLongFrom = 20.0, kThroughLongTo = 45.0;  // see through_aim
+constexpr double kNeverFrames = 999.0;
+constexpr double kChaseFramesMax = 240.0;  // a meeting's frames at most (the chase's limit)
+constexpr unsigned kThroughHold = 15, kThroughHoldMax = 180, kOneTwoFrames = 300;
 
 int action_chosen(gekko::u8* base, int slot) {
   const gekko::u32 player = player_of(base, slot);
@@ -3424,8 +4344,22 @@ constexpr unsigned kForesightFrames = 14;  // the players' foresight of a kick (
 // on to it, sprinting, after the kick: the game's AI let him trot, about
 // 0.08 a frame, and the ball ran on ahead of him), and the ball's frames.
 Meeting g_meeting;
+// A high one (high: the game's long pass kick, its rise 25 degrees,
+// kHighRise; the game's were 23 to 43, pace 0.18 to 0.33 a frame). It sails
+// down kHighLandShort before the point he meets it, into his run.
+// Measured: the ball falls 0.0026 a frame each frame, and in the air it
+// keeps about 0.85 to 0.9 of the way a thrown ball would go (8 to 24 units
+// in 50 to 117 frames); so the pace for a way q is sqrt(q / kHighReach)
+// (within the game's: much faster it flew far too high), its frames in the
+// air pace * 2 sin(rise) / 0.0026.
+constexpr gekko::u32 kHighRise = 0x1200;  // a halfword of a turn: 25 degrees
+constexpr double kBallFall = 0.0026, kHighRiseSin = 0.427, kHighRiseCos = 0.904, kHighAirKept = 0.9;
+constexpr double kHighReach = 2.0 * kHighRiseSin * kHighRiseCos * kHighAirKept / kBallFall;  // units a pace squared
+constexpr double kHighPaceMin = 0.15, kHighPaceMax = 0.36;
+constexpr float kHighLeadRunMax = 30.0f, kHighLeadStanding = 6.0f;
+constexpr double kHighLandShort = 3.0;
 bool through_aim(gekko::u8* base, int kicker, gekko::u32& way, double& pace, int prefer = -1, bool force = false, bool only = false,
-                 unsigned ahead = 0) {
+                 unsigned ahead = 0, bool high = false) {
   const gekko::u32 kp = player_of(base, kicker);
   if (!kp) return false;
   auto place = [&](int slot, float& x, float& z) {
@@ -3458,11 +4392,21 @@ bool through_aim(gekko::u8* base, int kicker, gekko::u32& way, double& pace, int
   // The ball's frames to a point q away at pace p a frame (measured, passes
   // of 0.2 to 0.4: about its pace for 10 frames, then 1.3% less a frame;
   // so it rolls about 87 times its pace at most).
+  // A point it does not reach (or only as it dies): kNeverFrames (this was
+  // 30, and a long one, 30 units and more at 0.38, was taken for quick: the
+  // ball died short, the runner past it, the ball into his back).
   const auto frames_to = [](double q, double p) {
     const double flat = kBallFlatFrames * p;
     if (q <= flat) return q / p;
     const double left = 1.0 - kBallRollOut * (q - flat) / p;
-    return left > 0.1 ? kBallFlatFrames + std::log(left) / std::log(1.0 - kBallRollOut) : 3.0 * kBallFlatFrames;
+    return left > 0.1 ? kBallFlatFrames + std::log(left) / std::log(1.0 - kBallRollOut) : kNeverFrames;
+  };
+  // The pace at most: kThroughPaceMax up to kThroughLongFrom units (a near
+  // one harder was too hard), then more for the longer way (to
+  // kThroughPaceLongMax at kThroughLongTo), so that it still gets there.
+  const auto pace_max = [](double q) {
+    const double t = std::clamp((q - kThroughLongFrom) / (kThroughLongTo - kThroughLongFrom), 0.0, 1.0);
+    return kThroughPaceMax + t * (kThroughPaceLongMax - kThroughPaceMax);
   };
   // The pace: the game's raised for the longer way, but no more than the
   // way asks for (a near teammate's ball at the game's pace, 0.3 to 0.4,
@@ -3470,16 +4414,21 @@ bool through_aim(gekko::u8* base, int kicker, gekko::u32& way, double& pace, int
   // its way (a slower ball he overtook: it came into his back).
   const double game_pace = pace;
   const auto pace_for = [&](double q, double along) {
-    const double by_way = std::clamp(kThroughPaceBase + kThroughPacePerUnit * q, kThroughPaceMin, 0.5);
+    const double by_way = std::clamp(kThroughPaceBase + kThroughPacePerUnit * q, kThroughPaceMin, pace_max(q));
     const double p = std::max(std::min(game_pace * std::sqrt(q / best_d) * 0.95, by_way), along + kThroughPaceOverRun);
-    return std::clamp(p, kThroughPaceMin, 0.5);
+    return std::clamp(p, kThroughPaceMin, pace_max(q));
   };
-  // For one who runs on: still kMeetBallPace a frame as it meets him (a
-  // little faster than his sprint: into his stride, not dying behind him).
-  const auto meeting_pace = [&](double q, double along) {
-    const double p = (q + kMeetBallPace / kBallRollOut) / (kBallFlatFrames + 1.0 / kBallRollOut);
-    return std::clamp(std::max(p, along + kThroughPaceOverRun), kThroughPaceMin, 0.5);
+  // For one who runs on: still `arrive` a frame as it meets him (a little
+  // slower than his sprint: into his stride; faster, 0.18, it ran on away
+  // from him, too hard and too deep; at kMeetBallPace, 0.13, a long one
+  // still rolled about 10 units past the point, to the keeper: marked, so
+  // kMeetRunnerPace for a runner).
+  const auto meeting_pace = [&](double q, double along, double arrive = kMeetBallPace) {
+    const double p = (q + arrive / kBallRollOut) / (kBallFlatFrames + 1.0 / kBallRollOut);
+    return std::clamp(std::max(p, along + kThroughPaceOverRun), kThroughPaceMin, pace_max(q));
   };
+  const auto high_pace = [](double q) { return std::clamp(std::sqrt(q / kHighReach), kHighPaceMin, kHighPaceMax); };
+  const auto air_frames = [](double p) { return 2.0 * p * kHighRiseSin / kBallFall; };
   float tx, tz, q = 0;
   const auto aim_at = [&](float x, float z) {
     tx = x, tz = z;
@@ -3493,23 +4442,46 @@ bool through_aim(gekko::u8* base, int kicker, gekko::u32& way, double& pace, int
       if (g > 1.0f) lx = gx / g, lz = gz / g;
     }
     const float run = std::max(v, kRunnerSprintPace);  // he sprints on to the point (the chase)
+    // The lead at most kThroughLeadByWay of the way to him (a near one's
+    // ball went as deep as a far one's, 18 units, into the corner: marked).
+    // One sent on a run (a one-two, Y held) may be led on to its end, near
+    // or not: he sprints there anyway (v1.4 round 29, marked: a one-two's
+    // runner 5.4 away was led 4 units, the ball 7.5 at 0.17, he long past
+    // it as it died).
+    const float lead_cap = high ? kHighLeadRunMax : kThroughLeadRunMax;
+    float lead_max = std::clamp(kThroughLeadByWay * best_d, kThroughLeadMin, lead_cap);
+    if (g_run[best].on)
+      lead_max = std::max(lead_max, std::min(std::hypot(g_run[best].x - rx, g_run[best].z - rz), lead_cap));
     // He runs on while the kick comes (ahead frames) and the ball rolls:
     // the point where both arrive, found again a few times.
     float lead = kThroughLeadMin;
     for (int k = 0; k < 6; ++k) {
       aim_at(rx + lx * lead, rz + lz * lead);
       if (q < 4.0f) break;
+      if (high) {
+        pace = high_pace(q - kHighLandShort);
+        lead = std::clamp(static_cast<float>(run * (ahead + air_frames(pace))), kThroughLeadMin, lead_max);
+        continue;
+      }
       const double along = run * ((tx - px) * lx + (tz - pz) * lz) / q;
-      pace = meeting_pace(q, along);
-      lead = std::clamp(static_cast<float>(run * (ahead + frames_to(q, pace))), kThroughLeadMin, kThroughLeadRunMax);
+      pace = meeting_pace(q, along, kMeetRunnerPace);
+      lead = std::clamp(static_cast<float>(run * (ahead + frames_to(q, pace))), kThroughLeadMin, lead_max);
     }
-    g_meeting = {best, tx, tz, true, static_cast<unsigned>(frames_to(q, pace))};
+    // (Not raised to catch up with him when the lead is held at lead_max
+    // (v1.4 round 27): a near runner's ball was then far too hard, out of
+    // play. The pace stays the way's: by the distance to him and his lead,
+    // still kMeetRunnerPace as it reaches the point; he waits there for it.)
+    g_meeting = {best, tx, tz, true, static_cast<unsigned>(high ? air_frames(pace) : std::min(frames_to(q, pace), kChaseFramesMax))};
   } else {  // he stands: into his stride, towards their goal, a little the pass's way
     float lx = fx * 0.8f + ux * 0.2f, lz = fz * 0.8f + uz * 0.2f;
     const float l = std::sqrt(lx * lx + lz * lz);
     lx /= l, lz /= l;
-    aim_at(rx + lx * kThroughLeadStanding, rz + lz * kThroughLeadStanding);
-    pace = pace_for(q, 0.0);
+    const float ahead_of_him = high ? kHighLeadStanding : kThroughLeadStanding;
+    aim_at(rx + lx * ahead_of_him, rz + lz * ahead_of_him);
+    // (At least the pace that still reaches him at kMeetBallPace: by the
+    // way alone a short one was too slow, 0.136 for 8 units, about 87
+    // frames - it starved on its way, marked in play.)
+    pace = high ? high_pace(q - kHighLandShort) : std::max(pace_for(q, 0.0), meeting_pace(q, 0.0));
     g_meeting = {best, tx, tz, false, 0};
   }
   if (q < 4.0f) return false;
@@ -3517,6 +4489,107 @@ bool through_aim(gekko::u8* base, int kicker, gekko::u32& way, double& pace, int
   return true;
 }
 
+// A pass or shot chosen too early (v1.4): the game gives a chosen action
+// (+0x2C of the action block 1-3) a count of frames (+0x2E, counted up to
+// +0x30; fn_800AEF6C, 800AF7C4); at its end the action is cleared unless
+// the kick has begun (+0x2D). For one who has not got the ball yet (a pass
+// still coming to him, his dribble's ball a step ahead) it ran out: the
+// press was lost (marked in play: 10 to 28 frames, the ball arrived a
+// moment later, and he only took it in). (Keeping the count back instead
+// kept the kick back too: it begins at the count's end.) Now, for a
+// person's player, a press run out so is pressed again for him (the game
+// chooses anew, its count from then), as long as the ball is his side's
+// and near (kRetryNear), at most kRetryFrames after the first press: he
+// plays it once he has it. Held as long as it was (a long pass, a shot).
+constexpr unsigned kRetryFrames = 90;
+constexpr float kRetryNear = 20.0f;
+struct PassRetry {
+  int slot = -1;          // the player whose action it is
+  gekko::u8 action = 0;   // 1-3, as chosen
+  gekko::s16 count = 0, limit = 0;
+  bool begun = false;     // his kick begun (+0x2D)
+  unsigned since = 0;     // frames since the first press of it
+  unsigned held = 0;      // frames its button was held
+  unsigned holding = 0;   // pressed again: frames to hold it on
+  bool again = false;     // pressed again, not chosen yet
+};
+PassRetry g_pass_retry[2];  // by person
+void pass_retry(gekko::u8* base) {
+  const gekko::u32 touches = ppc::load_be<gekko::u32>(base + kTouches), ball = ppc::load_be<gekko::u32>(base + kMatchBall);
+  const int touch = touches ? static_cast<gekko::s8>(base[touches + 0x204]) : -2;
+  const bool in_play = ppc::load_be<gekko::u32>(base + kPlayState) == kInPlayState;
+  for (int person = 0; person < 2; ++person) {
+    PassRetry& r = g_pass_retry[person];
+    const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
+    const int now = p && ppc::load_be<gekko::u32>(base + p + 4) == 1 ? static_cast<gekko::s8>(base[p + 0xA]) : -1;
+    const gekko::u32 player = now >= 0 && now < 22 ? player_of(base, now) : 0u;
+    const gekko::u32 block = player ? ppc::load_be<gekko::u32>(base + player + kActionBlock) : 0u;
+    // A goalkeeper's too while a teammate's ball comes to him (v1.4 round
+    // 30, marked: a back pass rolling to him, Short pass pressed early, run
+    // out 15 frames before it came; he took it in at his feet). Not once he
+    // has it: his buttons with the ball in his hands are his own.
+    if (!in_play || !ball || !block || !g_action_buffer.load(std::memory_order_relaxed) || (keeper_at(base, now) && touch == now)) {
+      r = {};
+      continue;
+    }
+    const gekko::u8 action = base[block + kActionChosen];
+    const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
+    if (r.slot >= 0) ++r.since;
+    if (action >= 1 && action <= 3) {
+      const gekko::u16 button = kActionButtons[action - 1];
+      const bool same = r.slot == now && r.action == action;
+      if (!same) {  // a new one (the first press, or pressed again)
+        if (!(r.again && r.slot == now)) r.since = 0, r.held = 0;
+        r.slot = now, r.action = action, r.again = false;
+      }
+      if (r.holding) {  // pressed again: held on
+        --r.holding;
+        ppc::store_be<gekko::u16>(base + pad + 4, ppc::load_be<gekko::u16>(base + pad + 4) | button);
+        ppc::store_be<gekko::u16>(base + kHeldFrames[action - 1] + 2u * static_cast<gekko::u32>(person), static_cast<gekko::u16>(r.held - r.holding));
+      } else if (ppc::load_be<gekko::u16>(base + pad + 4) & button) {
+        ++r.held;
+      }
+      gekko::s16 count = static_cast<gekko::s16>(ppc::load_be<gekko::u16>(base + block + 0x2E));
+      const gekko::s16 limit = static_cast<gekko::s16>(ppc::load_be<gekko::u16>(base + block + 0x30));
+      // His dribble's touch starts the count again (from 5, 1.4 round 28:
+      // a long pass held on, touches every 32 frames, its end 37-40: never
+      // played, marked): on from where it was, not for a new press.
+      const bool pressed = (ppc::load_be<gekko::u16>(base + pad + 8) & button) != 0;
+      if (same && !pressed && !r.begun && count < r.count && r.count < limit && touch == now) {
+        count = static_cast<gekko::s16>(r.count + 1);
+        ppc::store_be<gekko::u16>(base + block + 0x2E, static_cast<gekko::u16>(count));
+      }
+      r.count = count;
+      r.limit = limit;
+      r.begun = base[block + 0x2D] != 0;
+      continue;
+    }
+    // No action now: did his run out (the count at its end, no kick begun)?
+    const bool ran_out = r.slot == now && r.action && !r.begun && r.count + 1 >= r.limit;
+    const gekko::u8 was = r.action;
+    r.action = 0;
+    if (!ran_out) {
+      if (!r.again && (r.slot != now || r.since > kRetryFrames)) r = {};
+      continue;
+    }
+    const float dx = load_float(base + player + 0x1320) - load_float(base + ball + 0x38);
+    const float dz = load_float(base + player + 0x1328) - load_float(base + ball + 0x40);
+    const bool his_ball = touch >= 0 && touch / 11 == now / 11 && dx * dx + dz * dz < kRetryNear * kRetryNear;
+    if (!his_ball || r.since > kRetryFrames) {
+      r = {};
+      continue;
+    }
+    const int i = was - 1;
+    const gekko::u16 button = kActionButtons[i];
+    ppc::store_be<gekko::u16>(base + pad + 4, ppc::load_be<gekko::u16>(base + pad + 4) | button);
+    ppc::store_be<gekko::u16>(base + pad + 8, ppc::load_be<gekko::u16>(base + pad + 8) | button);
+    ppc::store_be<gekko::u16>(base + kHeldFrames[i] + 2u * static_cast<gekko::u32>(person), 1);
+    r.holding = r.held > 1 ? std::min(r.held, kBufferHeldMax) - 1 : 0;
+    r.again = true;  // (chosen anew: the next frame's)
+  }
+}
+
+constexpr float kSetPieceReach = 3.0f;  // a set piece's taker: at most this far from the ball
 void through_pass_press(gekko::u8* base) {
   const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers), touches = ppc::load_be<gekko::u32>(base + kTouches);
   const bool in_play = ppc::load_be<gekko::u32>(base + kPlayState) == kInPlayState && players && touches;
@@ -3558,19 +4631,33 @@ void through_pass_press(gekko::u8* base) {
       g_run[c.slot].on = false;
       c = {};
     }
-    const unsigned presses = g_through_presses[person].load(std::memory_order_relaxed);
-    const bool pressed = presses != t.seen;
-    t.seen = presses;
+    bool pressed = std::exchange(g_own[person].through_presses, 0u) != 0;
     const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
     const int now = p && ppc::load_be<gekko::u32>(base + p + 4) == 1 ? static_cast<gekko::s8>(base[p + 0xA]) : -1;
     auto end_through = [&] {
       if (t.runner >= 0 && (o.passer != t.runner)) g_run[t.runner].on = false;
-      t = {t.seen};
+      t = {};
     };
     auto end_one_two = [&] {
       if (o.passer >= 0) g_run[o.passer].on = false;
       o = {};
     };
+    // Y as the game's Short pass (with Switch player held: Long pass).
+    const auto y_as_pass = [&] {
+      const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
+      const bool high = g_own[person].through_high;
+      const gekko::u16 button = kActionButtons[high ? 1 : 0];
+      ppc::store_be<gekko::u16>(base + pad + 4, ppc::load_be<gekko::u16>(base + pad + 4) | button);
+      ppc::store_be<gekko::u16>(base + pad + 8, ppc::load_be<gekko::u16>(base + pad + 8) | button);
+      ppc::store_be<gekko::u16>(base + kHeldFrames[high ? 1 : 0] + 2u * static_cast<gekko::u32>(person), 1);
+    };
+    // A set piece of his (a throw-in, goal kick, corner or free kick: his
+    // player at the ball): no through pass either, Y is the game's pass
+    // too. (Before, Y did nothing: at a goal kick it waited for Short pass.)
+    if (const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+        pressed && state >= kThrowIn && state <= kFreeKick && now >= 0 && now < 22 &&
+        g_extra_buttons.load(std::memory_order_relaxed) && ball_distance(now) < kSetPieceReach)
+      y_as_pass();
     if (!in_play || now < 0 || now >= 22 || !g_extra_buttons.load(std::memory_order_relaxed)) {
       end_through();
       end_one_two();
@@ -3578,7 +4665,7 @@ void through_pass_press(gekko::u8* base) {
     }
     const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
     // A one-two begins: Switch player held, Short pass pressed, his ball.
-    if (o.passer < 0 && g_switch_held[person].load(std::memory_order_relaxed) &&
+    if (o.passer < 0 && g_own[person].switch_held &&
         (ppc::load_be<gekko::u16>(base + pad + 8) & kActionButtons[0]) && touch == now && !keeper_at(base, now)) {
       o = {now};
     }
@@ -3591,7 +4678,7 @@ void through_pass_press(gekko::u8* base) {
         if (action_chosen(base, o.passer) == 1) o.chosen = true;
         if (o.chosen && touch == o.passer && ball_distance(o.passer) > 3.0f && !action_chosen(base, o.passer)) {
           o.off = true;
-          start_run_forward(base, o.passer);
+          if (start_run_forward(base, o.passer)) g_run[o.passer].arrow = g_run[o.passer].offside_stop = true;
         } else if (o.age > 90 || (touch >= 0 && touch != o.passer)) {
           end_one_two();  // no pass of his
         }
@@ -3605,8 +4692,36 @@ void through_pass_press(gekko::u8* base) {
         if (a == 1 || a == 2) o.taken = true;
       }
     }
+    // His goalkeeper with the ball (in his hands or at his feet): no through
+    // pass, Y is the game's Short pass (with Switch player held: Long pass),
+    // his throw or kick. (Before, Y did nothing there.)
+    // Y pressed while a teammate's ball is on its way to him (not his yet),
+    // or while a free ball (away from whoever touched it last, the other
+    // side's too: a clearance, a ball rolling out) is near and he runs to
+    // it: kept kYWait frames, his through pass once he has it (it was lost:
+    // he only took the ball in, turned and lost it; to a free ball it did
+    // nothing until he had it and pressed again). Dropped when another
+    // touches the ball, or the one who touched it last has it again.
+    unsigned& y_wait = g_y_wait[person];
+    int& y_from = g_y_from[person];
+    const bool coming = touch >= 0 && touch / 11 == now / 11;
+    if (pressed && touch != now && touch >= 0 && t.slot < 0 &&
+        (coming ? ball_distance(touch) > 3.0f : ball_distance(touch) > kYLooseFree && ball_distance(now) < kYLooseNear)) {
+      y_wait = kYWait;
+      y_from = touch;
+    } else if (y_wait && (--y_wait == 0 || (touch >= 0 && touch != y_from && touch != now) ||
+                          (touch == y_from && !coming && ball_distance(touch) < 3.0f) || t.slot >= 0)) {
+      y_wait = 0;
+    }
+    if (y_wait && touch == now && !action_chosen(base, now)) {
+      pressed = true;
+      y_wait = 0;
+    }
+    if (pressed && touch == now && keeper_at(base, now) && t.slot < 0) y_as_pass();
     if (pressed && touch == now && !keeper_at(base, now) && !action_chosen(base, now) && t.slot < 0) {
-      t = {t.seen, now};
+      t = {};
+      t.slot = now;
+      t.high = g_own[person].through_high;
       t.holding = true;
       t.runner = facing_teammate(base, now);
     }
@@ -3622,8 +4737,9 @@ void through_pass_press(gekko::u8* base) {
         // the one aimed at now (the lever may have turned him since the press)
         if (const int aimed = facing_teammate(base, now); aimed >= 0) t.runner = aimed;
         if (t.runner >= 0) t.ran = start_run_forward(base, t.runner);
+        if (t.ran) g_run[t.runner].arrow = g_run[t.runner].offside_stop = true;
       }
-      if (!g_keeper_held[person].load(std::memory_order_relaxed) || t.hold > kThroughHoldMax) {
+      if (!g_own[person].keeper_held || t.hold > kThroughHoldMax) {
         t.holding = false;
         t.giving = 1;
         t.age = 0;
@@ -3632,23 +4748,50 @@ void through_pass_press(gekko::u8* base) {
     }
     if (t.giving) {
       const int action = action_chosen(base, now);
-      if (now != t.slot || touch != t.slot || (action && action != 1) || t.giving > kBufferGiving) {
+      // Short pass given (a high one: Long pass).
+      const int kind = t.high ? 2 : 1;
+      if (now != t.slot || touch != t.slot || (action && action != kind) || t.giving > kBufferGiving) {
         end_through();
         continue;
       }
-      if (action == 1) {
+      if (action == kind) {
         t.giving = 0;
         t.taken = true;
       } else {
         ++t.giving;
-        ppc::store_be<gekko::u16>(base + pad + 4, ppc::load_be<gekko::u16>(base + pad + 4) | kActionButtons[0]);
-        ppc::store_be<gekko::u16>(base + pad + 8, ppc::load_be<gekko::u16>(base + pad + 8) | kActionButtons[0]);
-        ppc::store_be<gekko::u16>(base + kHeldFrames[0] + 2u * static_cast<gekko::u32>(person), 1);
+        const gekko::u16 button = kActionButtons[kind - 1];
+        ppc::store_be<gekko::u16>(base + pad + 4, ppc::load_be<gekko::u16>(base + pad + 4) | button);
+        ppc::store_be<gekko::u16>(base + pad + 8, ppc::load_be<gekko::u16>(base + pad + 8) | button);
+        ppc::store_be<gekko::u16>(base + kHeldFrames[kind - 1] + 2u * static_cast<gekko::u32>(person), 1);
       }
     }
     // Played (the kick clears it), another touched the ball, or too long.
     if (t.age > 120 || (touch >= 0 && touch != t.slot)) end_through();
   }
+}
+
+// Turned away since (marked: Y held with the lever right, the runner
+// chosen; let go, the lever up and right, the kick some eighty frames later
+// - he had turned, the pass still went to the runner behind his back): if
+// the kicker faces outside kRunCone of his runner now and another teammate
+// is that way, the pass is that one's; the run ends.
+void through_reaim(gekko::u8* base, int kicker, ThroughPass& t) {
+  if (t.runner < 0) return;
+  const gekko::u32 player = player_of(base, kicker), runner = player_of(base, t.runner);
+  if (!player || !runner) return;
+  constexpr double kTurn = 6.283185307179586 / 65536.0;
+  const gekko::u16 face = ppc::load_be<gekko::u16>(base + player + kFacing);
+  const float ux = static_cast<float>(std::sin(face * kTurn)), uz = static_cast<float>(std::cos(face * kTurn));
+  const float dx = load_float(base + runner + kPlaceX) - load_float(base + player + kPlaceX);
+  const float dz = load_float(base + runner + kPlaceZ) - load_float(base + player + kPlaceZ);
+  const float d = std::sqrt(dx * dx + dz * dz);
+  if (d > 0.1f && (dx * ux + dz * uz) / d >= kRunCone) return;  // still his way
+  const int now = facing_teammate(base, kicker);
+  if (now < 0 || now == t.runner) return;
+  std::fprintf(stderr, "[through] slot %d turned away from %d: the pass is %d's\n", kicker, t.runner, now);
+  g_run[t.runner].on = false;
+  t.runner = now;
+  t.ran = false;
 }
 
 // A through pass's kick, and its foresight before (see through_pass_press).
@@ -3659,23 +4802,28 @@ PPC_FUNC(fn_80014F14) {
     for (int person = 0; person < 2; ++person) {
       ThroughPass& t = g_through[person];
       if (!t.taken || t.slot != kicker) continue;
+      if (!t.foreseen) through_reaim(base, kicker, t);
       gekko::u32 way = ctx.gpr[6];
       double pace = ctx.fpr[1].d0();
       // As foreseen (the players run for that ball), else aimed now.
-      const bool aimed = t.foreseen ? t.aimed : through_aim(base, kicker, way, pace, t.runner, t.ran);
+      const bool aimed = t.foreseen ? t.aimed : through_aim(base, kicker, way, pace, t.runner, t.ran, false, 0, t.high);
       if (aimed) {
         if (t.foreseen) way = t.way, pace = t.pace;
         else t.meeting = g_meeting;
         ctx.gpr[6] = way, ctx.fpr[1].set0(pace);
         ctx.fpr[2].set0(0.0), ctx.fpr[3].set0(0.0);  // no swerve (the kicker's, for the game's way)
+        if (t.high) ctx.gpr[5] = kHighRise;
       }
       if (t.runner >= 0) g_run[t.runner].on = false;  // the ball is his to run for
       // ... on to the meeting point, sprinting, until someone has the ball
       if (aimed && t.meeting.chase && t.meeting.slot >= 0) {
         g_run[t.meeting.slot] = {true, t.meeting.x, t.meeting.z};
+        // (His arrow only if he ran for it, Y held: a pass tapped sends
+        // him after the ball without one.)
+        g_run[t.meeting.slot].arrow = t.ran && t.meeting.slot == t.runner;
         g_chase[person] = {t.meeting.slot, kicker, 0, t.meeting.frames + kChaseExtra, static_cast<gekko::u32>(ctx.gpr[3])};
       }
-      t = {t.seen};
+      t = {};
     }
     for (OneTwo& o : g_one_two) {
       if (!o.taken || o.receiver != kicker) continue;
@@ -3696,11 +4844,16 @@ PPC_FUNC(fn_80014EC8) {
     const int kicker = static_cast<gekko::s8>(ctx.gpr[7] & 0xFF);
     for (ThroughPass& t : g_through) {
       if (!t.taken || t.slot != kicker) continue;
+      through_reaim(base, kicker, t);
       gekko::u32 way = ctx.gpr[6];
       double pace = ctx.fpr[1].d0();
       t.foreseen = true;
-      t.aimed = through_aim(base, kicker, way, pace, t.runner, t.ran, false, kForesightFrames);
+      t.aimed = through_aim(base, kicker, way, pace, t.runner, t.ran, false, kForesightFrames, t.high);
+      if (t.aimed)
+        std::fprintf(stderr, "[through] slot %d to %d: pace %.3f, %s in %u frames\n", kicker, g_meeting.slot, pace,
+                     g_meeting.chase ? "he runs on, meets it" : "he stands", g_meeting.frames);
       if (t.aimed) t.way = way, t.pace = pace, t.meeting = g_meeting, ctx.gpr[6] = way, ctx.fpr[1].set0(pace), ctx.fpr[2].set0(0.0), ctx.fpr[3].set0(0.0);
+      if (t.aimed && t.high) ctx.gpr[5] = kHighRise;  // (its rise as the kick's, r5)
     }
     for (OneTwo& o : g_one_two) {
       if (!o.taken || o.receiver != kicker) continue;
@@ -3715,11 +4868,18 @@ PPC_FUNC(fn_80014EC8) {
 }
 
 
-// The AI's orders (see Run): for a player who runs ours, its point ours.
+// The AI's orders (see Run): for a player who runs ours, its point ours,
+// and its kind (r5, kept at +0x12C1, which the motion's choice reads) one
+// the AI gives for a run: with the kind it had (0x22, or a waiting one
+// such as 0x1B / 0x2D) he often only jogged (marked twice: 1.75 a stride,
+// about 0.1 a frame), with 0x1F the game's running motion nearly always
+// (measured, forced runs: 1694 of 1719 frames).
+constexpr gekko::u8 kRunOrder = 0x1F;
 PPC_FUNC(fn_800B61AC) {
   const gekko::u32 v = static_cast<gekko::u32>(ctx.gpr[4]);
   const int slot = v ? slot_of(base, static_cast<gekko::u32>(ctx.gpr[3])) : -1;
   if (slot >= 0 && g_run[slot].on) {
+    ctx.gpr[5] = kRunOrder;  // a run's order (his gait a run, not a jog)
     gekko::u8 saved[12];
     std::memcpy(saved, base + v, 12);
     store_float(base + v, g_run[slot].x);
@@ -3734,7 +4894,7 @@ PPC_FUNC(fn_800B61AC) {
 // player not controlled, r24 the player).
 bool runs_ours(const gekko::u8* base, gekko::u32 player) {
   const int s = slot_of(base, player);
-  return s >= 0 && g_run[s].on;
+  return s >= 0 && g_run[s].on && g_run[s].arrow;
 }
 PPC_HOOK(Vs4RunnerArrowShown) {
   if (runs_ours(base, static_cast<gekko::u32>(ctx.gpr[24]))) ctx.gpr[0] = 1;
@@ -3756,13 +4916,44 @@ PPC_HOOK(Vs4RunnerArrowDone) {
     g_arrow_as_controlled = false;
   }
 }
+// How far slot is past the offside line, along the way to the other
+// side's goal: the line is their last but one player's, or the ball's, or
+// the halfway line's, whichever is nearest their goal (0 or less: onside).
+float past_offside_line(gekko::u8* base, int slot) {
+  const gekko::u32 player = player_of(base, slot), ball = ppc::load_be<gekko::u32>(base + kMatchBall);
+  float fx, fz;
+  if (!player || !ball || !attack_way(base, slot / 11, fx, fz)) return 0.0f;
+  const auto ahead = [&](gekko::u32 p) { return load_float(base + p + kPlaceX) * fx + load_float(base + p + kPlaceZ) * fz; };
+  float last = -1e9f, last_but_one = -1e9f;
+  for (int s = slot < 11 ? 11 : 0, end = s + 11; s < end; ++s) {
+    const gekko::u32 q = player_of(base, s);
+    if (!q) continue;
+    const float a = ahead(q);
+    if (a > last) last_but_one = last, last = a;
+    else if (a > last_but_one) last_but_one = a;
+  }
+  const float ball_ahead = load_float(base + ball + 0x38) * fx + load_float(base + ball + 0x40) * fz;
+  return ahead(player) - std::max({last_but_one, ball_ahead, 0.0f});
+}
+// A run asked for before the pass (Y held, a one-two's passer) ends this
+// far past the offside line (a step or two): the player sees that running
+// on is no use, and the game's AI has him again. With Offside off he runs
+// on.
+constexpr float kOffsideRunPast = 2.0f;
+
 PPC_FUNC(fn_800C82DC) {
   __imp__fn_800C82DC(ctx, base);
+  const bool offside = g_offside.load(std::memory_order_relaxed) && ppc::load_be<gekko::u32>(base + kPlayState) == kInPlayState;
   for (int s = 0; s < 22; ++s) {
     const gekko::u32 pl = player_of(base, s);
+    if (offside && g_run[s].on && g_run[s].offside_stop && past_offside_line(base, s) > kOffsideRunPast) {
+      g_run[s].on = false;
+      std::fprintf(stderr, "[run] slot %d: offside, his run ends\n", s);
+    }
     if (pl && !g_run[s].on && g_run[s].sprinting) end_sprint(base, pl, g_run[s]);
     if (g_run[s].on)
       if (pl) {
+        base[pl + 0x12C1] = kRunOrder;  // (also when the AI gives him no new order)
         put_run(base, pl, g_run[s]);
         sprint(base, pl, g_run[s]);
       }
@@ -3775,10 +4966,124 @@ PPC_FUNC(fn_800B6598) {
   if (s >= 0 && g_run[s].on) put_run(base, player, g_run[s]);
 }
 
+// A newer press wins (marked twice: a Long pass pressed as he dribbled
+// stayed chosen for seconds, the game choosing it anew at each touch of his
+// dribble and not kicking, he twitched; a Short pass, and an L1 + Y, pressed
+// meanwhile did nothing: the game takes no press while an action is chosen,
+// nor does the through pass). For a person's player (not a goalkeeper) with
+// an action chosen and his kick not begun (his motion no kick), a press of
+// another of Short pass, Long pass and Shoot, or of Y, lets the chosen one go
+// as its time running out does (+0x2C, its count +0x2E and end +0x30 0): the
+// game, or the through pass, takes the new press in the same frame.
+void newer_press(gekko::u8* base) {
+  if (!g_action_buffer.load(std::memory_order_relaxed) || ppc::load_be<gekko::u32>(base + kPlayState) != kInPlayState) return;
+  for (int person = 0; person < 2; ++person) {
+    const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
+    const int now = p && ppc::load_be<gekko::u32>(base + p + 4) == 1 ? static_cast<gekko::s8>(base[p + 0xA]) : -1;
+    const gekko::u32 player = now >= 0 && now < 22 ? player_of(base, now) : 0u;
+    const gekko::u32 block = player ? ppc::load_be<gekko::u32>(base + player + kActionBlock) : 0u;
+    if (!block || keeper_at(base, now)) continue;
+    const gekko::u8 action = base[block + kActionChosen];
+    if (action < 1 || action > 3) continue;
+    const gekko::u32 rec = ppc::load_be<gekko::u32>(base + player + 0x10D8);
+    const gekko::u32 motion = rec ? ppc::load_be<gekko::u32>(base + rec) : 0u;
+    const int kind = motion ? base[motion + 0x16] & 0x3F : -1;
+    if (kind == kKickKind || kind == kShotKind) continue;
+    const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
+    const gekko::u16 pressed = ppc::load_be<gekko::u16>(base + pad + 8);
+    gekko::u16 others = 0;
+    for (int i = 0; i < 3; ++i)
+      if (i != action - 1) others |= kActionButtons[i];
+    const bool y = g_extra_buttons.load(std::memory_order_relaxed) && g_own[person].through_presses != 0;
+    if (!(pressed & others) && !y) continue;
+    base[block + kActionChosen] = 0;
+    ppc::store_be<gekko::u16>(base + block + 0x2E, 0);
+    ppc::store_be<gekko::u16>(base + block + 0x30, 0);
+  }
+}
+
+// A ball won by a tackle with the button still pressed again and again
+// (v1.4 round 29: a pad's turbo; without the ball Long pass is the slide,
+// Short pass the tackle): each press chose the action anew (+0x2C, its
+// count from 5 again), so as he had the ball the game played the one still
+// chosen, a short long pass, unasked. Now, as a person's player wins the
+// ball from the other side, an action chosen before (not begun) is let go
+// as the game lets one go (fn_800AEF6C, 800AF870), and the buttons pressed
+// up to kWonPressed frames before give nothing until let go kWonUp frames
+// (a press then is meant), at most kWonGuardMax frames.
+constexpr unsigned kWonPressed = 30, kWonUp = 8, kWonGuardMax = 45;
+struct WonGuard {
+  gekko::u16 buttons = 0;  // held back
+  unsigned frames = 0, up[3] = {};
+};
+WonGuard g_won_guard[2];  // by person
+unsigned g_won_frame = 0, g_won_pressed_at[2][3];
+int g_won_touch_before = -2;
+void won_ball_guard(gekko::u8* base) {
+  const gekko::u32 touches = ppc::load_be<gekko::u32>(base + kTouches);
+  const bool in_play = ppc::load_be<gekko::u32>(base + kPlayState) == kInPlayState && ppc::load_be<gekko::u32>(base + kMatchBall);
+  const int touch = in_play && touches ? static_cast<gekko::s8>(base[touches + 0x204]) : -2;
+  const int before = std::exchange(g_won_touch_before, touch);
+  ++g_won_frame;
+  for (int person = 0; person < 2; ++person) {
+    WonGuard& g = g_won_guard[person];
+    const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
+    const int now = p && ppc::load_be<gekko::u32>(base + p + 4) == 1 ? static_cast<gekko::s8>(base[p + 0xA]) : -1;
+    const gekko::u32 player = in_play && now >= 0 && now < 22 ? player_of(base, now) : 0u;
+    const gekko::u32 block = player ? ppc::load_be<gekko::u32>(base + player + kActionBlock) : 0u;
+    // (The other side at the ball again, a tackle's duel: his presses are
+    // the game's at once.)
+    if (!block || keeper_at(base, now) || (touch >= 0 && touch < 22 && touch / 11 != now / 11)) {
+      g = {};
+      if (!block) continue;
+    }
+    const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
+    gekko::u16 held = ppc::load_be<gekko::u16>(base + pad + 4), pressed = ppc::load_be<gekko::u16>(base + pad + 8);
+    for (int i = 0; i < 3; ++i)
+      if (pressed & kActionButtons[i]) g_won_pressed_at[person][i] = g_won_frame;
+    if (keeper_at(base, now)) continue;
+    if (touch == now && before != touch && before >= 0 && before < 22 && before / 11 != now / 11) {
+      gekko::u16 recent = 0;
+      for (int i = 0; i < 3; ++i)
+        if (g_won_pressed_at[person][i] && g_won_frame - g_won_pressed_at[person][i] <= kWonPressed) recent |= kActionButtons[i];
+      const gekko::u8 action = base[block + kActionChosen];
+      if (action >= 1 && action <= 3 && (recent & kActionButtons[action - 1]) && !base[block + 0x2D]) {
+        base[block + kActionChosen] = 0;
+        base[block + 0x2D] = 0;
+        base[block + 0x34] = 0;
+        ppc::store_be<gekko::u16>(base + block + 0x2E, 0);
+        ppc::store_be<gekko::u16>(base + block + 0x30, 0);
+        g_pass_retry[person] = {};
+        std::fprintf(stderr, "[vs4] ball won by slot %d: his action %u (chosen before) let go\n", now, action);
+      }
+      if (recent) g = {recent, 0, {}};
+    }
+    if (!g.buttons) continue;
+    ++g.frames;
+    for (int i = 0; i < 3; ++i) {
+      const gekko::u16 b = kActionButtons[i];
+      if (!(g.buttons & b)) continue;
+      g.up[i] = (held & b) ? 0 : g.up[i] + 1;
+      if (g.up[i] >= kWonUp || g.frames > kWonGuardMax) {
+        g.buttons &= static_cast<gekko::u16>(~b);
+        continue;
+      }
+      held &= static_cast<gekko::u16>(~b);
+      pressed &= static_cast<gekko::u16>(~b);
+      ppc::store_be<gekko::u16>(base + kHeldFrames[i] + 2u * static_cast<gekko::u32>(person), 0);
+    }
+    ppc::store_be<gekko::u16>(base + pad + 4, held);
+    ppc::store_be<gekko::u16>(base + pad + 8, pressed);
+  }
+}
+
 PPC_FUNC(fn_80039B50) {
   __imp__fn_80039B50(ctx, base);
+  won_ball_guard(base);
+  newer_press(base);
   through_pass_press(base);
   action_buffer(base);
+  pass_retry(base);
 }
 
 
@@ -3801,6 +5106,9 @@ PPC_FUNC(fn_80194A40) {
   const bool ours = pre_match_line_up(base);
   if (ours && g_squads.load(std::memory_order_relaxed) == 1) complete_squads(base);
   if (ours) give_team_line_ups(ctx, base);
+  if (ours)
+    for (int side = 0; side < 2; ++side)
+      if (human(base, side)) apply_suspensions(ctx, base, side, true);
   __imp__fn_80194A40(ctx, base);
   fit_changed_sides(base);
   if (!ours) return;
@@ -4156,9 +5464,15 @@ void match_change_cursor_after(gekko::u8* base, int side) {
 // (fn_80073A70, after the change) for the same info even if he went off
 // for one of the bench (the card of one who stays: the newcomer's
 // otherwise, the slot his now).
+// With the game's card tallies on (r13-0x5B8C +0x31C5: its +4 red cards,
+// +5 yellow ones, which the screen shows as the card by his name; a second
+// yellow a red), they are counted too as fn_80073A70 does (the screen had
+// no card by the one sent off: marked).
 struct EarlyCard {
   gekko::u32 info = 0;
   int card = 0;
+  bool sent_off = false;  // ... and his sent-off bit (+0xC 0x10) set for the screen
+  gekko::u8 reds = 0, yellows = 0;  // his +4 and +5 before
 };
 EarlyCard g_early_card;
 
@@ -4173,9 +5487,205 @@ void count_card_early(gekko::u8* base) {
   const gekko::u32 info = player ? ppc::load_be<gekko::u32>(base + player + 0x1630) : 0;
   if (info < 0x80000000u || info >= 0x81800000u) return;
   base[info + 2] = static_cast<gekko::u8>(base[info + 2] + card);
-  g_early_card = {info, card};
+  const bool sent = static_cast<gekko::s8>(base[info + 2]) >= 2 && !(base[info + 0xC] & 0x10u);
+  if (sent) base[info + 0xC] = static_cast<gekko::u8>(base[info + 0xC] | 0x10u);
+  g_early_card = {info, card, sent, base[info + 4], base[info + 5]};
+  const gekko::u32 tallies = ppc::load_be<gekko::u32>(base + kR13 - 0x5B8C);
+  if (tallies >= 0x80000000u && tallies < 0x81800000u && base[tallies + 0x31C5]) {
+    if (card == 2) {
+      ++base[info + 4];
+    } else {
+      ++base[info + 5];
+      if (static_cast<gekko::s8>(base[info + 2]) >= 2) {
+        base[info + 5] = static_cast<gekko::u8>(std::max(base[info + 5] - 2, 0));
+        ++base[info + 4];
+      }
+    }
+  }
   std::fprintf(stderr, "[vs4] change players: the foul's card (%d) counted for the screen, slot %d\n", card, slot);
 }
+
+// SUSPENSIONS: a person's team's player sent off is suspended for the
+// team's next matches, 2 after a red card, 1 after a second yellow (yellow
+// cards don't add up); the COM's teams' never. Kept in our spare memory
+// (kSuspensions, so in save states): entries of 8 bytes, +0 the player
+// (suspension_key; 0 a free entry), +4 the team's number,
+// +5 the matches left. Forgotten on the main menu and the title (a new
+// competition). Before a match the team plays its suspended players get the
+// card game's bit (+0xC 0x08: the bench can't bring them on, the line-up
+// lists them LAST), and a starter among them gives his place to the first
+// of the bench who may come on (made as the line-up's end makes it,
+// make_starters), the one of his position first; then our line-up before the
+// match-up shows it (CHANGE PLAYERS only after Start: put in place after
+// the match-up, fn_80192684). As the teams walk on the bit is put again (the
+// match-up's set-up makes the squads anew) and the match counts as served.
+// Not in a shoot-out alone, nor in the title's demo.
+constexpr gekko::u32 kSuspensions = vs4_menus::kSuspensions, kSuspensionCount = 24, kSuspensionSize = 8;
+// After them a word: the entries served in this match (a bit each), given
+// back if it is quit and not counted (unserve_suspensions).
+constexpr gekko::u32 kSuspensionsServed = kSuspensions + kSuspensionCount * kSuspensionSize;
+constexpr gekko::u32 kMainMenuMode = 7, kTitleDemoMode = 2;
+constexpr gekko::u8 kSuspendedBit = 0x08;
+
+bool suspensions_apply(const gekko::u8* base) {
+  return ppc::load_be<gekko::u32>(base + kMode) != kTitleDemoMode && !vs4_league::penalties();
+}
+
+// A player of the match (his record, in the match's copy of his side's
+// squad, kMatchSquads) as kept: his record's place in the squad, plus 1 (the
+// same for his team on either side, and in each match); 0 none.
+gekko::u32 suspension_key(gekko::u32 record) {
+  if (record < kMatchSquads || record >= kMatchSquads + 2 * kSquadSize) return 0;
+  return (record - kMatchSquads) % kSquadSize + 1;
+}
+
+int matches_suspended(const gekko::u8* base, int team, gekko::u32 record) {
+  const gekko::u32 key = suspension_key(record);
+  for (gekko::u32 k = 0; k < kSuspensionCount; ++k) {
+    const gekko::u32 at = kSuspensions + kSuspensionSize * k;
+    if (key && ppc::load_be<gekko::u32>(base + at) == key && static_cast<gekko::s8>(base[at + 4]) == team) return base[at + 5];
+  }
+  return 0;
+}
+
+void suspend(gekko::u8* base, int team, gekko::u32 record, int matches) {
+  const gekko::u32 key = suspension_key(record);
+  if (!key) return;
+  gekko::u32 free = 0;
+  for (gekko::u32 k = 0; k < kSuspensionCount; ++k) {
+    const gekko::u32 at = kSuspensions + kSuspensionSize * k;
+    if (ppc::load_be<gekko::u32>(base + at) == key && static_cast<gekko::s8>(base[at + 4]) == team) {
+      base[at + 5] = static_cast<gekko::u8>(std::max<int>(base[at + 5], matches));
+      return;
+    }
+    if (!free && (!ppc::load_be<gekko::u32>(base + at) || !base[at + 5])) free = at;
+  }
+  if (!free) return;
+  ppc::store_be<gekko::u32>(base + free, key);
+  base[free + 4] = static_cast<gekko::u8>(team);
+  base[free + 5] = static_cast<gekko::u8>(matches);
+}
+
+// The card the game counts now (fn_80073A70: the ball's +0x166 for the
+// player in the pitch's slot +0x162), and whether he was sent off before.
+struct CardWatch {
+  gekko::u32 info = 0;
+  int card = 0;
+  bool was_off = false;
+};
+CardWatch watch_card(const gekko::u8* base) {
+  const gekko::u32 ball = ppc::load_be<gekko::u32>(base + kMatchBall);
+  const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  if (!ball || !players) return {};
+  const int card = static_cast<gekko::s8>(base[ball + 0x166]), slot = static_cast<gekko::s8>(base[ball + 0x162]);
+  if (card <= 0 || card > 2 || slot < 0 || slot >= 22) return {};
+  const gekko::u32 player = ppc::load_be<gekko::u32>(base + players + 4u * static_cast<gekko::u32>(slot));
+  const gekko::u32 info = player ? ppc::load_be<gekko::u32>(base + player + 0x1630) : 0;
+  if (info < 0x80000000u || info >= 0x81800000u) return {};
+  return {info, card, sent_off(base, info)};
+}
+
+void suspend_if_sent_off(gekko::u8* base, const CardWatch& watch) {
+  if (!watch.info || watch.was_off || !sent_off(base, watch.info) || !suspensions_apply(base)) return;
+  for (int side = 0; side < 2; ++side)
+    for (gekko::u32 place = 0; place < kSquadInfoCount; ++place) {
+      if (squad_info(base, side, place) != watch.info) continue;
+      if (!human(base, side)) return;
+      const gekko::u32 record = ppc::load_be<gekko::u32>(base + watch.info + 8);
+      const int matches = watch.card == 2 ? 2 : 1;
+      if (!record) return;
+      suspend(base, side_team(base, side), record, matches);
+      std::fprintf(stderr, "[vs4] suspended: %.12s (team %d) for %d match%s (%s)\n", reinterpret_cast<const char*>(base + record),
+                   side_team(base, side), matches, matches == 1 ? "" : "es", watch.card == 2 ? "red card" : "second yellow");
+      return;
+    }
+}
+
+// A side's suspended players get the bit: true if one of them is on the pitch.
+bool mark_suspended(gekko::u8* base, int side) {
+  const int team = side_team(base, side);
+  bool on_pitch = false;
+  for (gekko::u32 place = 0; place < kSquadInfoCount; ++place) {
+    const gekko::u32 info = squad_info(base, side, place);
+    if (!info || !matches_suspended(base, team, ppc::load_be<gekko::u32>(base + info + 8))) continue;
+    base[info + 0xC] |= kSuspendedBit;
+    on_pitch |= (base[info + 0xC] & 0x80u) != 0;
+  }
+  return on_pitch;
+}
+
+// True if a starter gave his place.
+bool apply_suspensions(ppc::Context& ctx, gekko::u8* base, int side, bool to_bench) {
+  if (!suspensions_apply(base) || !human(base, side) || !mark_suspended(base, side) || !to_bench) return false;
+  const int team = side_team(base, side);
+  Starters starters = side_starters(base, side);
+  std::vector<gekko::u32> taken;
+  // The one of the bench: of the same position (the record's +0x14, low
+  // bits: 0 a goalkeeper), else for one in the field one in the field
+  // (a goalkeeper in his place took the team's goalkeeper off too).
+  auto position = [&](gekko::u32 record) { return ppc::load_be<gekko::u32>(base + record + 0x14) & 3u; };
+  for (Starter& starter : starters) {
+    if (!matches_suspended(base, team, starter.person)) continue;
+    const gekko::u32 wanted = position(starter.person);
+    gekko::u32 best = 0;
+    int best_rank = 3;
+    for (gekko::u32 place = 0; place < kSquadInfoCount; ++place) {
+      const gekko::u32 info = squad_info(base, side, place);
+      if (!info || (base[info + 0xC] & 0xF8u) != 0x40u) continue;  // on the bench, and may come on
+      const gekko::u32 record = ppc::load_be<gekko::u32>(base + info + 8);
+      if (!record || std::find(taken.begin(), taken.end(), record) != taken.end()) continue;
+      const gekko::u32 his = position(record);
+      const int rank = his == wanted ? 0 : (wanted != 0 && his != 0) ? 1 : 2;
+      if (rank < best_rank) best = record, best_rank = rank;
+    }
+    if (!best) continue;
+    taken.push_back(best);
+    starter.person = best;
+  }
+  const bool made = make_starters(ctx, base, side, starters);
+  std::fprintf(stderr, "[vs4] suspensions: side %d's suspended starters to the bench (%s)\n", side, made ? "done" : "failed");
+  return made;
+}
+
+// Each frame (lineup_frame): forgotten on the main menu and the title.
+void suspensions_frame(gekko::u8* base) {
+  const gekko::u32 mode = ppc::load_be<gekko::u32>(base + kMode);
+  if (mode != kMainMenuMode && mode > kTitleDemoMode) return;
+  for (gekko::u32 k = 0; k < kSuspensionCount; ++k)
+    if (ppc::load_be<gekko::u32>(base + kSuspensions + kSuspensionSize * k)) {
+      std::memset(base + kSuspensions, 0, kSuspensionCount * kSuspensionSize + 4);
+      return;
+    }
+}
+
+// As the teams walk on (once a match): the bit again, and the match served.
+void serve_suspensions(gekko::u8* base) {
+  if (!suspensions_apply(base)) return;
+  const int teams[2] = {side_team(base, 0), side_team(base, 1)};
+  gekko::u32 served = 0;
+  for (int side = 0; side < 2; ++side)
+    if (human(base, side) && mark_suspended(base, side))
+      std::fprintf(stderr, "[vs4] suspensions: a suspended player of side %d on the pitch\n", side);
+  for (gekko::u32 k = 0; k < kSuspensionCount; ++k) {
+    const gekko::u32 at = kSuspensions + kSuspensionSize * k;
+    const int team = static_cast<gekko::s8>(base[at + 4]);
+    if (!ppc::load_be<gekko::u32>(base + at) || !base[at + 5] || (team != teams[0] && team != teams[1])) continue;
+    --base[at + 5];
+    served |= 1u << k;
+    std::fprintf(stderr, "[vs4] suspension served: team %d's player %X, %d left\n", team, ppc::load_be<gekko::u32>(base + at) - 1, base[at + 5]);
+  }
+  ppc::store_be<gekko::u32>(base + kSuspensionsServed, served);
+}
+
+// A match quit and not counted (quit_frame): its suspensions not served.
+void unserve_suspensions(gekko::u8* base) {
+  const gekko::u32 served = ppc::load_be<gekko::u32>(base + kSuspensionsServed);
+  for (gekko::u32 k = 0; k < kSuspensionCount; ++k)
+    if (served & (1u << k)) ++base[kSuspensions + kSuspensionSize * k + 5];
+  ppc::store_be<gekko::u32>(base + kSuspensionsServed, 0);
+  if (served) std::fprintf(stderr, "[vs4] suspensions: the quit match's not served\n");
+}
+
 
 PPC_FUNC(fn_80073A70) {
   const EarlyCard early = g_early_card;
@@ -4183,6 +5693,8 @@ PPC_FUNC(fn_80073A70) {
   gekko::u32 player = 0, now = 0;
   if (early.info) {
     base[early.info + 2] = static_cast<gekko::u8>(base[early.info + 2] - early.card);
+    base[early.info + 4] = early.reds, base[early.info + 5] = early.yellows;
+    if (early.sent_off) base[early.info + 0xC] = static_cast<gekko::u8>(base[early.info + 0xC] & ~0x10u);
     const gekko::u32 ball = ppc::load_be<gekko::u32>(base + kMatchBall);
     const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers);
     const int slot = ball ? static_cast<gekko::s8>(base[ball + 0x162]) : -1;
@@ -4195,7 +5707,9 @@ PPC_FUNC(fn_80073A70) {
       player = 0;
     }
   }
+  const CardWatch watch = watch_card(base);
   __imp__fn_80073A70(ctx, base);
+  suspend_if_sent_off(base, watch);
   if (player) ppc::store_be<gekko::u32>(base + player + 0x1630, now);
 }
 
@@ -4323,9 +5837,44 @@ bool walk_on(const gekko::u8* base) {
   return ppc::load_be<gekko::u32>(base + kMatch) && (state == kCircleState || state == kVersusState);
 }
 
+// A person's player sent off at a foul (red, or a second yellow: the ball's
+// +0x166 for the player in the pitch's slot +0x162, not counted yet): before
+// its free kick or penalty CHANGE PLAYERS comes for his side, as if he had
+// asked for it (the wish's path in lineup_frame, the same frame: it counts
+// the card for the screen, count_card_early, so he is shown sent off).
+
+// The side whose person's player this foul sends off, or -1.
+int red_card_side(const gekko::u8* base) {
+  const gekko::u32 ball = ppc::load_be<gekko::u32>(base + kMatchBall);
+  const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  if (!ball || !players) return -1;
+  const int card = static_cast<gekko::s8>(base[ball + 0x166]), slot = static_cast<gekko::s8>(base[ball + 0x162]);
+  if (card <= 0 || card > 2 || slot < 0 || slot >= 22) return -1;
+  const gekko::u32 player = ppc::load_be<gekko::u32>(base + players + 4u * static_cast<gekko::u32>(slot));
+  const gekko::u32 info = player ? ppc::load_be<gekko::u32>(base + player + 0x1630) : 0;
+  if (info < 0x80000000u || info >= 0x81800000u || sent_off(base, info)) return -1;
+  if (static_cast<gekko::s8>(base[info + 2]) + card < 2) return -1;  // a first yellow
+  const gekko::u32 side = ppc::load_be<gekko::u32>(base + player + 8);
+  return side < 2 && human(base, static_cast<int>(side)) ? static_cast<int>(side) : -1;
+}
+
+// Before the wish's (lineup_frame): a sent-off player's person's wish.
+void red_card_frame(gekko::u8* base, gekko::u32 state, gekko::u32 request) {
+  if ((request != kFreeKick && request != kPenaltyKick) || ppc::load_be<gekko::u32>(base + kInPlay) != 0 || !in_play(state) ||
+      vs4_league::penalties() || vs4_instant_replay_on())
+    return;
+  const int side = red_card_side(base);
+  if (side < 0) return;
+  ppc::store_be<gekko::u32>(base + kInPlay, static_cast<gekko::u32>(side) + 1);
+  std::fprintf(stderr, "[vs4] red card for player %d's side: CHANGE PLAYERS before the %s\n", side + 1,
+               request == kFreeKick ? "free kick" : "penalty");
+}
+
 void lineup_frame(gekko::u8* base) {
+  suspensions_frame(base);
   const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
   const gekko::u32 request = ppc::load_be<gekko::u32>(base + kPlayRequest);
+  red_card_frame(base, state, request);
   gekko::u32 lineup = ppc::load_be<gekko::u32>(base + kLineup);
   if (state == kNoPlayState || !ppc::load_be<gekko::u32>(base + kMatch)) {
     lineup = kLineupNone;
@@ -4333,6 +5882,7 @@ void lineup_frame(gekko::u8* base) {
     if (!pre_line_up_on(base)) ppc::store_be<gekko::u32>(base + kBenchTop, 0);
   } else if (walk_on(base) && !base[kSquadsDone]) {
     if (g_squads.load(std::memory_order_relaxed) == 1) complete_squads(base);
+    serve_suspensions(base);
     base[kSquadsDone] = 1;
   }
   if (walk_on(base)) {
@@ -4368,8 +5918,11 @@ void lineup_frame(gekko::u8* base) {
     ppc::store_be<gekko::u32>(base + kExtraTime, 0);
   }
   else if ((wish == 0 || wish == 1 || wish == 2) && in_play(state)) {
+    // (Start in a match opens the options menu: its CHANGE PLAYERS comes as
+    // g_menu_change, the player's number + 1.)
+    const int menu_change = g_menu_change.exchange(0, std::memory_order_relaxed);
     for (int player = 0; player < 2; ++player)
-      if (human(base, player) && (pressed(base, player) & kStart)) {
+      if (human(base, player) && ((pressed(base, player) & kStart) || menu_change == player + 1)) {
         wish = wish == 0 ? static_cast<gekko::u32>(player) + 1 : 0;
         break;
       }
@@ -4394,7 +5947,7 @@ void lineup_frame(gekko::u8* base) {
 // The match's upper display (fn_8016F9A0: score, clock): below the clock,
 // while a person's change of players waits for the next stoppage.
 PPC_FUNC(fn_8016F9A0) {
-  __imp__fn_8016F9A0(ctx, base);
+  if (!hud_hidden(kHudScoreboard)) __imp__fn_8016F9A0(ctx, base);
   const gekko::u32 wish = ppc::load_be<gekko::u32>(base + kInPlay);
   if (wish == 1 || wish == 2) {
     char text[48];
@@ -4402,6 +5955,329 @@ PPC_FUNC(fn_8016F9A0) {
     hint_line(ctx, base, text, 64.0);
   }
 }
+
+// The marker (1.4, test builds only: VS4E_MARKER): a black box of a match's last
+// kMarkFrames frames - each frame's controls as the game read them
+// (fn_8003C1CC: its buffers at kInputArea), the own buttons latched with
+// them (OwnButtons) and a line of what the game was doing (as the frame
+// began) - with a snapshot of the whole state every kSnapshotEvery frames
+// in play (save_states.h). vs4_mark (F8, or the right stick pressed) has
+// them written to a folder: state.bin (a save state for --load-state, see
+// kMarkBefore), input.bin (the frames) and
+// log.txt (their lines). VS4E_MARK_REPLAY=<folder> with --load-state
+// <folder>/state.bin plays the frames' controls again from the state and
+// prints its own lines ([mark], every second and from the first that
+// differs from the recorded one).
+#ifdef VS4E_MARKER
+constexpr bool kMarker = true;
+#else
+constexpr bool kMarker = false;  // (not built: test builds only, VS4E_MARKER)
+#endif
+constexpr gekko::u32 kInputArea = 0x8047D220, kInputSize = 0x1A0;
+// A replay from a state is the same as the match for some seconds (the
+// guest's threads are not timed exactly the same; measured 10 s and 11 s),
+// so the state written is one kMarkBefore to kMarkBefore + kSnapshotEvery
+// frames before the mark (the player marks a moment just after it).
+constexpr unsigned kMarkFrames = 1800, kSnapshotEvery = 300, kMarkBefore = 300, kMarkLine = 400;
+struct MarkFrame {
+  unsigned long long frame = 0;
+  gekko::u8 input[kInputSize];
+  OwnButtons own[2];
+  char line[kMarkLine];
+};
+constexpr char kMarkMagic[8] = {'V', 'S', '4', 'M', 'A', 'R', 'K', '3'};  // 3: longer lines (the runs)
+std::vector<MarkFrame> g_mark_ring;  // kMarkFrames, g_mark_next the next to write
+std::size_t g_mark_next = 0, g_mark_count = 0;
+unsigned long long g_mark_frame = 0;  // the frames whose controls were read
+unsigned long long g_mark_snap_at = 0;
+bool g_mark_in_match = false;
+std::atomic<bool> g_mark_wanted{false};
+std::mutex g_mark_mutex;  // guards g_mark_dir
+std::string g_mark_dir;
+struct MarkReplay {
+  std::vector<MarkFrame> frames;
+  std::vector<gekko::u8> gameplay;  // host.bin
+  unsigned long long tag = 0;  // the state's frame
+  int loads = 0;               // save_states::loads() when it was seen
+  bool on = false, differs = false;
+  std::size_t at = 0;
+};
+MarkReplay g_mark_replay;
+
+// The gameplay's own state (the host's, outside guest memory: the player
+// switch, the action buffer, the through pass, the runs), with each
+// snapshot: a replay from a mark's state starts with it too (host.bin).
+template <class F>
+void gameplay_state(F&& io) {
+  io(g_own);
+  io(g_switch_hold);
+  io(g_switch_kept);
+  io(g_switch_frames);
+  io(g_buffers);
+  io(g_actions_before);
+  io(g_live_touch);
+  io(g_live_touch_keeper);
+  io(g_kicked_at);
+  io(g_ended_at);
+  io(g_kinds_before);
+  io(g_played_at);
+  io(g_buffer_frame);
+  io(g_touch_before);
+  io(g_ball_before);
+  io(g_run);
+  io(g_chase);
+  io(g_through);
+  io(g_one_two);
+  io(g_place_before);
+  io(g_pace);
+  io(g_meeting);
+  io(g_arrow_as_controlled);
+  io(g_y_wait);
+  io(g_y_from);
+  io(g_pass_retry);
+}
+std::vector<gekko::u8> gameplay_take() {
+  std::vector<gekko::u8> out;
+  gameplay_state([&](auto& v) {
+    static_assert(std::is_trivially_copyable_v<std::remove_reference_t<decltype(v)>>);
+    const auto* p = reinterpret_cast<const gekko::u8*>(&v);
+    out.insert(out.end(), p, p + sizeof v);
+  });
+  return out;
+}
+bool gameplay_put(const std::vector<gekko::u8>& in) {
+  std::size_t size = 0;
+  gameplay_state([&](auto& v) { size += sizeof v; });
+  if (in.size() != size) return false;
+  std::size_t at = 0;
+  gameplay_state([&](auto& v) {
+    std::memcpy(&v, in.data() + at, sizeof v);
+    at += sizeof v;
+  });
+  return true;
+}
+std::vector<std::pair<unsigned long long, std::vector<gekko::u8>>> g_mark_gameplay;  // by snapshot tag
+
+void mark_line(gekko::u8* base, char* out) {
+  const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+  const gekko::u32 ball = ppc::load_be<gekko::u32>(base + kMatchBall), touches = ppc::load_be<gekko::u32>(base + kTouches);
+  const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  const int touch = touches ? static_cast<gekko::s8>(base[touches + 0x204]) : -2;
+  char clock[17] = {};
+  for (int i = 0; i < 16; ++i) {
+    const char c = static_cast<char>(base[kClockText + static_cast<gekko::u32>(i)]);
+    if (!c) break;
+    clock[i] = c >= 0x20 && c < 0x7F ? c : '.';
+  }
+  int n = std::snprintf(out, kMarkLine, "st%u [%s] ball %.1f %.1f %.1f t%d", state, clock, ball ? load_float(base + ball + 0x38) : 0.0f,
+                        ball ? load_float(base + ball + 0x3C) : 0.0f, ball ? load_float(base + ball + 0x40) : 0.0f, touch);
+  for (int person = 0; person < 2 && n > 0 && n < static_cast<int>(kMarkLine); ++person) {
+    const gekko::u32 p = ppc::load_be<gekko::u32>(base + kPersons + 4u * static_cast<gekko::u32>(person));
+    const int now = p ? static_cast<gekko::s8>(base[p + 0xA]) : -1;
+    const gekko::u32 player = players && now >= 0 && now < 22 ? ppc::load_be<gekko::u32>(base + players + 4u * static_cast<gekko::u32>(now)) : 0u;
+    const gekko::u32 block = player ? ppc::load_be<gekko::u32>(base + player + kActionBlock) : 0u;
+    const gekko::u32 pad = kPads + kPadSize * static_cast<gekko::u32>(person);
+    const ActionBuffer& b = g_buffers[person];
+    const OwnButtons& own = g_own[person];
+    const ThroughPass& th = g_through[person];
+    const float d = player && ball ? std::hypot(load_float(base + player + 0x1320) - load_float(base + ball + 0x38),
+                                                load_float(base + player + 0x1328) - load_float(base + ball + 0x40)) : -1.0f;
+    n += std::snprintf(out + n, kMarkLine - static_cast<std::size_t>(n),
+                       " | P%d c%d d%.1f h%04X p%04X a%u/%u/%u buf%X:%d>%d g%u o%u%u%u%u%u th%d:%u%s%u%s", person + 1, now, d,
+                       ppc::load_be<gekko::u16>(base + pad + 4), ppc::load_be<gekko::u16>(base + pad + 8), block ? base[block + kActionChosen] : 0u,
+                       block ? ppc::load_be<gekko::u16>(base + block + 0x2E) : 0u, block ? ppc::load_be<gekko::u16>(base + block + 0x30) : 0u,
+                       b.button, b.from, b.to, b.giving, own.switch_presses ? 1u : 0u, own.through_presses ? 1u : 0u, own.through_high ? 1u : 0u,
+                       own.keeper_held ? 1u : 0u, own.switch_held ? 1u : 0u, th.slot, th.hold, th.holding ? "h" : "", th.giving, th.taken ? "t" : "");
+  }
+  // Our runs (g_run): the slot, r on / s sprinting / a arrow / o ends past
+  // the offside line, his animation's rate, his place and his run's point.
+  for (int s = 0; s < 22 && n > 0 && n < static_cast<int>(kMarkLine); ++s) {
+    const Run& r = g_run[s];
+    if (!r.on && !r.sprinting) continue;
+    const gekko::u32 pl = player_of(base, s);
+    n += std::snprintf(out + n, kMarkLine - static_cast<std::size_t>(n), " | run%d %s%s%s%s x%.2f at %.1f %.1f to %.1f %.1f", s, r.on ? "r" : "",
+                       r.sprinting ? "s" : "", r.arrow ? "a" : "", r.offside_stop ? "o" : "", pl ? load_float(base + pl + 0x10C) : 0.0f,
+                       pl ? load_float(base + pl + 0x1320) : 0.0f, pl ? load_float(base + pl + 0x1328) : 0.0f, r.x, r.z);
+  }
+}
+
+// After the game read its controls (fn_8003C1CC, its main loop's frame).
+void marker_controls(gekko::u8* base) {
+  ++g_mark_frame;
+  MarkReplay& r = g_mark_replay;
+  const MarkFrame* replayed = nullptr;
+  if (r.on) {
+    while (r.at < r.frames.size() && r.frames[r.at].frame < g_mark_frame) ++r.at;
+    if (r.at < r.frames.size() && r.frames[r.at].frame == g_mark_frame) {
+      replayed = &r.frames[r.at];
+      std::memcpy(base + kInputArea, replayed->input, kInputSize);
+      for (int i = 0; i < 2; ++i) g_own[i] = replayed->own[i];
+    } else {
+      r.on = false;
+      std::fprintf(stderr, "[mark] replay ended at frame %llu%s\n", g_mark_frame, r.differs ? "" : " (all lines as recorded)");
+    }
+  }
+  if (!replayed) {
+    for (int i = 0; i < 2; ++i) {
+      static unsigned through_seen[2];
+      const unsigned through = g_through_presses[i].load(std::memory_order_acquire);
+      OwnButtons& o = g_own[i];
+      o.switch_presses += g_switch_presses[i].exchange(0, std::memory_order_relaxed);
+      o.through_presses += through - through_seen[i];
+      through_seen[i] = through;
+      o.through_high = g_through_high[i].load(std::memory_order_relaxed);
+      o.keeper_held = g_keeper_held[i].load(std::memory_order_relaxed);
+      o.switch_held = g_switch_held[i].load(std::memory_order_relaxed);
+    }
+  }
+  if (!kMarker) return;
+  if (g_mark_ring.empty()) g_mark_ring.resize(kMarkFrames);
+  MarkFrame& f = g_mark_ring[g_mark_next];
+  g_mark_next = (g_mark_next + 1) % kMarkFrames;
+  g_mark_count = std::min<std::size_t>(g_mark_count + 1, kMarkFrames);
+  f.frame = g_mark_frame;
+  std::memcpy(f.input, base + kInputArea, kInputSize);
+  f.own[0] = g_own[0];
+  f.own[1] = g_own[1];
+  mark_line(base, f.line);
+  if (replayed) {
+    const bool differs = std::strcmp(f.line, replayed->line) != 0;
+    if (differs && !r.differs) std::fprintf(stderr, "[mark] f%llu differs, recorded: %s\n", g_mark_frame, replayed->line);
+    r.differs |= differs;
+    if (differs || g_mark_frame % 60 == 0) std::fprintf(stderr, "[mark] f%llu %s\n", g_mark_frame, f.line);
+  }
+}
+
+PPC_FUNC(fn_8003C1CC) {
+  __imp__fn_8003C1CC(ctx, base);
+  marker_controls(base);
+}
+
+void mark_write() {
+  std::string dir;
+  {
+    std::lock_guard lock(g_mark_mutex);
+    dir = g_mark_dir;
+  }
+  auto frames = std::make_shared<std::vector<MarkFrame>>();
+  frames->reserve(g_mark_count);
+  for (std::size_t i = 0; i < g_mark_count; ++i)
+    frames->push_back(g_mark_ring[(g_mark_next + kMarkFrames - g_mark_count + i) % kMarkFrames]);
+  auto state = std::make_shared<std::vector<gekko::u8>>();
+  unsigned long long tag = 0;
+  if (frames->empty() || !save_states::copy_snapshot(g_mark_frame > kMarkBefore + kSnapshotEvery ? g_mark_frame - kMarkBefore - kSnapshotEvery : 0, state.get(), &tag)) state->clear();
+  auto gameplay = std::make_shared<std::vector<gekko::u8>>();
+  for (const auto& [at, blob] : g_mark_gameplay)
+    if (at == tag) *gameplay = blob;
+  std::fprintf(stderr, "[mark] frame %llu: %zu frames, state of frame %llu\n", g_mark_frame, frames->size(), state->empty() ? 0ull : tag);
+  std::thread([dir, frames, state, tag, gameplay] {
+    std::error_code ec;
+    const std::filesystem::path folder = os::utf8_path(dir);
+    std::filesystem::create_directories(folder, ec);
+    if (!gameplay->empty()) std::ofstream(folder / "host.bin", std::ios::binary).write(reinterpret_cast<const char*>(gameplay->data()), static_cast<std::streamsize>(gameplay->size()));
+    if (!state->empty()) std::ofstream(folder / "state.bin", std::ios::binary).write(reinterpret_cast<const char*>(state->data()), static_cast<std::streamsize>(state->size()));
+    {
+      std::ofstream out(folder / "input.bin", std::ios::binary);
+      const unsigned long long count = frames->size();
+      out.write(kMarkMagic, sizeof kMarkMagic);
+      out.write(reinterpret_cast<const char*>(&tag), sizeof tag);
+      out.write(reinterpret_cast<const char*>(&count), sizeof count);
+      out.write(reinterpret_cast<const char*>(frames->data()), static_cast<std::streamsize>(count * sizeof(MarkFrame)));
+    }
+    std::ofstream log(folder / "log.txt");
+    log << "# frame: state [clock] ball x y z, last touch | per player: c controlled, d his distance to the ball, h held, p pressed,\n"
+           "# a action/+2E/+30, buf button:from>to, g giving, o own buttons (switch press, Y press, Y high, keeper held, switch held),\n"
+           "# th through pass: kicker:frames held (h holding) frames given (t taken)\n"
+           "# run<slot> our run: r on, s sprinting, a arrow, o ends past the offside line; x his animation's rate, at his place, to its point\n";
+    if (!state->empty()) log << "# state.bin is frame " << tag << "\n";
+    for (const MarkFrame& f : *frames) log << "f" << f.frame << " " << f.line << "\n";
+    std::fprintf(stderr, "[mark] written to %s\n", dir.c_str());
+  }).detach();
+}
+
+// At the top of the game's frame, after save_states::frame_point().
+void marker_frame(gekko::u8* base) {
+  if (!kMarker) return;
+  if (save_states::snapshot_taken()) {
+    save_states::tag_snapshot(g_mark_frame);
+    if (g_mark_gameplay.size() > save_states::kSnapshots) g_mark_gameplay.erase(g_mark_gameplay.begin());
+    g_mark_gameplay.emplace_back(g_mark_frame, gameplay_take());
+  }
+  MarkReplay& r = g_mark_replay;
+  if (static bool read = false; !read) {
+    read = true;
+    if (const char* dir = std::getenv("VS4E_MARK_REPLAY")) {
+      std::ifstream in(os::utf8_path(std::string(dir)) / "input.bin", std::ios::binary);
+      char magic[8] = {};
+      unsigned long long count = 0;
+      in.read(magic, sizeof magic);
+      in.read(reinterpret_cast<char*>(&r.tag), sizeof r.tag);
+      in.read(reinterpret_cast<char*>(&count), sizeof count);
+      if (in && std::memcmp(magic, kMarkMagic, sizeof magic) == 0 && count <= kMarkFrames) {
+        r.frames.resize(count);
+        in.read(reinterpret_cast<char*>(r.frames.data()), static_cast<std::streamsize>(count * sizeof(MarkFrame)));
+      }
+      if (!in) r.frames.clear();
+      std::ifstream host(os::utf8_path(std::string(dir)) / "host.bin", std::ios::binary);
+      r.gameplay.assign(std::istreambuf_iterator<char>(host), std::istreambuf_iterator<char>());
+      std::fprintf(stderr, "[mark] replay: %zu frames from frame %llu\n", r.frames.size(), r.tag);
+    }
+  }
+  if (!r.frames.empty() && save_states::loads() > r.loads) {
+    r.loads = save_states::loads();
+    g_mark_frame = r.tag;
+    if (!r.gameplay.empty() && !gameplay_put(r.gameplay)) std::fprintf(stderr, "[mark] host.bin of another build: not put back\n");
+    r.on = true;
+    r.differs = false;
+    r.at = 0;
+  }
+  const bool match = ppc::load_be<gekko::u32>(base + kMatch) && ppc::load_be<gekko::u32>(base + kMode) != 2;
+  if (!match) {
+    if (g_mark_in_match) {
+      save_states::drop_snapshots();
+      g_mark_gameplay.clear();
+    }
+    g_mark_in_match = false;
+  } else if (in_play(ppc::load_be<gekko::u32>(base + kPlayState))) {
+    // The first soon after the match begins, then every kSnapshotEvery.
+    if (!g_mark_in_match) {
+      g_mark_snap_at = g_mark_frame + 60 - kSnapshotEvery;
+      save_states::prepare_snapshots();
+    }
+    g_mark_in_match = true;
+    if (!r.on && g_mark_frame - g_mark_snap_at >= kSnapshotEvery && !save_states::busy() && !save_states::snapshotting()) {
+      save_states::request_snapshot();
+      g_mark_snap_at = g_mark_frame;
+    }
+  }
+  if (g_mark_wanted.exchange(false)) mark_write();
+}
+
+void vs4_mark(const std::string& dir) {
+  {
+    std::lock_guard lock(g_mark_mutex);
+    g_mark_dir = dir;
+  }
+  g_mark_wanted = true;
+}
+
+// The options menu of a match (Game::match_options, the host's threads).
+app::Game::MatchOptions vs4_match_options(const gekko::u8* base) {
+  app::Game::MatchOptions o;
+  const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+  // (Not the title's demo.)
+  if (!ppc::load_be<gekko::u32>(base + kMatch) || !in_play(state) || ppc::load_be<gekko::u32>(base + kMode) == 2) return o;
+  o.in_match = true;
+  o.person[0] = human(base, 0);
+  o.person[1] = human(base, 1);
+  const gekko::u32 wish = ppc::load_be<gekko::u32>(base + kInPlay);
+  o.change_players = (o.person[0] || o.person[1]) && (wish == 0 || wish == 1 || wish == 2) && !vs4_league::penalties();
+  o.change_wished = wish == 1 || wish == 2;
+  o.replaying = vs4_instant_replay_on();
+  o.instant_replay = !o.replaying && instant_replay_allowed(base);
+  return o;
+}
+void vs4_change_players(int player) { g_menu_change.store(player + 1, std::memory_order_relaxed); }
 
 // The change's end (fn_80072E20): its substitutions counted; the match's
 // display made again before a set piece (a kick-off makes it itself), and
@@ -4545,11 +6421,12 @@ PPC_FUNC(fn_80070F58) {
 }
 
 // A line in the lettering of the line-ups' names (fn_80167510: font 8, its
-// spacing and size), white, centred at x (320: the screen's middle), y.
-void hint_line(::ppc::Context& ctx, gekko::u8* base, const char* text, double y, double x) {
+// spacing and size), white (or `colour`, RGBA), centred at x (320: the
+// screen's middle), y.
+void hint_line(::ppc::Context& ctx, gekko::u8* base, const char* text, double y, double x, gekko::u32 colour) {
   std::memset(base + kLineupHint, 0, 0x30);
   std::memcpy(base + kLineupHint, text, std::min<std::size_t>(std::strlen(text), 0x2F));
-  ppc::store_be<gekko::u32>(base + kCaptionColour, 0xFFFFFFFFu);
+  ppc::store_be<gekko::u32>(base + kCaptionColour, colour);
   const ::ppc::Context saved = ctx;
   const gekko::u32 r2 = static_cast<gekko::u32>(saved.gpr[2]);
   auto call = [&](void (*fn)(::ppc::Context&, gekko::u8*)) {
@@ -4630,9 +6507,10 @@ PPC_FUNC(fn_80177100) {
 
 // The SEGA CUP's list (league.h) over its bracket (screen 24, fn_8017D3A4
 // draws it): each COM team's level in its cell, the team chosen and the
-// buttons below.
+// buttons below. And the new teams' flags (menus.h).
 PPC_FUNC(fn_8017D3A4) {
   __imp__fn_8017D3A4(ctx, base);
+  vs4_menus::bracket_flags(ctx, base);
   for (const vs4_league::SegaText& t : vs4_league::sega_list_texts(base)) text_line(ctx, base, t.text, t.x, t.y, t.centred);
 }
 
@@ -4785,11 +6663,37 @@ PPC_FUNC(fn_80237E28) {
   vs4_teams::on_layout_bound(base, data);
 }
 
-// The statistics board's codes of the new teams (teams.h).
+// The match display's parts off (Settings::hud_*): its layout (4) nodes
+// left out as they are drawn, with the nodes under them, the game's own
+// state untouched (its animations, which panel is in or out). A node of a
+// layout (fn_80237420, r3: +4 its animation, +0x18 its first child, +0x1C
+// the next) is drawn, then its children (fn_80236558 from 802365A4, the
+// list): a child of one left out is left out. Layout 4's animations are
+// the slot's (the layouts' table at r13+0x46C, 64 bytes a slot, the slot
+// of layout 4 a byte at 8042D388 + 4 * 12 + 1) table at +8, 0x80 bytes each,
+// +0xC of them; a node's animation is its part (hud_part_of). Also the
+// statistics board's codes of the new teams (teams.h).
+constexpr gekko::u32 kLayoutSlots = 0x8042D388, kLayoutsTable = kR13 + 0x46C;
+int layout4_animation(const gekko::u8* base, gekko::u32 node) {
+  const gekko::u32 table = ppc::load_be<gekko::u32>(base + kLayoutsTable);
+  if (!table) return -1;
+  const gekko::u32 slot = table + 64u * base[kLayoutSlots + 4 * 12 + 1];
+  const gekko::u32 animations = ppc::load_be<gekko::u32>(base + slot + 8), count = ppc::load_be<gekko::u32>(base + slot + 0xC);
+  const gekko::u32 a = ppc::load_be<gekko::u32>(base + node + 4);
+  if (!animations || a < animations || a >= animations + 0x80u * count || (a - animations) % 0x80u) return -1;
+  return static_cast<int>((a - animations) / 0x80u);
+}
 PPC_FUNC(fn_80237420) {
+  {
+    const int animation = layout4_animation(base, static_cast<gekko::u32>(ctx.gpr[3]));
+    const int part = animation >= 0 ? hud_part_of(animation) : 0;
+    g_hud_last_hidden = g_hud_parent_hidden || (part && hud_hidden(part));
+    if (g_hud_last_hidden) return;
+  }
   vs4_teams::before_node_drawn(base, static_cast<gekko::u32>(ctx.gpr[3]), ctx.fpr[1].d0());
   __imp__fn_80237420(ctx, base);
   vs4_teams::after_node_drawn();
+  g_hud_last_hidden = false;  // (whatever it drew in between)
 }
 
 PPC_FUNC(fn_80237D98) {
@@ -4961,12 +6865,20 @@ gekko::u32 goal_call(gekko::u8* base, gekko::u32 call) {
 // Start on the title (its sound A900_02 from 80051F28): the team
 // selection's start next is the main menu's (below).
 constexpr gekko::u32 kTitleStartCallFrom = 0x80051F28;
+constexpr gekko::u32 kHalfTimeCallFrom = 0x800718A0, kHalfTimeCall = 0xA9025E00;
 bool g_title_started = false;
 PPC_FUNC(fn_8008EFBC) {
   const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
   const gekko::u32 call = static_cast<gekko::u32>(ctx.gpr[3]);
   if (from == kTitleStartCallFrom) g_title_started = true;
   if (g_change_cursor_muted && call == kFormationSound) return;
+  // The half time's entry (fn_80071604, from 800718A0) says "Half time"
+  // (A902_5E): not at the breaks before extra time and between its halves
+  // (the match's +0x13 7 or 9, see fn_80071B40), where nothing is said.
+  if (from == kHalfTimeCallFrom && call == kHalfTimeCall)
+    if (const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+        match && (base[match + 0x13] == kExtraTimeBreak1 || base[match + 0x13] == kExtraTimeBreak2))
+      return;
   if (from == kGoalCallFrom) ctx.gpr[3] = goal_call(base, call);
   else if (from == kOwnGoalCallFrom) ctx.gpr[3] = kOwnGoalCalls[std::uniform_int_distribution<int>(0, 3)(g_call_random)];
   else if (from == kShootOutCallFrom && std::uniform_int_distribution<int>(0, 1)(g_call_random)) ctx.gpr[3] = kPkMatchCall;
@@ -4988,6 +6900,7 @@ constexpr gekko::u32 kSuspensionCall = 0xA9080D00, kSuspensionCallFrom = 0x80194
 // (from 80075270, 8007527C, 80075288); the highlights' start (PMD_GoalRush)
 // calls "Highlights" (A9040000, from 800704C0).
 constexpr gekko::u32 kOpeningCalls[3] = {0x80075270, 0x8007527C, 0x80075288}, kHighlightsCallFrom = 0x800704C0;
+constexpr gekko::u32 kWaitingCalls = 0x8049D228;
 constexpr gekko::u32 kWinnerCallFrom = 0x8006B438, kWinnerCall = 0xA9040200, kVictoryCall = 0xA9081200;
 constexpr gekko::u32 kSelectTeamCallFrom = 0x800CBBAC, kSelectTeamCall = 0xA9020000, kWelcomeCall = 0xA9081F00;
 constexpr gekko::u32 kNearMissCallFrom[2] = {0x800727FC, 0x80072810}, kSaveCalls[2] = {0xA9023E00, 0xA9023F00};
@@ -5008,6 +6921,8 @@ bool last_touch_keeper(const gekko::u8*) { return g_live_touch >= 0 && g_live_to
 gekko::u32 g_match_up_sooner = 0;
 PPC_FUNC(fn_8008EF0C) {
   const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  // The instant replay says nothing (its start's "So close", "Nice save").
+  if (g_ir != Ir::idle) return;
   if (from == kMatchUpsCall) g_match_up_sooner = 0;
   if (from == kExhibitionCallFrom) {
     ctx.gpr[3] = vs4_league::match_up_call(base);
@@ -5037,6 +6952,12 @@ PPC_FUNC(fn_8008EF0C) {
   // PENALTIES goes to the shoot-out as the match opens: the opening's calls
   // (the teams' names and "versus") would come over the shoot-out's "PK".
   if (vs4_league::penalties() && (from == kOpeningCalls[0] || from == kOpeningCalls[1] || from == kOpeningCalls[2])) return;
+  // The calls waiting their delay (8049D228: a word of 16 bits, a slot's
+  // in use, then 16 slots of 12 bytes: sound, delay) are the screens'
+  // before: the match-ups' ("Exhibition match", then the stadium) came on
+  // over the opening's when the screen was left quickly (marked). The
+  // opening clears them.
+  if (from == kOpeningCalls[0]) ppc::store_be<gekko::u32>(base + kWaitingCalls, 0);
   // After a shoot-out there are no highlights (fn_80070210): no "Highlights".
   if (from == kHighlightsCallFrom) {
     const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
@@ -5184,5 +7105,4 @@ PPC_FUNC(fn_800AFF4C) {
 
 namespace guest {
 }  // namespace guest
-
 

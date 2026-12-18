@@ -195,7 +195,7 @@ p1_start = ["start"]
 p1_short_pass = ["a"]
 p1_long_pass = ["x"]
 p1_shoot = ["b"]
-p1_dash = ["rightshoulder"]
+p1_dash = ["righttrigger"]
 p1_tactics_up = ["dpleft"]
 p1_tactics_middle = ["dpup"]
 p1_tactics_down = ["dpright"]
@@ -211,7 +211,7 @@ p2_start = ["start"]
 p2_short_pass = ["a"]
 p2_long_pass = ["x"]
 p2_shoot = ["b"]
-p2_dash = ["rightshoulder"]
+p2_dash = ["righttrigger"]
 p2_tactics_up = ["dpleft"]
 p2_tactics_middle = ["dpup"]
 p2_tactics_down = ["dpright"]
@@ -327,6 +327,10 @@ enum SharedControl : std::size_t {
   kPlayersProfileOverlay,
   kPlayersControlCount
 };
+// A player's game controls: his block but the line-up's directions.
+bool game_control(std::size_t control) { return control < 2 * kPerPlayer && control % kPerPlayer < kMenuLeft; }
+bool same_player(std::size_t a, std::size_t b) { return a / kPerPlayer == b / kPerPlayer; }
+
 // One player's block, in PlayerControl's order: P is the label's prefix
 // ("P1 "), N the player (1 or 2).
 #define VS4E_PLAYER_CONTROLS(P, N)                                    \
@@ -726,6 +730,7 @@ struct HostInput::Impl {
     std::size_t control = 0;
     std::map<SDL_JoystickID, std::vector<int>> axes;  // where each axis was at the start, or kUnknownAxis
   } capture;
+  std::string capture_note;  // what the last capture took from another control
   float digital_steer = 0.0f;  // -1..1, keys and buttons turn it gradually
   bool pause_held = false;     // the pause control's buttons and axes, at the last poll
   bool pause_pressed = false;  // pressed since take_pause_press()
@@ -869,6 +874,32 @@ bool HostInput::load(const std::string& path, std::string* error) {
         return s.kind == Source::Kind::PadButton && s.index == SDL_GAMEPAD_BUTTON_NORTH;
       });
       if (y != dash.end()) dash.erase(y, dash.end()), impl_->dirty = true;
+    }
+  }
+  // An input on two of a player's game controls (possible before 1.4: both
+  // acted at once): that player's controls on that device set anew, the
+  // pad's PES style, the others' defaults.
+  if (ok && impl_->list == &kPlayersList) {
+    static constexpr const char* kKinds[] = {"keyboard keys", "gamepad buttons", "controller buttons"};
+    for (DeviceKind kind : {DeviceKind::Keyboard, DeviceKind::Gamepad, DeviceKind::Joystick}) {
+      for (std::size_t player = 0; player < 2; ++player) {
+        const Bindings& b = impl_->bindings(kind);
+        bool twice = false;
+        for (std::size_t c = player * kPerPlayer; c < (player + 1) * kPerPlayer && !twice; ++c)
+          for (std::size_t d = c + 1; d < (player + 1) * kPerPlayer && !twice; ++d)
+            if (game_control(c) && game_control(d))
+              for (const Source& s : b.sources[c])
+                twice = twice || std::any_of(b.sources[d].begin(), b.sources[d].end(),
+                                             [&](const Source& t) { return same_source(s, t); });
+        if (!twice) continue;
+        for (std::size_t c = player * kPerPlayer; c < (player + 1) * kPerPlayer; ++c)
+          set_bindings(kind, c, layout_bindings(Layout::Pes, kind, c));
+        const std::string what = "Player " + std::to_string(player + 1) + "'s " + kKinds[static_cast<int>(kind)] +
+                                 " had a button on two controls; they are set to " +
+                                 (kind == DeviceKind::Gamepad ? "the PES style layout." : "the defaults.");
+        std::fprintf(stderr, "[input] %s\n", what.c_str());
+        if (error) *error += (error->empty() ? "" : " ") + what;
+      }
     }
   }
   impl_->apply_background();
@@ -1198,6 +1229,19 @@ triforce::Controls HostInput::poll() {
   triforce::Controls c;
   if (list.wheel) m.read_wheel(amount, axis[kSteer], dt, c);
   else Impl::read_players(amount, axis, c);
+  // A gamepad's right stick, triggers and shoulders as they are (Controls::pad_right_x).
+  for (const auto& [id, d] : m.devices) {
+    if (!d.gamepad || !d.active || d.mirror_of) continue;
+    SDL_Gamepad* const pad = d.gamepad;
+    auto read = [pad](SDL_GamepadAxis a) { return std::clamp(static_cast<float>(SDL_GetGamepadAxis(pad, a)) / 32767.0f, -1.0f, 1.0f); };
+    const float rx = read(SDL_GAMEPAD_AXIS_RIGHTX), ry = -read(SDL_GAMEPAD_AXIS_RIGHTY);
+    if (std::fabs(rx) > std::fabs(c.pad_right_x)) c.pad_right_x = rx;
+    if (std::fabs(ry) > std::fabs(c.pad_right_y)) c.pad_right_y = ry;
+    c.pad_left_trigger = std::max(c.pad_left_trigger, read(SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+    c.pad_right_trigger = std::max(c.pad_right_trigger, read(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    c.pad_left_shoulder = c.pad_left_shoulder || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    c.pad_right_shoulder = c.pad_right_shoulder || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+  }
 
 
   // Back + Start opens the menu (see menu_chord.h): the first of the two is
@@ -1267,6 +1311,28 @@ std::vector<std::string> HostInput::bindings(DeviceKind kind, std::size_t contro
   return names;
 }
 
+std::vector<std::string> HostInput::default_bindings(DeviceKind kind, std::size_t control) const {
+  std::vector<std::string> names;
+  if (control >= control_count()) return names;
+  static const Config wheel = default_config(kWheelList), players = default_config(kPlayersList);
+  const Config& c = impl_->list == &kPlayersList ? players : wheel;
+  const Bindings& b = kind == DeviceKind::Keyboard ? c.keyboard : kind == DeviceKind::Gamepad ? c.gamepad : c.joystick;
+  for (const Source& source : b.sources[control]) names.push_back(source_name(source));
+  return names;
+}
+
+std::vector<std::string> HostInput::layout_bindings(Layout layout, DeviceKind kind, std::size_t control) const {
+  if (layout == Layout::Pes && kind == DeviceKind::Gamepad && impl_->list == &kPlayersList && control < 2 * kPerPlayer) {
+    switch (control % kPerPlayer) {
+      case kLongPass: return {"b"};
+      case kShoot: return {"x"};
+      case kDash: return {"rightshoulder"};
+      default: break;
+    }
+  }
+  return default_bindings(kind, control);
+}
+
 std::vector<std::string> HostInput::binding_labels(DeviceKind kind, std::size_t control) const {
   std::vector<std::string> names;
   if (control >= control_count()) return names;
@@ -1279,6 +1345,41 @@ std::vector<std::string> HostInput::binding_labels(DeviceKind kind, std::size_t 
       const SDL_Keycode key = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(source.index), SDL_KMOD_NONE, true);
       if (key == SDLK_RETURN) name = "Enter";  // as most keyboards print it (SDL says Return)
       else if (const char* n = SDL_GetKeyName(key)) name = n;
+    } else if (source.kind == Source::Kind::PadButton) {
+      // As the pad prints them (SDL's names are positions: "a", "rightshoulder").
+      const bool ps = playstation_pad();
+      switch (source.index) {
+        case SDL_GAMEPAD_BUTTON_SOUTH: name = ps ? "Cross" : "A"; break;
+        case SDL_GAMEPAD_BUTTON_EAST: name = ps ? "Circle" : "B"; break;
+        case SDL_GAMEPAD_BUTTON_WEST: name = ps ? "Square" : "X"; break;
+        case SDL_GAMEPAD_BUTTON_NORTH: name = ps ? "Triangle" : "Y"; break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: name = ps ? "L1" : "LB"; break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: name = ps ? "R1" : "RB"; break;
+        case SDL_GAMEPAD_BUTTON_LEFT_STICK: name = ps ? "L3" : "Left stick click"; break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_STICK: name = ps ? "R3" : "Right stick click"; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: name = "D-pad up"; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: name = "D-pad down"; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: name = "D-pad left"; break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: name = "D-pad right"; break;
+        case SDL_GAMEPAD_BUTTON_START: name = ps ? "Options" : "Start"; break;
+        case SDL_GAMEPAD_BUTTON_BACK: name = ps ? "Share" : "Back"; break;
+        case SDL_GAMEPAD_BUTTON_GUIDE: name = ps ? "PS" : "Guide"; break;
+        case SDL_GAMEPAD_BUTTON_TOUCHPAD: name = "Touchpad"; break;
+        default: break;
+      }
+    } else if (source.kind == Source::Kind::PadAxis) {
+      const bool ps = playstation_pad();
+      const bool half = source.range != Source::Range::Whole;
+      const char* way = source.range == Source::Range::Positive ? (source.invert ? "-" : "+") : (source.invert ? "+" : "-");
+      switch (source.index) {
+        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: name = ps ? "L2" : "LT"; break;
+        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: name = ps ? "R2" : "RT"; break;
+        case SDL_GAMEPAD_AXIS_LEFTX: name = half ? std::string("Left stick ") + (*way == '+' ? "right" : "left") : "Left stick L/R"; break;
+        case SDL_GAMEPAD_AXIS_LEFTY: name = half ? std::string("Left stick ") + (*way == '+' ? "down" : "up") : "Left stick U/D"; break;
+        case SDL_GAMEPAD_AXIS_RIGHTX: name = half ? std::string("Right stick ") + (*way == '+' ? "right" : "left") : "Right stick L/R"; break;
+        case SDL_GAMEPAD_AXIS_RIGHTY: name = half ? std::string("Right stick ") + (*way == '+' ? "down" : "up") : "Right stick U/D"; break;
+        default: break;
+      }
     }
     names.push_back(name.empty() ? source_name(source) : name);
   }
@@ -1352,11 +1453,29 @@ void HostInput::start_capture(DeviceKind kind, std::size_t control) {
 void HostInput::cancel_capture() { impl_->capture.active = false; }
 bool HostInput::capturing() const { return impl_->capture.active; }
 
+std::string HostInput::take_capture_note() { return std::exchange(impl_->capture_note, std::string()); }
+
 bool HostInput::Impl::finish_capture(const Source& source) {
   auto& sources = bindings(capture.kind).sources[capture.control];
   if (std::none_of(sources.begin(), sources.end(), [&](const Source& s) { return same_source(s, source); })) {
     sources.push_back(source);
     dirty = true;
+  }
+  // One input, one of a player's game controls (v1.4: a button could be
+  // Long pass and Shoot at once): taken from the other. The line-up's
+  // directions share the d-pad with the tactics, as they should.
+  if (list == &kPlayersList && game_control(capture.control)) {
+    Bindings& b = bindings(capture.kind);
+    for (std::size_t other = 0; other < 2 * kPerPlayer; ++other) {
+      if (other == capture.control || !same_player(other, capture.control) || !game_control(other)) continue;
+      auto& o = b.sources[other];
+      const auto gone = std::remove_if(o.begin(), o.end(), [&](const Source& s) { return same_source(s, source); });
+      if (gone == o.end()) continue;
+      o.erase(gone, o.end());
+      dirty = true;
+      capture_note += std::string(capture_note.empty() ? "" : " ") + "Now on " + list->controls[capture.control].label +
+                      ", taken from " + list->controls[other].label + ".";
+    }
   }
   capture.active = false;
   return true;

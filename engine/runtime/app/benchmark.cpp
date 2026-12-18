@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <map>
 #include <numeric>
@@ -269,6 +270,9 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
     last_ = f;
     first_ = s;
     threads_ = os::named_thread_times();
+    summary_ns_ = minute_ns_ = f.present_ns;
+    summary_first_ = s;
+    summary_threads_ = threads_;
     return "";
   }
   const u64 guest = delta(f.finished_ns, last_.finished_ns);
@@ -283,6 +287,7 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
   render_max_ = std::max(render_max_, ms(f.render_ns));
   interval_max_ = std::max(interval_max_, ms(delta(f.present_ns, last_.present_ns)));
   inactive_ |= !s.active;
+  second_scenes_.add(s.scene, 1);
   last_ = f;
   if (delta(f.present_ns, since_ns_) < 1'000'000'000ull) return "";
 
@@ -295,7 +300,14 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
   // Not in the first 10 seconds: the first frames make the textures and
   // warm up the graphics driver.
   const bool settled = delta(f.present_ns, session_ns_) > 10'000'000'000ull;
-  if (settled && !inactive_ && frames_ > 0 && retraces > static_cast<u64>(frames_) + 3 && lines_ < kMaxLines) {
+  const bool drops = settled && !inactive_ && frames_ > 0 && retraces > static_cast<u64>(frames_) + 3;
+  if (drops) {
+    const long long lost = static_cast<long long>(retraces) - frames_;
+    ++summary_drop_seconds_;
+    summary_lost_ += lost;
+    lost_scenes_.add(second_scenes_.most(), lost);
+  }
+  if (drops && lines_ < kMaxLines) {
     ++lines_;
     const double n = frames_;
     char buf[512];
@@ -327,16 +339,19 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
         }
       }
     }
+    // What the game showed in the second (its frames by scene).
+    if (const std::string scenes = second_scenes_.text(); !scenes.empty()) line += "; scenes: " + scenes;
   }
   // Is the processor slower than at the start (its clock: heat, power saving),
-  // or busy with other programs? (Only on these lines: the speed's probe takes
-  // ~0.3 ms.)
+  // or busy with other programs? (On these lines and once a minute: the
+  // speed's probe takes ~0.3 ms.)
   if (!line.empty()) {
     char buf[200];
     const double speed = os::speed_now();
     if (speed > 0) {
       std::snprintf(buf, sizeof buf, "; processor speed %.0f %% of the start's", speed * 100);
       line += buf;
+      drop_speeds_.push_back(speed);
     }
     if (const unsigned limit = os::clock_limit_mhz()) {
       std::snprintf(buf, sizeof buf, "; Windows limits the processor to %u MHz", limit);
@@ -349,12 +364,120 @@ std::string PlayLog::on_frame(const Benchmark::Frame& f, const Sample& s) {
       line += buf;
     }
   }
+  // The speed once a minute too, whatever the second was like: the measure
+  // the seconds with drops are seen against.
+  if (delta(f.present_ns, minute_ns_) >= 60'000'000'000ull) {
+    minute_ns_ = f.present_ns;
+    if (const double speed = os::speed_now(); speed > 0) minute_speeds_.push_back(speed);
+  }
+  if (load.system >= 0) {
+    load_system_ += load.system;
+    load_process_ += std::max(0.0, load.process);
+    ++load_seconds_;
+  }
+  summary_frames_ += frames_;
+  if (delta(f.present_ns, summary_ns_) >= static_cast<u64>(kSummarySeconds) * 1'000'000'000ull) {
+    if (!line.empty()) line += "\n";
+    line += summary(f.present_ns, s, threads);
+  }
   threads_ = std::move(threads);
   since_ns_ = f.present_ns;
   first_ = s;
   frames_ = 0;
   busy_sum_ = busy_max_ = wait_sum_ = render_sum_ = render_max_ = interval_max_ = 0;
   inactive_ = false;
+  second_scenes_ = {};
+  return line;
+}
+
+void PlayLog::SceneCounts::add(const char* scene, long long n) {
+  if (!scene) return;
+  for (int i = 0; i < kNames; ++i) {
+    if (!name[i]) name[i] = i == kNames - 1 ? "other" : scene;
+    if (i == kNames - 1 || std::strcmp(name[i], scene) == 0) {
+      count[i] += n;
+      return;
+    }
+  }
+}
+
+const char* PlayLog::SceneCounts::most() const {
+  int best = -1;
+  for (int i = 0; i < kNames && name[i]; ++i)
+    if (best < 0 || count[i] > count[best]) best = i;
+  return best < 0 ? nullptr : name[best];
+}
+
+std::string PlayLog::SceneCounts::text() const {
+  int order[kNames];
+  int n = 0;
+  for (; n < kNames && name[n]; ++n) order[n] = n;
+  std::stable_sort(order, order + n, [&](int a, int b) { return count[a] > count[b]; });
+  std::string out;
+  for (int k = 0; k < n; ++k) {
+    if (!count[order[k]]) continue;
+    out += (out.empty() ? "" : ", ") + std::string(name[order[k]]) + " " + std::to_string(count[order[k]]);
+  }
+  return out;
+}
+
+// Every kSummarySeconds: the frames on time, the frames lost and in which
+// scenes, the processor's speed once a minute against that in the seconds
+// with drops (lower there: its clock; the same: the scenes are the work),
+// the processor's time a frame and how busy the computer was.
+std::string PlayLog::summary(u64 now_ns, const Sample& s, const std::vector<os::ThreadTime>& threads) {
+  auto median = [](std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    return v.empty() ? 0.0 : v[v.size() / 2];
+  };
+  const long long retraces = static_cast<long long>(delta(s.retraces, summary_first_.retraces));
+  char buf[400];
+  std::snprintf(buf, sizeof buf, "[perf] summary %.0f-%.0f s: %lld frames for %lld retraces (%.1f %% on time); %d second%s with drops, %lld frames lost",
+                static_cast<double>(delta(summary_ns_, session_ns_)) * 1e-9, static_cast<double>(delta(now_ns, session_ns_)) * 1e-9,
+                summary_frames_, retraces, retraces > 0 ? 100.0 * std::min<double>(1.0, static_cast<double>(summary_frames_) / static_cast<double>(retraces)) : 100.0,
+                summary_drop_seconds_, summary_drop_seconds_ == 1 ? "" : "s", summary_lost_);
+  std::string line = buf;
+  if (const std::string scenes = lost_scenes_.text(); !scenes.empty()) line += " (" + scenes + ")";
+  if (!minute_speeds_.empty()) {
+    const double lowest = *std::min_element(minute_speeds_.begin(), minute_speeds_.end());
+    std::snprintf(buf, sizeof buf, "; processor speed of the start's, once a minute: median %.0f %%, lowest %.0f %%",
+                  median(minute_speeds_) * 100, lowest * 100);
+    line += buf;
+  }
+  if (!drop_speeds_.empty()) {
+    std::snprintf(buf, sizeof buf, "; in the seconds with drops: median %.0f %%", median(drop_speeds_) * 100);
+    line += buf;
+  }
+  if (summary_frames_ > 0 && !threads.empty()) {
+    std::map<std::string, u64> before;
+    for (const auto& t : summary_threads_) before[t.name] = t.cpu_ns;
+    line += "; processor a frame:";
+    bool first = true;
+    for (const char* name : {"game", "gx decode", "gx vertices", "renderer", "shaders"})
+      for (const auto& t : threads) {
+        if (t.name != name) continue;
+        const double v = ms(delta(t.cpu_ns, before[t.name])) / static_cast<double>(summary_frames_);
+        if (v < 0.05) continue;
+        std::snprintf(buf, sizeof buf, "%s %s %.1f ms", first ? "" : ",", name, v);
+        line += buf;
+        first = false;
+      }
+  }
+  if (load_seconds_ > 0) {
+    std::snprintf(buf, sizeof buf, "; processors busy %.0f %% (this game %.0f %%)", load_system_ / load_seconds_ * 100,
+                  load_process_ / load_seconds_ * 100);
+    line += buf;
+  }
+  summary_ns_ = now_ns;
+  summary_first_ = s;
+  summary_threads_ = threads;
+  summary_frames_ = summary_lost_ = 0;
+  summary_drop_seconds_ = 0;
+  lost_scenes_ = {};
+  minute_speeds_.clear();
+  drop_speeds_.clear();
+  load_system_ = load_process_ = 0;
+  load_seconds_ = 0;
   return line;
 }
 

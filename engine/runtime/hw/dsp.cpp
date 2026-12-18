@@ -188,7 +188,12 @@ void DspUcode::prepare_boot_ucode(u32 mail) {
 void DspDevice::push_mail(u32 mail, bool interrupt, u64 delay) {
   if (interrupt) {
     if (!mails_.empty()) mails_.front().second = true;
-    else if (delay) hw_.schedule_after(delay, [this] { raise(INT_DSP); });
+    else if (delay) {
+      mail_event_ = hw_.schedule_after(delay, [this] {
+        mail_event_ = 0;
+        raise(INT_DSP);
+      });
+    }
     else raise(INT_DSP);
   }
   mails_.emplace_back(mail, false);
@@ -200,6 +205,25 @@ void DspDevice::raise(u16 interrupt_bit) {
 }
 
 void DspDevice::state(StateIO& io) {
+  // A command list still being mixed sends its yield now: taken after the
+  // mails were written, the state had the microcode waiting for the game's
+  // next task and the game for the yield, for good.
+  if (ucode_) ucode_->settle();
+  if (!io.loading()) {
+    // Interrupts still to come are raised now (a few microseconds early):
+    // the state has no events, and one left out would never come.
+    if (mail_event_) {
+      hw_.cancel(mail_event_);
+      mail_event_ = 0;
+      std::fprintf(stderr, "[dsp] state: a mail's interrupt raised early\n");
+      raise(INT_DSP);
+    }
+    if (aid_event_) {
+      hw_.cancel(aid_event_);
+      aid_event_ = 0;
+      raise_aid();
+    }
+  }
   io(control_);
   io(dsp_control_);
   io(init_code_clear_time_);
@@ -239,6 +263,11 @@ void DspDevice::state(StateIO& io) {
   mails_.clear();
   for (std::size_t i = 0; i < mails.size(); ++i) mails_.emplace_back(mails[i], mail_interrupts[i] != 0);
   aid_host_work_ = hw_.host_work_ticks() - host_work_since_aid;
+  // The interrupts under way before belong to the time left behind.
+  for (Hardware::EventId* id : {&mail_event_, &aid_event_}) {
+    if (*id) hw_.cancel(*id);
+    *id = 0;
+  }
   if (audio_event_) hw_.cancel(audio_event_);
   audio_event_ = 0;
   if (audio_control_ & 0x8000) {
@@ -408,7 +437,10 @@ void DspDevice::start_audio_dma() {
   if (audio_event_) hw_.cancel(audio_event_);
   audio_waiting_ = false;
   // Dolphin: some games crash if this comes sooner than ~87 CPU cycles.
-  hw_.schedule_after(8, [this] { raise_aid(); });
+  aid_event_ = hw_.schedule_after(8, [this] {
+    aid_event_ = 0;
+    raise_aid();
+  });
   latch_audio_dma(hw_.timebase());
 }
 

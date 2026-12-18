@@ -44,6 +44,13 @@ struct Controls {
   float gas = 0.0f, brake = 0.0f;  // 0 (released) to 1
   // Cabinets with a lever and buttons for each player.
   std::array<PlayerControls, 2> players{};
+  // Not the cabinet's: a gamepad's right stick (-1 to 1, right and up
+  // positive) and triggers (0 to 1), the strongest of the controllers, as
+  // read whatever the bindings (VS4 v.2006 Enhanced's instant replay steers
+  // with them).
+  float pad_right_x = 0.0f, pad_right_y = 0.0f, pad_left_trigger = 0.0f, pad_right_trigger = 0.0f;
+  // ... and its shoulder buttons (LB, RB): the replay's frame back / on.
+  bool pad_left_shoulder = false, pad_right_shoulder = false;
 };
 using ControlsSource = std::function<Controls()>;
 

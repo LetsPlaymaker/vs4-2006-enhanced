@@ -264,7 +264,9 @@ void Menu::notify(std::string message, NoticeKind kind) {
   if (notices_.size() > 4) notices_.erase(notices_.begin());
 }
 
-bool Menu::visible() const { return open_ || paused_ || overlay_ || !prompt_.empty() || !notices_.empty(); }
+bool Menu::visible() const {
+  return open_ || paused_ || overlay_ || !prompt_.empty() || !notices_.empty() || !hint_bar_.empty();
+}
 
 void Menu::apply_scale(float scale) {
   theme::apply_style(ImGui::GetStyle(), scale);
@@ -305,7 +307,7 @@ void Menu::go_back(MenuModel& m) {
     confirm_ = Confirm::None;
     return;
   }
-  if (screen_ == Screen::Settings) {
+  if (screen_ != Screen::Card) {
     if (m.input && m.input->capturing()) m.input->cancel_capture();
     screen_ = Screen::Card;
     focus_window_ = focus_item_ = show_focus_ = true;
@@ -328,15 +330,45 @@ void Menu::take_focus() {
   focus_item_ = false;
 }
 
+// The left stick moves up and down the menu as the d-pad does (ImGui's
+// navigation takes the d-pad alone; the stick only scrolls): held past
+// half way, the arrow key is held for ImGui, which repeats it as the keys.
+void Menu::stick_as_arrows() {
+  float y = 0.0f;
+  if (open_ && !pad_block_) {
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
+      for (int i = 0; i < count; ++i)
+        if (SDL_Gamepad* pad = SDL_GetGamepadFromID(ids[i])) {
+          const float v = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.0f;
+          if (std::fabs(v) > std::fabs(y)) y = v;
+        }
+      SDL_free(ids);
+    }
+  }
+  int dir = stick_dir_;
+  if (y < -0.6f) dir = -1;
+  else if (y > 0.6f) dir = 1;
+  else if (std::fabs(y) < 0.35f) dir = 0;
+  if (dir == stick_dir_) return;
+  ImGuiIO& io = ImGui::GetIO();
+  if (stick_dir_ != 0) io.AddKeyEvent(stick_dir_ < 0 ? ImGuiKey_UpArrow : ImGuiKey_DownArrow, false);
+  if (dir != 0) io.AddKeyEvent(dir < 0 ? ImGuiKey_UpArrow : ImGuiKey_DownArrow, true);
+  stick_dir_ = dir;
+}
+
 void Menu::begin_frame() {
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  stick_as_arrows();
   const ImGuiIO& io = ImGui::GetIO();
   // The menu grows with the window, like the game's own picture.
   const float scale = std::clamp(io.DisplaySize.y / 720.0f, 0.75f, 4.0f);
   if (std::abs(scale - scale_) > 0.01f) apply_scale(scale);
   theme::set_scale(scale_);
   ImGui::NewFrame();
+  // (The stick's arrows are the gamepad's: its button names stay.)
+  if (stick_dir_ != 0) GImGui->NavInputSource = ImGuiInputSource_Gamepad;
 }
 
 void Menu::draw_settings_page(Page page, MenuModel& m) {
@@ -369,10 +401,12 @@ void Menu::update(MenuModel& m) {
     // Esc or B: one level up, unless ImGui just used it to close a list.
     if (back_pressed() && !popup_was_open_) go_back(m);
   }
+  float lift = 0;  // the foot the hint bar takes (the notices go above it)
   if (open_) {
     draw_scrims(open_t_);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, open_t_);
     if (screen_ == Screen::Card) draw_card(m);
+    else if (screen_ == Screen::MatchSettings) draw_match_settings(m);
     else draw_settings(m);
     draw_confirm(m);
     ImGui::PopStyleVar();
@@ -383,8 +417,9 @@ void Menu::update(MenuModel& m) {
     if (paused_ && prompt_.empty()) draw_paused(m);
     if (!prompt_.empty()) draw_prompt();
     if (overlay_) draw_profiler_overlay(m);
+    if (!hint_bar_.empty()) lift = draw_hint_bar();
   }
-  draw_notices();
+  draw_notices(lift);
   ImGui::Render();
   rendered_ = true;
 }
@@ -399,6 +434,53 @@ void Menu::draw_scrims(float alpha) {
   const ImU32 clear = theme::alpha(theme::kAsphaltDeep, 0.0f), deep = theme::alpha(theme::kAsphaltDeep, 0.85f * alpha);
   bg->AddRectFilledMultiColor(ImVec2(0, size.y * 0.55f), size, clear, clear, deep, deep);
   if (screen_ == Screen::Settings) bg->AddRectFilled(ImVec2(0, 0), size, theme::alpha(theme::kBlack, 0.35f * alpha));
+}
+
+// The match display's parts (Settings::hud_*): in the settings and in a
+// match's own (MatchSettings), at once.
+void Menu::hud_rows(Settings& s) {
+  w::row_toggle({"Player names", "The names of the players on the ball along the foot of the picture (with their positions and the NEAR / FAR badge)."}, &s.hud_names);
+  w::row_toggle({"Tactics", "Each side's tactics and formations at the foot of the picture."}, &s.hud_tactics);
+  w::row_toggle({"Radar", "The little pitch at the foot of the picture with all the players on it."}, &s.hud_radar);
+  w::row_toggle({"Scoreboard", "The score and the clock at the top of the picture."}, &s.hud_scoreboard);
+  w::row_toggle({"Player markers", "P1, P2 and COM over the players they control, with the arrow under them and the bar beside them."}, &s.hud_markers);
+  w::row_toggle({"Power gauge", "The bar over a player's name (L.PASS, SHOOT, ...): a pass's, a cross's or a shot's power as the button is held."}, &s.hud_gauge);
+}
+
+// A match's settings (from its options): what takes at once.
+void Menu::draw_match_settings(MenuModel& m) {
+  const ImGuiIO& io = ImGui::GetIO();
+  const float width = std::min(px(560), io.DisplaySize.x - px(48));
+  ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, FLT_MAX));
+  if (focus_window_) {
+    ImGui::SetNextWindowFocus();
+    focus_window_ = false;
+  }
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(24), px(24)));
+  if (ImGui::Begin("##match_settings", nullptr, kScreenFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
+    window_panel(theme::alpha(theme::kAsphaltDeep, 0.94f), px(16));
+    w::text("Settings", 22, theme::kChalk, theme::Weight::Bold);
+    w::text("For this match and the next ones", theme::kBody, theme::kDim);
+    w::gap(10);
+    if (m.settings) {
+      Settings& s = *m.settings;
+      if (m.camera_distance) {
+        float distance = static_cast<float>(s.camera_distance) / 100.0f;
+        if (w::row_slider({"Camera distance", ""}, &distance, 1.0f, kMaxCameraDistance / 100.0f, 0.05f, "%.2f"))
+          s.camera_distance = std::clamp(static_cast<int>(std::lround(distance * 20.0f)) * 5, 100, kMaxCameraDistance);
+        take_focus();
+      }
+      if (m.hud) {
+        if (!m.camera_distance) take_focus();
+        hud_rows(s);
+      }
+    }
+    w::gap(6);
+    if (w::big_button("Back", w::Kind::Quiet)) go_back(m);
+  }
+  ImGui::End();
+  ImGui::PopStyleVar();
 }
 
 void Menu::draw_card(MenuModel& m) {
@@ -418,13 +500,42 @@ void Menu::draw_card(MenuModel& m) {
     w::gap(10);
     if (w::big_button("Resume", w::Kind::Primary)) set_open(false);
     take_focus();
-    if (w::big_button("Settings")) {
+    // A match's options: they close the menu, the game takes them.
+    if (m.match) {
+      if (w::big_button(m.change_wished ? "Substitutions: cancel" : "Substitutions", w::Kind::Quiet, m.can_change_players)) {
+        if (m.change_players) m.change_players();
+        set_open(false);
+      }
+      if (w::big_button("Instant replay", w::Kind::Quiet, m.can_replay)) {
+        if (m.instant_replay) m.instant_replay();
+        set_open(false);
+      }
+    }
+    if (m.save_state && w::big_button("Save state")) m.save_state();
+    if (m.match && m.quit_match && w::big_button("Abandon match")) confirm_ = Confirm::QuitMatch;
+    // In a match, of the settings only what takes at once (MatchSettings:
+    // the camera's distance, the match display's parts; the others wait for
+    // the next match or start; F2 and the menu outside a match have them all).
+    if (m.match) {
+      if ((m.camera_distance || m.hud) && m.settings && w::big_button("Settings")) {
+        screen_ = Screen::MatchSettings;
+        focus_window_ = focus_item_ = true;
+        show_focus_ = GImGui->NavCursorVisible;
+      }
+    } else if (w::big_button("Settings")) {
       screen_ = Screen::Settings;
       focus_window_ = focus_item_ = scroll_top_ = true;
       show_focus_ = GImGui->NavCursorVisible;
     }
-    if (m.test_menu && w::big_button("Test menu")) confirm_ = Confirm::TestMenu;
-    if (w::big_button("Quit")) confirm_ = Confirm::Quit;
+    // (Not in a match: there the card keeps to the match. F2 still opens it.)
+    if (m.test_menu && !m.match && w::big_button("Test menu")) confirm_ = Confirm::TestMenu;
+    // "Quit VS4 v.2006": the game's short name (its title without " Enhanced").
+    std::string quit = "Quit";
+    if (std::string_view title = m.title; !title.empty()) {
+      if (title.ends_with(" Enhanced")) title.remove_suffix(9);
+      quit += " " + std::string(title);
+    }
+    if (w::big_button(quit.c_str())) confirm_ = Confirm::Quit;
     w::gap(6);
     draw_hints(false);
     if (!m.version.empty()) {
@@ -638,7 +749,7 @@ void Menu::page_game(MenuModel& m) {
   }
   if (m.ball) {
     // In the order of kBalls.
-    static const std::vector<std::string> kBallNames = {"Original", "Teamgeist", "F50",       "Telstar",
+    static const std::vector<std::string> kBallNames = {"Original", "Teamgeist", "F50",       "Telstar", "Telstar (Inv.)",
                                                         "Pelias 2", "Pelias",    "Fevernova", "Roteiro"};
     int ball = std::clamp(s.ball, 0, kBallCount - 1);
     if (w::row_choice({"Ball", "The ball the matches are played with, from the game's next start. Original: the game chooses."}, &ball, kBallNames))
@@ -725,6 +836,9 @@ void Menu::page_game(MenuModel& m) {
   }
   if (m.ball_trail)
     w::row_toggle({"Ball trail in replays", "The ball's coloured trail in the replay of the day's best goal. Off: no trail (and no sound with it); the replay is the same otherwise."}, &s.ball_trail);
+  if (m.replay_videos)
+    w::row_toggle({"Replay videos", "While a replay plays (a goal's, a chance's, the highlights, the instant replay), D-pad down (the cursor key down) saves it as a video with its sound: user\\videos, MP4, 1080p. Off: no video is made."}, &s.replay_videos);
+  if (m.hud) hud_rows(s);
   if (m.com_level) {
     static const std::vector<std::string> kLevels = {"Auto", "0", "1", "2", "3", "4"};
     int level = std::clamp(s.com_level, -1, 4) + 1;
@@ -871,6 +985,8 @@ void Menu::page_sound(MenuModel& m) {
 void Menu::page_controls(MenuModel& m) {
   using Kind = input::HostInput::DeviceKind;
   input::HostInput& in = *m.input;
+  // An input chosen for a control taken from another of the player's.
+  if (std::string note = in.take_capture_note(); !note.empty()) notify(std::move(note));
   static constexpr std::pair<Kind, const char*> kKinds[] = {
       {Kind::Keyboard, "Keyboard"}, {Kind::Gamepad, "Gamepad"}, {Kind::Joystick, "Wheel and other controllers"}};
   ImGui::Indent(px(12));
@@ -888,46 +1004,69 @@ void Menu::page_controls(MenuModel& m) {
   const Kind kind = controls_kind_;
   // The cabinet's test menu goes by its own two buttons (Virtua Striker 4
   // adds the lever and buttons while it is open: games/vs4/patches.cpp).
-  if (!in.steers())
+  if (!in.steers()) {
     w::text_wrapped("Test menu (F2): the lever up and down (or Service, F1) moves, Test (F2), a short pass or Start "
                     "chooses.",
                     theme::kSmall, theme::kDim);
+    // What the extra buttons do together (games/vs4/patches.cpp; the
+    // setting Extra buttons, Gameplay page).
+    w::text_wrapped("Extra buttons (Gameplay page): with the ball, Through pass plays a through pass (held: the "
+                    "teammate runs first, then the pass); Switch player held + Short pass is a one-two (you run on "
+                    "after the pass), Switch player held + Through pass a high through pass. Without the ball, "
+                    "Switch player changes your player and Through pass held brings your goalkeeper out. Each "
+                    "button is on one of a player's controls only: choosing it for another takes it from the one it "
+                    "was on.",
+                    theme::kSmall, theme::kDim);
+  }
 
   // Cabinets with a lever and buttons for each player (Virtua Striker 4):
-  // the pad's passes and shot as two football games lay them out, for each
-  // player; Custom once one of them is bound otherwise. Shown at the top of
-  // that player's own controls (below), so that a row is not taken for a pad's.
+  // the whole pad as two football games lay it out, for each player. FIFA
+  // style (the defaults): A pass, X long pass (cross), B shoot, Y through
+  // pass, LB switch player (and with a pass the one-two, with Y the lofted
+  // through pass, as FIFA's modifier), RT sprint, the d-pad tactics. PES
+  // style (eFootball's): Cross pass, Circle long pass, Square shoot, Triangle
+  // through pass, L1 switch player (L1 + pass, L1 + Triangle as in PES), R1
+  // sprint. Custom as soon as any of that player's controls is bound
+  // otherwise (v1.4: only the passes and the shot counted, a player bound all
+  // new kept "FIFA style"). Choosing one sets all of his. Shown at the top of
+  // that player's own controls (below), so that a row is not taken for a
+  // pad's.
   const bool layouts = kind == Kind::Gamepad && !in.steers();
-  auto layout_row = [&](int player) {
-    struct Layout {
-      const char* short_pass;
-      const char* long_pass;
-      const char* shoot;
-    };
-    static constexpr Layout kLayouts[] = {{"a", "x", "b"}, {"a", "b", "x"}};
-    const bool ps = in.playstation_pad();
-    const std::string help = ps ? "FIFA style: Cross pass, Square long pass, Circle shoot. PES style: Cross pass, "
-                                  "Circle long pass, Square shoot. The other buttons stay as they are."
-                                : "FIFA style: A pass, X long pass, B shoot. PES style: A pass, B long pass, X "
-                                  "shoot. The other buttons stay as they are.";
-    static const std::vector<std::string> names = {"FIFA style", "PES style", "Custom"};
+  auto player_controls = [&](int player) {
     const std::string p = "p" + std::to_string(player) + "_";
-    const std::size_t controls[] = {in.find_control(p + "short_pass"), in.find_control(p + "long_pass"),
-                                    in.find_control(p + "shoot")};
-    if (controls[2] >= in.control_count()) return;
+    std::vector<std::size_t> controls;
+    for (std::size_t c = 0; c < in.cabinet_control_count(); ++c)
+      if (std::string(in.control_name(c)).rfind(p, 0) == 0) controls.push_back(c);
+    return controls;
+  };
+  auto layout_bindings = [&](int layout, int, std::size_t control) {
+    return in.layout_bindings(layout == 1 ? input::HostInput::Layout::Pes : input::HostInput::Layout::Fifa, kind, control);
+  };
+  auto layout_row = [&](int player) {
+    const bool ps = in.playstation_pad();
+    const std::string help =
+        ps ? "FIFA style: Cross pass, Square long pass, Circle shoot, Triangle through pass, L1 switch player "
+             "(L1 + pass: one-two, L1 + Triangle: lofted through pass), R2 sprint, the d-pad tactics. PES style: "
+             "Cross pass, Circle long pass, Square shoot, Triangle through pass, L1 switch player (the same "
+             "with L1), R1 sprint. Choosing one sets all of this player's buttons; change any of them and it "
+             "reads Custom."
+           : "FIFA style: A pass, X long pass, B shoot, Y through pass, LB switch player (LB + pass: one-two, "
+             "LB + Y: lofted through pass), RT sprint, the d-pad tactics. PES style: A pass, B long pass, X "
+             "shoot, Y through pass, LB switch player (the same with LB), RB sprint. Choosing one sets all of "
+             "this player's buttons; change any of them and it reads Custom.";
+    static const std::vector<std::string> names = {"FIFA style", "PES style", "Custom"};
+    const std::vector<std::size_t> controls = player_controls(player);
+    if (controls.empty()) return;
     int layout = 2;
-    for (int i = 0; i < 2; ++i) {
-      const char* buttons[] = {kLayouts[i].short_pass, kLayouts[i].long_pass, kLayouts[i].shoot};
+    for (int i = 0; i < 2 && layout == 2; ++i) {
       bool same = true;
-      for (int k = 0; k < 3; ++k) same = same && in.bindings(kind, controls[k]) == std::vector<std::string>{buttons[k]};
+      for (std::size_t c : controls) same = same && in.bindings(kind, c) == layout_bindings(i, player, c);
       if (same) layout = i;
     }
     const std::string label = "P" + std::to_string(player) + " button layout";
     int chosen = layout;
-    if (w::row_choice({label.c_str(), help.c_str()}, &chosen, names) && chosen < 2) {
-      const char* buttons[] = {kLayouts[chosen].short_pass, kLayouts[chosen].long_pass, kLayouts[chosen].shoot};
-      for (int k = 0; k < 3; ++k) in.set_bindings(kind, controls[k], {buttons[k]});
-    }
+    if (w::row_choice({label.c_str(), help.c_str()}, &chosen, names) && chosen < 2)
+      for (std::size_t c : controls) in.set_bindings(kind, c, layout_bindings(chosen, player, c));
   };
 
   // The cabinet's controls and what drives each.
@@ -1157,6 +1296,13 @@ void Menu::draw_confirm(MenuModel& m) {
         action = "Quit";
         kind = w::Kind::Danger;
         break;
+      case Confirm::QuitMatch:
+        heading = "Abandon the match?";
+        text = "The match ends now. Against the COM it counts as lost 0:3; between two players, or the COM against "
+               "the COM, it isn't counted.";
+        action = "Abandon match";
+        kind = w::Kind::Danger;
+        break;
       case Confirm::TestMenu:
         heading = "Open the test menu?";
         text = "The game restarts into the operator's menu.";
@@ -1194,6 +1340,10 @@ void Menu::draw_confirm(MenuModel& m) {
       switch (what) {
         case Confirm::Quit:
           if (m.quit) m.quit();
+          break;
+        case Confirm::QuitMatch:
+          if (m.quit_match) m.quit_match();
+          set_open(false);
           break;
         case Confirm::TestMenu:
           if (m.test_menu) m.test_menu();
@@ -1414,7 +1564,64 @@ void Menu::draw_profiler_overlay(MenuModel& m) {
   if (!keys.empty()) line(keys.c_str(), theme::kSmall, theme::kFaint);
 }
 
-void Menu::draw_notices() {
+// Along the foot: each control in a key cap, what it does beside it, the
+// pairs side by side and centred (on two lines when the window is narrow).
+// Compact (set_hint_bar): a plate as wide as its pairs, at the bottom left
+// (the notices then above it), not the whole width. Returns how high it
+// reaches from the foot.
+float Menu::draw_hint_bar() {
+  const ImGuiIO& io = ImGui::GetIO();
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  theme::push_font(theme::Weight::Regular, 15);
+  const float key_pad = px(7), key_gap = px(7), pair_gap = px(22), pad_y = px(9), line_gap = px(6);
+  const float pad_x = px(14), foot = hint_compact_ ? px(18) : 0.0f;
+  const float key_h = ImGui::GetFontSize() + px(6);
+  auto key_width = [&](const std::string& key) { return key.empty() ? 0.0f : ImGui::CalcTextSize(key.c_str()).x + 2 * key_pad + key_gap; };
+  std::vector<float> widths;
+  for (const auto& [key, what] : hint_bar_) widths.push_back(key_width(key) + ImGui::CalcTextSize(what.c_str()).x);
+  // The pairs in lines that fit the width.
+  const float room = io.DisplaySize.x - px(32) - (hint_compact_ ? 2 * pad_x : 0.0f);
+  std::vector<std::pair<std::size_t, float>> lines;  // first pair, width
+  for (std::size_t i = 0; i < widths.size(); ++i) {
+    if (lines.empty() || lines.back().second + pair_gap + widths[i] > room) lines.push_back({i, widths[i]});
+    else lines.back().second += pair_gap + widths[i];
+  }
+  const float bar_h = static_cast<float>(lines.size()) * key_h + static_cast<float>(lines.size() - 1) * line_gap + 2 * pad_y;
+  if (hint_compact_) {
+    float widest = 0;
+    for (const auto& line : lines) widest = std::max(widest, line.second);
+    const float w = widest + 2 * pad_x;
+    const ImVec2 min(foot, io.DisplaySize.y - foot - bar_h);
+    const ImVec2 max(min.x + w, io.DisplaySize.y - foot);
+    dl->AddRectFilled(min, max, theme::alpha(theme::kAsphaltDeep, 0.86f), px(8));
+    dl->AddRect(min, max, theme::kLine, px(8), 0, 1.0f);
+  } else {
+    const ImVec2 bar_min(0, io.DisplaySize.y - bar_h);
+    dl->AddRectFilled(bar_min, io.DisplaySize, theme::alpha(theme::kAsphaltDeep, 0.82f));
+    dl->AddLine(bar_min, ImVec2(io.DisplaySize.x, bar_min.y), theme::kLine, 1.0f);
+  }
+  const float top = io.DisplaySize.y - foot - bar_h;
+  for (std::size_t l = 0; l < lines.size(); ++l) {
+    const std::size_t end = l + 1 < lines.size() ? lines[l + 1].first : hint_bar_.size();
+    float x = hint_compact_ ? foot + pad_x : std::round((io.DisplaySize.x - lines[l].second) * 0.5f);
+    const float y = top + pad_y + static_cast<float>(l) * (key_h + line_gap);
+    for (std::size_t i = lines[l].first; i < end; ++i) {
+      const auto& [key, what] = hint_bar_[i];
+      if (!key.empty()) {
+        const float key_w = ImGui::CalcTextSize(key.c_str()).x + 2 * key_pad;
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + key_w, y + key_h), theme::kPanel, px(5));
+        dl->AddRect(ImVec2(x, y), ImVec2(x + key_w, y + key_h), theme::kMarquee, px(5), 0, 1.0f);
+        dl->AddText(ImVec2(x + key_pad, y + px(3)), theme::kMarquee, key.c_str());
+      }
+      dl->AddText(ImVec2(x + key_width(key), y + px(3)), theme::kChalk, what.c_str());
+      x += widths[i] + pair_gap;
+    }
+  }
+  theme::pop_font();
+  return foot + bar_h;
+}
+
+void Menu::draw_notices(float lift) {
   const auto now = Clock::now();
   std::erase_if(notices_, [&](const Notice& n) { return n.until <= now; });
   if (notices_.empty()) return;
@@ -1425,7 +1632,7 @@ void Menu::draw_notices() {
   const float text_w = width - 2 * pad_x - icon - px(12);
   theme::push_font(theme::Weight::Regular, 15);
   // Newest at the bottom, the older ones stacked above it.
-  float bottom = io.DisplaySize.y - margin;
+  float bottom = io.DisplaySize.y - (lift > 0 ? lift + gap : margin);
   for (auto it = notices_.rbegin(); it != notices_.rend(); ++it) {
     const Notice& n = *it;
     const float in = std::min(1.0f, std::chrono::duration<float>(now - n.shown).count() / kNoticeIn);

@@ -101,11 +101,36 @@ class PlayLog {
   struct Sample {
     gekko::u64 retraces = 0, gpu_behind = 0, pipelines = 0, audio_underruns = 0;
     bool active = false;  // playing (not paused, no menu)
+    const char* scene = nullptr;  // what the game shows (Game::scene), or not told
   };
-  // The line to log for the second that ended with this frame, or "".
+  // The line(s) to log for the second that ended with this frame, or "":
+  // a [perf] line for a second with drops (with the scenes of its frames),
+  // and every kSummarySeconds a summary (frames on time, the frames lost by
+  // scene, the processor's speed once a minute against that in the seconds
+  // with drops: is it the scenes or the processor's clock?).
   std::string on_frame(const Benchmark::Frame& f, const Sample& s);
+  static constexpr int kSummarySeconds = 600;
 
  private:
+  // Frames counted by scene: a few names, the rest under the last.
+  struct SceneCounts {
+    static constexpr int kNames = 8;
+    const char* name[kNames] = {};
+    long long count[kNames] = {};
+    void add(const char* scene, long long n);
+    const char* most() const;
+    std::string text() const;  // "play 40, corner 15", most first
+  };
+  std::string summary(gekko::u64 now_ns, const Sample& s, const std::vector<os::ThreadTime>& threads);
+  SceneCounts second_scenes_, lost_scenes_;
+  gekko::u64 summary_ns_ = 0, minute_ns_ = 0;
+  Sample summary_first_;
+  long long summary_frames_ = 0, summary_lost_ = 0;
+  int summary_drop_seconds_ = 0;
+  std::vector<double> minute_speeds_, drop_speeds_;
+  double load_system_ = 0, load_process_ = 0;
+  int load_seconds_ = 0;
+  std::vector<os::ThreadTime> summary_threads_;  // at the summary's start
   bool started_ = false;
   int lines_ = 0;
   gekko::u64 since_ns_ = 0, session_ns_ = 0;

@@ -1149,7 +1149,6 @@ bool menu_music_due(const u8*) {
 }
 
 bool person_skips(const u8* base) {
-  if (ppc::load_be<u32>(base + kMode) != kLeague) return false;
   const u32 match = ppc::load_be<u32>(base + kMatch);
   if (!match) return false;
   for (u32 player = 0; player < 2; ++player)
@@ -1160,7 +1159,6 @@ bool person_skips(const u8* base) {
 }
 
 gekko::u16 skip_buttons(const u8* base) {
-  if (ppc::load_be<u32>(base + kMode) != kLeague) return 0;
   const u32 match = ppc::load_be<u32>(base + kMatch);
   if (!match) return 0;
   gekko::u16 buttons = 0;

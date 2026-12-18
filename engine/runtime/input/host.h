@@ -88,6 +88,13 @@ class HostInput {
 
   // A control's inputs on one kind of device, named as in the file.
   std::vector<std::string> bindings(DeviceKind kind, std::size_t control) const;
+  // ... and its default inputs (those of the file written the first time).
+  std::vector<std::string> default_bindings(DeviceKind kind, std::size_t control) const;
+  // Each player's pad as two football games lay it out: FIFA style (the
+  // defaults: RT dash) and PES style (B long pass, X shoot, RB dash), for a
+  // control (the other devices: the defaults).
+  enum class Layout { Fifa, Pes };
+  std::vector<std::string> layout_bindings(Layout layout, DeviceKind kind, std::size_t control) const;
   // The same, named for the player: keys as the keyboard's layout prints them
   // (the file keeps the key's place, so "Q" on a QWERTY keyboard shows as "A"
   // on an AZERTY one).
@@ -111,6 +118,9 @@ class HostInput {
   // Gives an event to an ongoing capture. Returns true if it used the event
   // (the menu and the game should not see it).
   bool capture_event(const SDL_Event& event);
+  // A player's input is on one of his game controls only: one chosen for
+  // another is taken from the one it was on. Says which (once), or "".
+  std::string take_capture_note();
 
   float force_feedback() const;  // 0 (off) to 2
   void set_force_feedback(float strength);

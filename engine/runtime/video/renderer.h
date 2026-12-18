@@ -167,6 +167,15 @@ class Renderer {
   // With `efb`, it also receives the EFB (see EfbDump).
   void render(const gx::Frame& frame, Image* capture = nullptr, bool present = true, EfbDump* efb = nullptr);
 
+  // A video of what is shown (the replays' videos): from now on each frame's
+  // XFB is also drawn into a width x height picture (fitted, with black
+  // bars; averaged with the area filter) and read back without waiting for
+  // the GPU. 0 x 0: none (the pictures not taken yet are dropped).
+  void set_video_capture(u32 width, u32 height);
+  // The oldest picture read back (RGBA, top row first), with its frame's
+  // number; false: none ready. `wait`: waits for the GPU for one.
+  bool take_video_frame(Image* image, u64* number, bool wait = false);
+
   const char* driver() const;
 
   // Pipelines made ahead: the TEV pipeline keys listed in `shipped` (one hex
@@ -308,6 +317,20 @@ class Renderer {
     SDL_GPUTransferBuffer* transfer = nullptr;
     u32 width = 0, height = 0;
   } capture_;
+  // The video's pictures (set_video_capture): drawn into video_target_, each
+  // downloaded into a buffer of its own, ready once its frame's fence is.
+  struct VideoRead {
+    SDL_GPUTransferBuffer* transfer = nullptr;
+    std::shared_ptr<SDL_GPUFence> fence;
+    u64 number = 0;
+  };
+  u32 video_width_ = 0, video_height_ = 0;
+  SDL_GPUTexture* video_target_ = nullptr;
+  SDL_GPUGraphicsPipeline* video_area_pipeline_ = nullptr;
+  std::deque<VideoRead> video_reads_;
+  std::vector<SDL_GPUTransferBuffer*> video_buffers_;  // for the next pictures
+  void capture_video(SDL_GPUCommandBuffer* cmd, const Texture& xfb, float aspect, u64 number);
+  void release_video();
   SDL_GPUGraphicsPipeline* copy_pipeline_ = nullptr;
   SDL_GPUGraphicsPipeline* present_pipeline_ = nullptr;
   SDL_GPUGraphicsPipeline* present_area_pipeline_ = nullptr;

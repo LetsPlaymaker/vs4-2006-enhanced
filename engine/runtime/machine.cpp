@@ -155,8 +155,7 @@ bool Machine::take_state(ppc::Context& ctx, std::vector<u8>* out, std::string* e
   header.mem1_size = memory_.mem1_size();
   auto* dsp = hw_->device<hw::DspDevice>();
   header.dsp_ucode = dsp ? dsp->ucode_crc() : 0;
-  const bool was_paused = hw_->paused();
-  hw_->set_paused(true);  // the time base and timed events stand still
+  hw_->hold(true);  // the time base and timed events stand still
   out->clear();
   hw::StateIO io(*out, false);
   header_state(io, header);
@@ -169,7 +168,7 @@ bool Machine::take_state(ppc::Context& ctx, std::vector<u8>* out, std::string* e
   io.section("game");
   if (game_state) game_state(io);
   io.section("end");
-  if (!was_paused) hw_->set_paused(false);
+  hw_->hold(false);
   return true;
 }
 
@@ -194,8 +193,7 @@ bool Machine::put_state(ppc::Context& ctx, std::vector<u8>& state, bool* retry, 
     *error = "not at the point the state was taken at yet";
     return false;
   }
-  const bool was_paused = hw_->paused();
-  hw_->set_paused(true);
+  hw_->hold(true);
   hw::StateIO io(state, true);
   header_state(io, saved);
   hw_->state(io);
@@ -207,7 +205,7 @@ bool Machine::put_state(ppc::Context& ctx, std::vector<u8>& state, bool* retry, 
   io.section("game");
   if (game_state) game_state(io);
   io.section("end");
-  if (!was_paused) hw_->set_paused(false);
+  hw_->hold(false);
   if (io.failed()) {
     // Part of it is in force already: the game cannot go on reliably.
     *error = "the save state could not be read back whole: " + io.error();

@@ -87,6 +87,17 @@ struct Settings {
   // The ball's trail in the replay of the day's best goal (Virtua Striker 4):
   // true as the game draws it, false none.
   bool ball_trail = true;
+  // Virtua Striker 4: while a replay plays (a goal's, a chance's, the
+  // highlights, the instant replay) its video is made, and the save key
+  // keeps it (an MP4 in the user folder's videos).
+  bool replay_videos = true;
+  // The match display's parts (Virtua Striker 4): the players' names along
+  // the foot, each side's tactics and formations, the radar, and the
+  // scoreboard (score and clock) at the top; true as the game shows them.
+  bool hud_names = true, hud_tactics = true, hud_radar = true, hud_scoreboard = true;
+  // ... the markers over the players (P1, P2, COM, the arrow under them, the
+  // bar beside them) and the power gauge over a name (a kick's power).
+  bool hud_markers = true, hud_gauge = true;
   // The panel showing which button does what at a set piece (Virtua Striker
   // 4): true as the game shows it, false not (the seconds to choose stay).
   bool button_hints = true;
@@ -207,9 +218,11 @@ bool set_setting(const std::string& assignment, Settings* settings, std::string*
 const char* aspect_name(AspectRatio aspect);
 bool parse_aspect(const std::string& name, AspectRatio* aspect);
 
-// Virtua Striker 4's balls by their names in the file, the game's index
-// plus one ("original" first: the game's own choice).
-inline constexpr const char* kBalls[] = {"original", "teamgeist", "f50",       "telstar",
+// Virtua Striker 4's balls by their names in the file, in the menu's order
+// ("original" first: the game's own choice; "telstar_inv" its Telstar with
+// the leather the other way round, white with black spots; the game's index
+// for each in patches.cpp, vs4_set_ball).
+inline constexpr const char* kBalls[] = {"original", "teamgeist", "f50",       "telstar", "telstar_inv",
                                          "pelias2",  "pelias",    "fevernova", "roteiro"};
 inline constexpr int kBallCount = static_cast<int>(sizeof(kBalls) / sizeof(kBalls[0]));
 // Settings::time_of_day's names, in its order.

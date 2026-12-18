@@ -9,6 +9,7 @@
 #include <exception>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
@@ -59,12 +60,20 @@
 #include "app/profiler.h"
 #include "audio/host.h"
 #include "input/host.h"
+#include "video/recorder.h"
 #include "video/renderer.h"
 #endif
 
 namespace app {
 
 namespace {
+
+// The match display's parts shown (Game::set_hud): 1 names, 2 tactics, 4 radar, 8 scoreboard,
+// 16 markers, 32 gauge.
+int hud_shown(const Settings& s) {
+  return (s.hud_names ? 1 : 0) | (s.hud_tactics ? 2 : 0) | (s.hud_radar ? 4 : 0) | (s.hud_scoreboard ? 8 : 0) |
+         (s.hud_markers ? 16 : 0) | (s.hud_gauge ? 32 : 0);
+}
 
 namespace fs = std::filesystem;
 
@@ -152,6 +161,7 @@ constexpr const char* kUsage =
     "          [--aspect auto|4:3|16:9|16:10|21:9] [--resolution auto|1-8]\n"
     "          [--preset recommended|original|steamdeck] [--set KEY=VALUE]...\n"
     "          [--headless] [--no-video] [--screenshot FRAME]... [--screenshot-every N] [--efb-dump FRAME]...\n"
+    "          [--keep-replay-videos]\n"
     "          [--input SCRIPT] [--input-file PATH] [--free-play] [--test-menu]\n"
     "          [--no-audio] [--volume PERCENT] [--audio-dump PATH] [--game-log]\n"
     "          [--cabinet 1-4] [--lan] [--profile-overlay] [--verbose]\n"
@@ -223,6 +233,7 @@ struct Options {
   std::set<u64> screenshots;
   u64 screenshot_every = 0;
   std::set<u64> efb_dumps;  // frames whose EFB to save (video::EfbDump)
+  bool keep_replay_videos = false;  // every replay's video kept, as if the save key had been pressed
   input::Script script;
   std::string audio_dump;
   // Settings for this run only.
@@ -309,6 +320,7 @@ int parse_options(const std::vector<std::string>& args, Options& o) {
     else if (a == "--screenshot" && has_value) o.screenshots.insert(std::strtoull(argv[++i], nullptr, 10));
     else if (a == "--screenshot-every" && has_value) o.screenshot_every = std::strtoull(argv[++i], nullptr, 10);
     else if (a == "--efb-dump" && has_value) o.efb_dumps.insert(std::strtoull(argv[++i], nullptr, 10));
+    else if (a == "--keep-replay-videos") o.keep_replay_videos = true;
     else if (a == "--profile-overlay") o.profile_overlay = true;
     else if (a == "--headless") o.headless = true;
     else if (a == "--benchmark" && has_value) o.benchmark_s = std::atof(argv[++i]);
@@ -545,6 +557,13 @@ Settings settings_to_save(const Settings& file, const Settings& start, const Set
   VS4E_KEEP_CHANGE(marker_size);
   VS4E_KEEP_CHANGE(best_replays);
   VS4E_KEEP_CHANGE(ball_trail);
+  VS4E_KEEP_CHANGE(replay_videos);
+  VS4E_KEEP_CHANGE(hud_names);
+  VS4E_KEEP_CHANGE(hud_tactics);
+  VS4E_KEEP_CHANGE(hud_radar);
+  VS4E_KEEP_CHANGE(hud_scoreboard);
+  VS4E_KEEP_CHANGE(hud_markers);
+  VS4E_KEEP_CHANGE(hud_gauge);
   VS4E_KEEP_CHANGE(button_hints);
   VS4E_KEEP_CHANGE(shirt_names);
   VS4E_KEEP_CHANGE(music);
@@ -913,6 +932,10 @@ std::string describe(const std::map<u32, std::string>& names, u32 addr) {
 audio::HostOutput* g_audio_out = nullptr;
 #endif
 audio::WavWriter* g_audio_dump = nullptr;
+// The replay's video being made (its sound comes from the sound's thread).
+std::atomic<video::Recorder*> g_replay_recorder{nullptr};
+// As the game quits: the replay's video ended (kept if asked) and written.
+std::function<void()> g_finish_video;
 
 std::atomic<unsigned long long> g_rendered{0};
 std::atomic<unsigned long long> g_render_ns{0}, g_wait_ns{0};  // render thread: rendering, idle
@@ -1078,6 +1101,7 @@ int run(const Game& game, int argc, char** argv) {
   if (game.set_marker_size) game.set_marker_size(machine.base(), settings.marker_size);
   if (game.set_best_replays) game.set_best_replays(machine.base(), settings.best_replays);
   if (game.set_ball_trail) game.set_ball_trail(machine.base(), settings.ball_trail);
+  if (game.set_hud) game.set_hud(machine.base(), hud_shown(settings));
   if (game.set_button_hints) game.set_button_hints(machine.base(), settings.button_hints);
   if (game.set_shirt_names) game.set_shirt_names(machine.base(), machine.disc(), settings.shirt_names);
   static int musics = 0;
@@ -1122,10 +1146,14 @@ int run(const Game& game, int argc, char** argv) {
   // console's DSP: on a Steam Deck ~1 ms of each frame off that thread.
   machine.hardware().device<hw::DspDevice>()->set_threaded_ucode(true);
   machine.hardware().device<hw::DspDevice>()->set_audio_sink([](const s16* samples, u32 frames, u32 rate) {
+    // A preview's sound (save_states::request_preview) is not heard: the
+    // game goes back to before it.
+    if (save_states::previewing()) return;
 #ifdef VS4E_VIDEO
     if (g_audio_out) g_audio_out->push(samples, frames, rate);
 #endif
     if (g_audio_dump) g_audio_dump->write(samples, frames, rate);
+    if (video::Recorder* r = g_replay_recorder.load(std::memory_order_acquire)) r->push_sound(samples, frames, rate);
   });
   std::printf("VS4 v.2006 Enhanced %s: %s (%s)\n", version_text().c_str(), game.title, machine.disc().game_id().c_str());
   std::printf("  image:  %s\n", o.image.c_str());
@@ -1213,6 +1241,7 @@ int run(const Game& game, int argc, char** argv) {
       if (status_s > 0) wake = std::min(wake, clock::now() + std::chrono::seconds(status_s));
       std::this_thread::sleep_until(wake);
       if (clock::now() >= deadline) {
+        if (g_finish_video) g_finish_video();
         print_status("timeout");
         stop_link();
         restore_refresh_rate();
@@ -1394,6 +1423,7 @@ int run(const Game& game, int argc, char** argv) {
     };
     auto quit = [&save, &print_status](const char* why) {
       save();
+      if (g_finish_video) g_finish_video();
       // What the player can no longer see in the window (a save that failed
       // just now): for the console, and for the launcher, which shows lines
       // that start "[unseen]" once the game has ended.
@@ -1451,6 +1481,15 @@ int run(const Game& game, int argc, char** argv) {
     // Applies settings that changed (in the menu, by resizing the window...).
     Settings applied = settings;
     int applied_width = -1, applied_height = -1;
+    // A setting that shows in the picture (the camera's distance, the match
+    // display's parts, the markers' size) changed while the game is paused:
+    // the game, held two frames after a state it took (save_states::
+    // request_hold), goes back to it and runs the same two frames again with
+    // the setting (request_preview; their sound not heard): the picture
+    // behind the menu is the same one, with the setting, and the game has
+    // not gone on.
+    bool preview_wanted = false;
+    bool hold_fallback = false;  // this pause: no hold could be made (save_states::hold_failed)
     auto apply_settings = [&] {
       int pw = 0, ph = 0;
       if (window) SDL_GetWindowSizeInPixels(window, &pw, &ph);
@@ -1467,6 +1506,9 @@ int run(const Game& game, int argc, char** argv) {
         game.set_edited_data(machine.base(), os::utf8(user_dir), settings.edited_data);
       if (game.set_camera_distance && settings.camera_distance != applied.camera_distance)
         game.set_camera_distance(machine.base(), settings.camera_distance);
+      if (settings.camera_distance != applied.camera_distance || hud_shown(settings) != hud_shown(applied) ||
+          settings.marker_size != applied.marker_size)
+        preview_wanted = true;
       if (game.set_ball && settings.ball != applied.ball) game.set_ball(machine.base(), settings.ball);
       if (game.set_time_limits && settings.time_limits != applied.time_limits)
         game.set_time_limits(machine.base(), settings.time_limits);
@@ -1480,6 +1522,7 @@ int run(const Game& game, int argc, char** argv) {
         game.set_best_replays(machine.base(), settings.best_replays);
       if (game.set_ball_trail && settings.ball_trail != applied.ball_trail)
         game.set_ball_trail(machine.base(), settings.ball_trail);
+      if (game.set_hud && hud_shown(settings) != hud_shown(applied)) game.set_hud(machine.base(), hud_shown(settings));
       if (game.set_button_hints && settings.button_hints != applied.button_hints)
         game.set_button_hints(machine.base(), settings.button_hints);
       if (game.set_shirt_names && settings.shirt_names != applied.shirt_names)
@@ -1496,9 +1539,9 @@ int run(const Game& game, int argc, char** argv) {
       if (game.set_player_switch && settings.player_switch != applied.player_switch)
         game.set_player_switch(machine.base(), settings.player_switch);
       if (game.set_action_buffer && settings.action_buffer != applied.action_buffer)
+        game.set_action_buffer(machine.base(), settings.action_buffer);
       if (game.set_extra_buttons && settings.extra_buttons != applied.extra_buttons)
         game.set_extra_buttons(machine.base(), settings.extra_buttons);
-        game.set_action_buffer(machine.base(), settings.action_buffer);
       if (game.set_squads && settings.squads != applied.squads) game.set_squads(machine.base(), settings.squads);
       if (game.set_offside && settings.offside != applied.offside) game.set_offside(machine.base(), settings.offside);
       if (game.set_draws && settings.draws != applied.draws) game.set_draws(machine.base(), settings.draws);
@@ -1536,7 +1579,79 @@ int run(const Game& game, int argc, char** argv) {
     };
 
     const fs::path shot_dir = user_dir / "screenshots";
+    // The replays' videos (Game::replay_shown): made while one plays, kept
+    // when the save key is pressed during it (videos/), else thrown away.
+    // 1920x1080 whatever the picture's size (fitted, with black bars), at
+    // the game's 59.94 frames a second, each picture timed by its frame.
+    constexpr u32 kVideoWidth = 1920, kVideoHeight = 1080;
+    constexpr double kVideoFps = 60000.0 / 1001.0;
+    const fs::path video_dir = user_dir / "videos";
+    video::Recorder replay_recorder;
+    bool replay_keep = false, replay_video_failed = false;
+    int replay_kind = 0;
+    u64 replay_first_frame = ~u64{0}, replay_last_frame = 0;
+    video::Image replay_picture;
+    auto replay_pictures = [&](bool wait) {
+      u64 n = 0;
+      while (renderer.take_video_frame(&replay_picture, &n, wait)) {
+        if (replay_first_frame == ~u64{0}) replay_first_frame = n;
+        replay_last_frame = n;
+        replay_recorder.push_picture(std::move(replay_picture.rgba), static_cast<double>(n - replay_first_frame) / kVideoFps);
+        replay_picture.rgba = {};
+      }
+    };
+    auto video_name = [&] {
+      const std::time_t now = std::time(nullptr);
+      std::tm t{};
+#ifdef _WIN32
+      localtime_s(&t, &now);
+#else
+      localtime_r(&now, &t);
+#endif
+      char name[64];
+      std::strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S", &t);
+      return os::utf8(video_dir / (std::string(replay_kind == 2 ? "instant_replay_" : "replay_") + name + ".mp4"));
+    };
+    auto end_replay_video = [&] {
+      if (!replay_recorder.recording()) return;
+      g_replay_recorder.store(nullptr, std::memory_order_release);
+      replay_pictures(true);
+      std::fprintf(stderr, "[video] the replay's frames %llu to %llu\n", static_cast<unsigned long long>(replay_first_frame),
+                   static_cast<unsigned long long>(replay_last_frame));
+      renderer.set_video_capture(0, 0);
+      replay_recorder.finish(replay_keep ? video_name() : std::string());
+      replay_keep = false;
+    };
+    struct ForgetFinishVideo {
+      ~ForgetFinishVideo() { g_finish_video = nullptr; }
+    } forget_finish_video;  // (before replay_recorder is gone)
+    g_finish_video = [&] {
+      if (replay_recorder.recording()) {
+        g_replay_recorder.store(nullptr, std::memory_order_release);
+        replay_recorder.finish(replay_keep ? video_name() : std::string());
+      }
+      replay_recorder.wait();
+    };
     bool shot_requested = false;
+    fs::path mark_shot;  // the screenshot's path for the marker (else shot_dir)
+    // The marker (Game::mark): a folder for this moment, its screenshot there.
+    auto mark = [&] {
+      if (!game.mark) return;
+      const std::time_t now = std::time(nullptr);
+      std::tm t{};
+#ifdef _WIN32
+      localtime_s(&t, &now);
+#else
+      localtime_r(&now, &t);
+#endif
+      char name[32];
+      std::strftime(name, sizeof name, "%Y-%m-%d_%H-%M-%S", &t);
+      const fs::path folder = user_dir / "marks" / name;
+      game.mark(os::utf8(folder));
+      mark_shot = folder / "screen.png";
+      shot_requested = true;
+      if (use_menu) menu.notify(std::string("Marked: ") + name);
+    };
     // The benchmark (--benchmark): from the first frame after the state was
     // loaded (--load-state), or the first frame.
     os::name_this_thread("renderer");
@@ -1545,6 +1660,10 @@ int run(const Game& game, int argc, char** argv) {
     bool cursor_hidden = false;
     auto last_present = std::chrono::steady_clock::now();
     bool pause_pressed = false;  // paused with the pause control
+    bool replay_hints = false;   // the instant replay's bar is up (menu.set_hint_bar)
+    int auto_replay_hint = 0;    // an automatic replay's plate: 1 its video can be saved, 2 it will be, 3 it was
+    std::string auto_saved_text;  // 3's text, shown until auto_saved_until
+    std::chrono::steady_clock::time_point auto_saved_until{};
     bool audio_paused = false;   // the sound output's pause
     // Save states (save_states.h), for a game that offers them: while
     // paused, Y (Triangle) saves the state; at start, a saved one can be
@@ -1574,6 +1693,8 @@ int run(const Game& game, int argc, char** argv) {
     model.marker_size = static_cast<bool>(game.set_marker_size);
     model.best_replays = static_cast<bool>(game.set_best_replays);
     model.ball_trail = static_cast<bool>(game.set_ball_trail);
+    model.replay_videos = static_cast<bool>(game.replay_shown);
+    model.hud = static_cast<bool>(game.set_hud);
     model.button_hints = static_cast<bool>(game.set_button_hints);
     model.shirt_names = static_cast<bool>(game.set_shirt_names);
     model.music_2005 = (musics & 1) != 0;
@@ -1594,6 +1715,30 @@ int run(const Game& game, int argc, char** argv) {
     model.stadium = static_cast<bool>(game.set_stadium);
     model.presets = game.presets;
     model.link_page = static_cast<bool>(game.set_cabinet);
+    // A match's options (Game::match_options): the card's, and Start opens
+    // the menu for a person playing it. CHANGE PLAYERS goes to the player
+    // who opened it with Start, else the first person playing.
+    Game::MatchOptions match;
+    int menu_player = -1;
+    bool start_held[2] = {};
+    bool match_menu = false;  // the menu was opened in a match: the game pauses whatever the setting
+    if (states) {
+      model.save_state = [] {
+        if (save_states::busy()) return;
+        save_states::request_save(true);  // (the menu has paused it)
+        menu.set_open(false);
+      };
+    }
+    if (game.change_players) {
+      model.change_players = [&] {
+        const int player = menu_player >= 0 ? menu_player : match.person[0] ? 0 : 1;
+        game.change_players(player);
+      };
+    }
+    if (game.instant_replay) {
+      model.instant_replay = [&] { game.instant_replay(); };
+    }
+    if (game.quit_match) model.quit_match = [&] { game.quit_match(); };
     Profiler profiler;
     bool profiler_overlay = o.profile_overlay;
     if (use_menu) menu.set_profiler_overlay(profiler_overlay);
@@ -1669,10 +1814,14 @@ int run(const Game& game, int argc, char** argv) {
           case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             if (e.key.key == SDLK_F12) shot_requested = true;
+            if (e.key.key == SDLK_F8) mark();
             if (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
               settings.fullscreen = !settings.fullscreen;
               continue;  // not for the game (Enter is its start button)
             }
+            break;
+          case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !(use_input && host_input.capturing())) mark();
             break;
           default: break;
         }
@@ -1710,8 +1859,41 @@ int run(const Game& game, int argc, char** argv) {
       // solo: once the game has linked to another cabinet, the others need it
       // to keep running.
       const bool linked = machine.network().linked();
+      if (game.match_options) {
+        match = game.match_options(machine.base());
+        model.match = match.in_match;
+        model.can_change_players = match.change_players && static_cast<bool>(game.change_players);
+        model.change_wished = match.change_wished;
+        model.can_replay = match.instant_replay && static_cast<bool>(game.instant_replay);
+        if (game.screenshot_asked && game.screenshot_asked()) shot_requested = true;
+        // While the instant replay has the controls: what they do, in a bar
+        // along the foot (a gamepad's names when one is connected).
+        if (match.replaying != replay_hints) {
+          replay_hints = match.replaying;
+          int pads = 0;
+          SDL_free(SDL_GetGamepads(&pads));
+          if (!replay_hints) menu.set_hint_bar({});
+          else if (pads > 0)
+            menu.set_hint_bar({{"RT", "2x speed"}, {"LT", "Rewind"}, {"Right stick", "Turn / zoom"}, {"A", "Pause / play"},
+                               {"LB / RB", "Frame back / on"}, {"X", "Camera"}, {"Y", "Screenshot"}, {"D-pad down", "Save video"}, {"Start / Back", "Back to the match"}});
+          else
+            menu.set_hint_bar({{"Lever right", "2x speed"}, {"Lever left", "Rewind"}, {"Short pass", "Pause / play"},
+                               {"Switch / Dash", "Frame back / on"}, {"Long pass", "Camera"}, {"Keeper out / F12", "Screenshot"}, {"Cursor down", "Save video"}, {"Start / pause key", "Back to the match"}});
+        }
+      }
+      if (!menu.is_open()) {
+        match_menu = false;
+        menu_player = -1;
+      }
       if (use_input && host_input.take_pause_press() && !menu.is_open()) {
-        if (linked) menu.notify("A linked game can't pause");
+        // A game with a match's options: in a match the pause control opens
+        // the menu (in the instant replay: back to the match); elsewhere it
+        // pauses, as in any game.
+        if (game.match_options && use_menu && match.replaying) game.instant_replay();
+        else if (game.match_options && use_menu && match.in_match && !pause_pressed) {
+          menu.set_open(true);
+          match_menu = true;
+        } else if (linked) menu.notify("A linked game can't pause");
         else pause_pressed = !pause_pressed;
       }
       if (linked) pause_pressed = false;
@@ -1723,11 +1905,28 @@ int run(const Game& game, int argc, char** argv) {
       g_window_in_front.store(!background, std::memory_order_relaxed);
       // Saving runs the game to the top of its next frame, which pauses it again.
       const bool saving = save_states::saving();
-      const bool paused = !linked && ((pause_pressed && !saving) || resume_prompt || quit_prompt || (menu.is_open() && settings.pause_in_menu) ||
+      if (preview_wanted && save_states::held()) save_states::request_preview();
+      preview_wanted = false;
+      const bool previewing = save_states::previewing();
+      const bool paused = !linked && ((pause_pressed && !saving) || resume_prompt || quit_prompt ||
+                                      (menu.is_open() && (settings.pause_in_menu || match_menu)) ||
                                       (background && settings.pause_in_background));
-      if (paused != machine.hardware().paused()) machine.hardware().set_paused(paused);
+      // A game with save states pauses as a hold (save_states::request_hold:
+      // at its frame's top, two frames after a state it can go back to, for
+      // a preview of a setting); the game pauses itself there.
+      if (save_states::hold_failed()) hold_fallback = true;
+      if (!paused) {
+        hold_fallback = false;
+        save_states::release_hold();
+      }
+      bool pause_machine = paused && !previewing;
+      if (pause_machine && game.save_states && use_menu && !hold_fallback && !machine.hardware().paused_by_player()) {
+        save_states::request_hold();
+        pause_machine = false;
+      }
+      if (pause_machine != machine.hardware().paused_by_player()) machine.hardware().set_paused(pause_machine);
       // The sound stays paused while a save runs the game a frame on.
-      const bool sound_paused = paused || (pause_pressed && saving);
+      const bool sound_paused = paused || (pause_pressed && saving) || previewing;
       if (g_audio_out && sound_paused != audio_paused) g_audio_out->set_paused(sound_paused);
       audio_paused = sound_paused;
       menu.set_paused(sound_paused);
@@ -1755,6 +1954,22 @@ int run(const Game& game, int argc, char** argv) {
           else release_guard = false;
         }
         if (game.adjust_controls) game.adjust_controls(controls);
+        // In a match, a person's Start opens the menu (the game's sides, after
+        // adjust_controls); the game gets it no more then.
+        // (Player 1's Start is the cabinet's general one, controls.start.)
+        for (int i = 0; i < 2; ++i) {
+          const bool held = controls.players[i].start || (i == 0 && controls.start);
+          const bool press = held && !start_held[i];
+          start_held[i] = held;
+          if (!use_menu || !match.in_match || match.replaying || !match.person[i]) continue;
+          if (press && !menu.is_open()) {
+            menu.set_open(true);
+            match_menu = true;
+            menu_player = i;
+          }
+          controls.players[i].start = false;
+          if (i == 0) controls.start = false;
+        }
         machine.set_controls(menu.is_open() ? triforce::Controls{} : controls);
         // A paused game's wheel forces stop too.
         host_input.set_outputs(paused ? triforce::Outputs{} : machine.outputs());
@@ -1833,6 +2048,78 @@ int run(const Game& game, int argc, char** argv) {
       renderer.render(*frame, shoot ? &shot : nullptr, !paced, dump_efb ? &efb_dump : nullptr);
       const u64 render_ns = elapsed_ns(render_start);
       g_render_ns.fetch_add(render_ns);
+      // The replays' videos.
+      if (game.replay_shown) {
+        const int shown = settings.replay_videos && !replay_video_failed ? game.replay_shown() : 0;
+        if (shown && !replay_recorder.recording()) {
+          std::error_code ec;
+          fs::create_directories(video_dir, ec);
+          std::string error;
+          if (replay_recorder.start(os::utf8(video_dir / ".replay.mp4"), kVideoWidth, kVideoHeight, kVideoFps, &error)) {
+            renderer.set_video_capture(kVideoWidth, kVideoHeight);
+            g_replay_recorder.store(&replay_recorder, std::memory_order_release);
+            replay_first_frame = ~u64{0};
+            replay_keep = o.keep_replay_videos;
+            replay_kind = shown;
+            auto_saved_until = {};  // a new replay's plate replaces the last one's "saved"
+          } else {
+            std::fprintf(stderr, "[video] no replay video: %s\n", error.c_str());
+            replay_video_failed = true;  // not again this time
+            if (use_menu) menu.notify("No replay videos: " + error, NoticeKind::Problem);
+          }
+        }
+        if (replay_recorder.recording()) {
+          replay_pictures(false);
+          if (game.replay_save_asked() && !replay_keep) {
+            replay_keep = true;
+            std::fprintf(stderr, "[video] the replay's video will be kept\n");
+            // An automatic replay says so in its plate (below).
+            if (use_menu && replay_kind != 1) menu.notify("This replay will be saved as a video");
+          }
+          if (!shown) end_replay_video();
+        } else if (game.replay_save_asked) {
+          game.replay_save_asked();  // a press with no video: nothing
+        }
+      }
+      video::Recorder::Result video_result;
+      while (replay_recorder.take_result(&video_result)) {
+        if (!video_result.kept.empty()) {
+          std::fprintf(stderr, "[video] saved %s\n", video_result.kept.c_str());
+          const std::string file = os::utf8(os::utf8_path(video_result.kept).filename());
+          // An automatic replay's: in its plate a moment longer, not in a
+          // notice at the side (the instant replay's are as before).
+          if (use_menu && file.starts_with("replay_")) {
+            auto_saved_text = "Video saved: videos\\" + file;
+            auto_saved_until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+          } else if (use_menu) {
+            menu.notify("Video saved: videos\\" + file);
+          }
+        } else {
+          std::fprintf(stderr, "[video] %s\n", video_result.error.c_str());
+          if (use_menu) menu.notify("The video could not be saved: " + video_result.error, NoticeKind::Problem);
+        }
+      }
+      // In an automatic replay (a goal's, a chance's, the highlights): the
+      // save key in a small plate at the bottom left, then for a moment that its
+      // video was saved. The instant replay has its own bar (replay_hints).
+      if (use_menu) {
+        const auto now = std::chrono::steady_clock::now();
+        const bool saved = auto_saved_until != std::chrono::steady_clock::time_point{} && now < auto_saved_until;
+        int hint = 0;
+        if (replay_hints) hint = 0;
+        else if (replay_recorder.recording() && replay_kind == 1) hint = replay_keep ? 2 : 1;
+        else if (saved) hint = 3;
+        if (hint != auto_replay_hint) {
+          const bool was = auto_replay_hint != 0;
+          auto_replay_hint = hint;
+          int pads = 0;
+          SDL_free(SDL_GetGamepads(&pads));
+          const char* key = pads > 0 ? "D-pad down" : "Cursor down";
+          if (hint == 3) menu.set_hint_bar({{"", auto_saved_text}}, true);
+          else if (hint) menu.set_hint_bar({{key, hint == 2 ? "Video saved after the replay" : "Save video"}}, true);
+          else if (was && !replay_hints) menu.set_hint_bar({});
+        }
+      }
       if (paced) {
         // After the last frame's retrace too: one frame a retrace.
         const u64 due = vi->next_retrace_ns(std::max(frame->finished_ns, shown_ns));
@@ -1962,6 +2249,7 @@ int run(const Game& game, int argc, char** argv) {
           ps.pipelines = info.pipelines;
           ps.audio_underruns = info.audio_underruns;
           ps.active = info.active;
+          ps.scene = game.scene ? game.scene(machine.base()) : nullptr;
           if (const std::string line = play_log.on_frame(pf, ps); !line.empty()) std::fprintf(stderr, "%s\n", line.c_str());
         }
         if (bench) {
@@ -2051,11 +2339,12 @@ int run(const Game& game, int argc, char** argv) {
       if (dump_efb) save_efb_dump(shot_dir, number, efb_dump);
       if (shoot && shot.width) {
         std::error_code ec;
-        fs::create_directories(shot_dir, ec);
-        const fs::path path = shot_dir / ("frame_" + std::to_string(number) + ".png");
+        const fs::path path = !mark_shot.empty() ? mark_shot : shot_dir / ("frame_" + std::to_string(number) + ".png");
+        mark_shot.clear();
+        fs::create_directories(path.parent_path(), ec);
         if (video::write_png(os::utf8(path), shot)) {
           std::fprintf(stderr, "[vs4e] screenshot: %s\n", os::utf8(path).c_str());
-          if (shot_requested && use_menu) menu.notify("Screenshot saved: " + os::utf8(path.filename()));
+          if (shot_requested && use_menu && path.filename() != "screen.png") menu.notify("Screenshot saved: " + os::utf8(path.filename()));
         } else if (shot_requested) {
           os::notify_player("The screenshot could not be saved to " + os::utf8(shot_dir));
         }

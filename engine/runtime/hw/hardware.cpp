@@ -295,6 +295,19 @@ void Hardware::set_timebase(u64 value) {
 
 void Hardware::set_paused(bool paused) {
   std::lock_guard lock(mutex_);
+  player_paused_.store(paused, std::memory_order_release);
+  apply_pause();
+}
+
+void Hardware::hold(bool on) {
+  std::lock_guard lock(mutex_);
+  holds_ += on ? 1 : -1;
+  if (holds_ < 0) holds_ = 0;
+  apply_pause();
+}
+
+void Hardware::apply_pause() {
+  const bool paused = player_paused_.load(std::memory_order_relaxed) || holds_ > 0;
   if (paused == this->paused()) return;
   if (paused) {
     paused_at_.store(std::max<u64>(host_ticks(), 1), std::memory_order_release);

@@ -17,6 +17,7 @@
 #include "dsp/ax.h"
 #include "hw/dsp.h"
 #include "hw/hardware.h"
+#include "hw/state.h"
 #include "ppc/hooks.h"
 #include "ppc/memory.h"
 
@@ -211,6 +212,45 @@ TEST_CASE("AX: on a thread of its own, the same mix; the yield once it is done")
     ax.handle_mail(0xCDD10000);  // MAIL_RESUME: on to the next list
     CHECK(rig.mail() == hw::DspUcode::DSP_RESUME);
   }
+}
+
+TEST_CASE("AX: a state taken while a list is mixed has its yield, and the interrupt") {
+  // (v1.4 round 29: the DSP's mails were written before the list was
+  // finished, so a state taken then had none; put back, the game waited for
+  // the yield for good, its last sound buffer playing on as a tone.)
+  Rig rig;
+  rig.dsp->set_threaded_ucode(true);
+  rig.dsp->swap_ucode(0x3AD3B7AC);
+  CHECK(rig.mail() == hw::DspUcode::DSP_INIT);
+  const u32 start = 0x1000;
+  write_pcm_voice(rig, start, start + 15, true);
+  auto hi = [](u32 v) { return static_cast<u16>(v >> 16); };
+  auto lo = [](u32 v) { return static_cast<u16>(v); };
+  const u16 list[] = {0x0000, hi(kInit),     lo(kInit),     0x0002,  hi(kPb),  lo(kPb), 0x0003,
+                      0x000E, hi(kSurround), lo(kSurround), hi(kOut), lo(kOut), 0x000F};
+  for (u32 i = 0; i < std::size(list); ++i) rig.w16(kCmdList + i * 2, list[i]);
+  auto send = [&](u32 mail) {
+    rig.dsp->write(0x00, hi(mail), 2);
+    rig.dsp->write(0x02, lo(mail), 2);
+  };
+  std::vector<u8> state;
+  {
+    // Held, as by the game's thread taking a state: the mixing thread
+    // cannot send its yield itself meanwhile.
+    std::lock_guard lock(rig.hw->mutex());
+    send(0xBABE0000 | static_cast<u32>(std::size(list)));
+    send(kCmdList);
+    hw::StateIO out(state, false);
+    rig.hw->state(out);
+    REQUIRE(!out.failed());
+    CHECK(rig.mail() == hw::DspUcode::DSP_YIELD);  // (the live one has it too)
+  }
+  std::lock_guard lock(rig.hw->mutex());
+  hw::StateIO in(state, true);
+  rig.hw->state(in);
+  REQUIRE(!in.failed());
+  CHECK((rig.dsp->read(0x0A, 2) & hw::DspDevice::INT_DSP) != 0);
+  CHECK(rig.mail() == hw::DspUcode::DSP_YIELD);
 }
 
 TEST_CASE("AX: a one-shot voice stops at its end") {

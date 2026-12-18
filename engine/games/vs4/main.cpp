@@ -12,11 +12,13 @@
 // (shirts.h), and the music of 2005 (rev_a.h).
 
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "app/launcher.h"
 #include "arcade.h"
+#include "balls.h"
 #include "boards.h"
 #include "disc/disc.h"
 #include "disc_files.h"
@@ -44,6 +46,7 @@ void vs4_set_time_of_day(gekko::u8* base, int time);         // patches.cpp
 void vs4_set_marker_size(gekko::u8* base, int percent);      // patches.cpp
 void vs4_set_best_replays(gekko::u8* base, bool best);       // patches.cpp
 void vs4_set_ball_trail(gekko::u8* base, bool on);           // patches.cpp
+void vs4_set_hud(gekko::u8* base, int shown);               // patches.cpp
 void vs4_set_button_hints(gekko::u8* base, bool on);         // patches.cpp
 void vs4_set_com_level(gekko::u8* base, int level);          // patches.cpp
 void vs4_set_com_keeper(gekko::u8* base, int keeper);        // patches.cpp
@@ -57,9 +60,18 @@ void vs4_set_squads(gekko::u8* base, int squads);            // patches.cpp
 void vs4_set_offside(gekko::u8* base, bool on);              // patches.cpp
 void vs4_set_draws(gekko::u8* base, int draws);              // patches.cpp
 void vs4_set_stadium(gekko::u8* base, int stadium);          // patches.cpp
+const char* vs4_scene(const gekko::u8* base);                // patches.cpp
 void vs4_test_menu_controls(triforce::Controls& controls);   // patches.cpp
 void vs4_own_buttons(triforce::Controls& controls);   // patches.cpp
 void vs4_patches_state(hw::StateIO& io);                    // patches.cpp
+app::Game::MatchOptions vs4_match_options(const gekko::u8* base);  // patches.cpp
+void vs4_change_players(int player);                         // patches.cpp
+void vs4_instant_replay();                                   // patches.cpp
+bool vs4_screenshot_asked();                                 // patches.cpp
+int vs4_replay_shown();                                     // patches.cpp
+bool vs4_replay_save_asked();                               // patches.cpp
+void vs4_quit_match();                                       // patches.cpp
+void vs4_mark(const std::string& folder);                    // patches.cpp
 }
 
 namespace {
@@ -99,6 +111,7 @@ int main(int argc, char** argv) {
   game.set_marker_size = guest::vs4_set_marker_size;
   game.set_best_replays = guest::vs4_set_best_replays;
   game.set_ball_trail = guest::vs4_set_ball_trail;
+  game.set_hud = guest::vs4_set_hud;
   game.set_button_hints = guest::vs4_set_button_hints;
   game.set_com_level = guest::vs4_set_com_level;
   game.set_com_keeper = guest::vs4_set_com_keeper;
@@ -112,9 +125,21 @@ int main(int argc, char** argv) {
   game.set_offside = guest::vs4_set_offside;
   game.set_draws = guest::vs4_set_draws;
   game.set_stadium = guest::vs4_set_stadium;
+  game.scene = guest::vs4_scene;
   // Save states: taken at the top of the main loop's frame (patches.cpp),
   // with what the hooks keep outside guest memory.
   game.quit_wanted = [](const gekko::u8*) { return vs4_league::quit_wanted(); };
+  // The options menu of a match (v1.4): CHANGE PLAYERS, INSTANT REPLAY.
+  game.match_options = guest::vs4_match_options;
+  game.change_players = guest::vs4_change_players;
+  game.instant_replay = guest::vs4_instant_replay;
+  game.screenshot_asked = guest::vs4_screenshot_asked;
+  game.replay_shown = guest::vs4_replay_shown;
+  game.replay_save_asked = guest::vs4_replay_save_asked;
+  game.quit_match = guest::vs4_quit_match;
+#ifdef VS4E_MARKER
+  game.mark = guest::vs4_mark;  // test builds only (VS4E_MARKER)
+#endif
   game.save_states = true;
   // Not while the disc driver has a read under way (executing, 806849D8: none,
   // or its dummy block 80619CE0): its completion could not be put back.
@@ -144,6 +169,7 @@ int main(int argc, char** argv) {
       vs4_voices::prepare(base, disc);
       vs4_menus::prepare(base, disc);
       vs4_titles::prepare(base, disc);
+      vs4_balls::prepare(base, disc);  // (after set_ball: points the sheet as it chose)
     }
     vs4_shirts::set_on(base, disc, on);
   };

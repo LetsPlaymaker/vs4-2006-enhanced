@@ -170,8 +170,15 @@ class Hardware {
   // (retraces, DMA, the audio) wait, and guest code stops at its next safe
   // point, in wait_while_paused(). Resuming carries on as if no time had
   // passed. Thread-safe.
+  // The player's pause (the launcher's): paused_by_player() is what was
+  // set; paused() whether the machine stands still (also while held).
   void set_paused(bool paused);
   bool paused() const { return paused_at_.load(std::memory_order_acquire) != 0; }
+  bool paused_by_player() const { return player_paused_.load(std::memory_order_acquire); }
+  // The machine's own pause, beside the player's (a save state taken or
+  // put back: the time base stands still while it is copied, whatever the
+  // launcher sets meanwhile). Nested; on the game's thread.
+  void hold(bool on);
   // Blocks the calling (guest) thread while the machine is paused.
   void wait_while_paused();
 
@@ -250,6 +257,9 @@ class Hardware {
   std::atomic<u64> clock_anchor_ns_{0}, clock_anchor_ticks_{0};
   std::atomic<double> clock_rate_{1.0};
   std::atomic<u64> paused_at_{0};  // host ticks when paused; 0 when running
+  std::atomic<bool> player_paused_{false};
+  int holds_ = 0;
+  void apply_pause();  // paused_at_ from the two (mutex_ held)
   std::condition_variable_any pause_cv_;
   // Decrementer: value `dec_value_` written at time base `dec_written_`.
   u32 dec_value_ = 0;

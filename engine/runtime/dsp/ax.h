@@ -41,6 +41,7 @@ class AxUcode : public hw::DspUcode {
     io(cmdlist_size_);
     io(compressor_pos_);
   }
+  void settle() override { finish_cmdlist(); }
   void initialize() override;
   void handle_mail(u32 mail) override;
   const char* name() const override { return "AX"; }

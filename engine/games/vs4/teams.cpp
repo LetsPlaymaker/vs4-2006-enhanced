@@ -345,8 +345,29 @@ void refresh_icons(u8* base) {
   update_icons(base, 1);
 }
 
+namespace {
+// The team select's layout is still where it was bound (its header): it is
+// freed after the screen, and another layout (the bracket's, 1.4 round 28)
+// can take its place; the cursor's move (fn_800C8C60) also comes there.
+bool select_layout_live(const u8* base) {
+  return g_layout && load32(base, g_layout + 0xC) == g_layout + vs4_panels::kLayoutCells &&
+         load32(base, g_layout + 0x10) == 0xC3;
+}
+
+// A kit icon's key (texture 48 + a tab, its cell: the game's 234-249 or a
+// player's, kIconCells).
+bool icon_key(const u8* base, u32 at) {
+  const u32 texture = ppc::load_be<gekko::u16>(base + at), cell = ppc::load_be<gekko::u16>(base + at + 2);
+  return texture >= 48 && texture <= 55 && cell >= 230 && cell <= 249;
+}
+}  // namespace
+
 void update_icons(u8* base, int player) {
   if (!g_select || !g_list_flags || player < 0 || player > 1) return;
+  if (!select_layout_live(base)) {  // the screen is gone: until its list is drawn again
+    g_select = 0;
+    return;
+  }
   const u32 select = g_select;
   const u32 tab = load32(base, select + static_cast<u32>(player) * 0x18 + 0x50);
   if (tab >= kTabs) return;
@@ -368,6 +389,7 @@ void update_icons(u8* base, int player) {
     if (t.tab != static_cast<int>(tab) || (t.copy == 1) != (player == 1) || t.copy > 1) continue;
     for (int k = 0; k < t.keys; ++k) {
       const u32 key = t.at + static_cast<u32>(k) * 8;
+      if (!icon_key(base, key)) break;  // not the track any more
       // The last key also stands for the rows past the track's end: home.
       const int kit = k + 1 < t.keys ? k % 2 : 0;
       ppc::store_be<gekko::u16>(base + key, static_cast<gekko::u16>(48 + g_icons[team][kit].sheet));

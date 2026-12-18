@@ -176,6 +176,8 @@ Renderer::Renderer() = default;
 Renderer::~Renderer() {
   if (!device_) return;
   SDL_WaitForGPUIdle(device_);
+  release_video();
+  if (video_area_pipeline_) SDL_ReleaseGPUGraphicsPipeline(device_, video_area_pipeline_);
   stop_specialised_shaders();
   frame_fences_.clear();
   running_.clear();
@@ -361,6 +363,7 @@ bool Renderer::init(SDL_Window* window, u32 scale, std::string* error) {
   };
   copy_pipeline_ = fullscreen_pipeline(copy_fs_, kColorFormat);
   capture_pipeline_ = fullscreen_pipeline(blit_fs_, kColorFormat);
+  video_area_pipeline_ = fullscreen_pipeline(present_fs_, kColorFormat);
   if (window_) {
     present_pipeline_ = fullscreen_pipeline(blit_fs_, SDL_GetGPUSwapchainTextureFormat(device_, window_));
     present_area_pipeline_ = fullscreen_pipeline(present_fs_, SDL_GetGPUSwapchainTextureFormat(device_, window_));
@@ -1301,6 +1304,110 @@ void Renderer::capture(SDL_GPUCommandBuffer* cmd, const Texture& xfb) {
   capture_ = {download, xfb.width, xfb.height};
 }
 
+void Renderer::set_video_capture(u32 width, u32 height) {
+  if (width == video_width_ && height == video_height_) return;
+  release_video();
+  video_width_ = width;
+  video_height_ = height;
+  if (!width || !height) return;
+  SDL_GPUTextureCreateInfo t{};
+  t.type = SDL_GPU_TEXTURETYPE_2D;
+  t.format = kColorFormat;
+  t.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+  t.width = width;
+  t.height = height;
+  t.layer_count_or_depth = 1;
+  t.num_levels = 1;
+  video_target_ = SDL_CreateGPUTexture(device_, &t);
+  if (!video_target_ || !video_area_pipeline_) {
+    std::fprintf(stderr, "[video] no video capture: %s\n", SDL_GetError());
+    release_video();
+  }
+}
+
+void Renderer::release_video() {
+  for (VideoRead& v : video_reads_) {
+    if (v.fence) SDL_WaitForGPUFences(device_, true, std::array{v.fence.get()}.data(), 1);
+    SDL_ReleaseGPUTransferBuffer(device_, v.transfer);
+  }
+  video_reads_.clear();
+  for (SDL_GPUTransferBuffer* b : video_buffers_) SDL_ReleaseGPUTransferBuffer(device_, b);
+  video_buffers_.clear();
+  if (video_target_) SDL_ReleaseGPUTexture(device_, video_target_);
+  video_target_ = nullptr;
+  video_width_ = video_height_ = 0;
+}
+
+void Renderer::capture_video(SDL_GPUCommandBuffer* cmd, const Texture& xfb, float aspect, u64 number) {
+  // At most a few pictures in flight: more and the GPU (or whoever takes
+  // them) is behind, and this one is left out.
+  constexpr std::size_t kMaxInFlight = 6;
+  if (!video_target_ || video_reads_.size() >= kMaxInFlight) return;
+  SDL_GPUTransferBuffer* transfer = nullptr;
+  if (!video_buffers_.empty()) {
+    transfer = video_buffers_.back();
+    video_buffers_.pop_back();
+  } else {
+    SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, video_width_ * video_height_ * 4, 0};
+    transfer = SDL_CreateGPUTransferBuffer(device_, &info);
+    if (!transfer) return;
+  }
+  SDL_GPUColorTargetInfo target{};
+  target.texture = video_target_;
+  target.load_op = SDL_GPU_LOADOP_CLEAR;
+  target.clear_color = {0, 0, 0, 1};
+  target.store_op = SDL_GPU_STOREOP_STORE;
+  SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+  // Fitted to the XFB's aspect ratio, as present() does the window's.
+  const float sw = static_cast<float>(video_width_), sh = static_cast<float>(video_height_);
+  float w = sw, h = sh;
+  if (w > h * aspect) w = h * aspect;
+  else h = w / aspect;
+  SDL_GPUViewport vp{(sw - w) / 2, (sh - h) / 2, w, h, 0, 1};
+  SDL_SetGPUViewport(pass, &vp);
+  SDL_BindGPUGraphicsPipeline(pass, video_area_pipeline_);
+  SDL_GPUTextureSamplerBinding src{xfb.texture, linear_};
+  SDL_BindGPUFragmentSamplers(pass, 0, &src, 1);
+  const float scale[4] = {1.0f / static_cast<float>(xfb.width), 1.0f / static_cast<float>(xfb.height),
+                          std::max(1.0f, static_cast<float>(xfb.width) / w), std::max(1.0f, static_cast<float>(xfb.height) / h)};
+  SDL_PushGPUFragmentUniformData(cmd, 0, scale, sizeof(scale));
+  const FullscreenUniforms vs{{0, 0, 1, 1}, {0, 0, 0, 0}};
+  SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
+  SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+  SDL_EndGPURenderPass(pass);
+
+  SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+  SDL_GPUTextureRegion region{};
+  region.texture = video_target_;
+  region.w = video_width_;
+  region.h = video_height_;
+  region.d = 1;
+  SDL_GPUTextureTransferInfo dst{transfer, 0, video_width_, video_height_};
+  SDL_DownloadFromGPUTexture(copy, &region, &dst);
+  SDL_EndGPUCopyPass(copy);
+  video_reads_.push_back({transfer, nullptr, number});
+}
+
+bool Renderer::take_video_frame(Image* image, u64* number, bool wait) {
+  if (video_reads_.empty()) return false;
+  VideoRead& v = video_reads_.front();
+  if (!v.fence) return false;  // not submitted yet
+  SDL_GPUFence* fence = v.fence.get();
+  if (wait) SDL_WaitForGPUFences(device_, true, &fence, 1);
+  else if (!SDL_QueryGPUFence(device_, fence)) return false;
+  image->width = video_width_;
+  image->height = video_height_;
+  image->rgba.resize(std::size_t{video_width_} * video_height_ * 4);
+  if (const void* p = SDL_MapGPUTransferBuffer(device_, v.transfer, false)) {
+    std::memcpy(image->rgba.data(), p, image->rgba.size());
+    SDL_UnmapGPUTransferBuffer(device_, v.transfer);
+  }
+  *number = v.number;
+  video_buffers_.push_back(v.transfer);
+  video_reads_.pop_front();
+  return true;
+}
+
 void Renderer::finish_capture(Image* image) {
   if (!capture_.transfer) return;
   image->width = capture_.width;
@@ -1527,6 +1634,7 @@ void Renderer::render(const gx::Frame& f, Image* capture_image, bool present_xfb
   if (xfb != textures_.end() && xfb->second.texture) {
     if (window_ && present_xfb) present(cmd, &xfb->second, f.xfb_aspect);
     if (capture_image) capture(cmd, xfb->second);
+    if (video_width_) capture_video(cmd, xfb->second, f.xfb_aspect, f.number);
     last_xfb_ = f.xfb;
     last_aspect_ = f.xfb_aspect;
   }
@@ -1542,6 +1650,8 @@ void Renderer::render(const gx::Frame& f, Image* capture_image, bool present_xfb
     ++gpu_load_.frames;
     if (running_.size() >= 2) ++gpu_load_.behind;
     running_.push_back(fence);
+    for (VideoRead& v : video_reads_)
+      if (!v.fence) v.fence = fence;
     bool urgent = capture_.transfer != nullptr;
     for (PendingRead& r : unfenced_reads_) {
       urgent = urgent || r.request->urgent;

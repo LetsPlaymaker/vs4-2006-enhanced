@@ -110,6 +110,9 @@ function(vs4e_game dir)
     VS4E_GAME_TITLE="${title}"
     VS4E_DOL_SHA1="${dol_sha1}"
     VS4E_SYMBOLS="${src}/config/symbols.txt")
+  if(VS4E_MARKER)
+    target_compile_definitions(${executable} PRIVATE VS4E_MARKER)
+  endif()
   set_target_properties(${executable} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${bin})
 endfunction()
 

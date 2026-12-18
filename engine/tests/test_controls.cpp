@@ -517,7 +517,9 @@ TEST_CASE("the first controller is player 1, the second player 2") {
   const fs::path path = temp_file("players-sticks.toml");
   // The keyboard's defaults (no keys are down here); start on the sticks'
   // fourth button.
-  std::ofstream(path) << "[joystick]\np1_start = [\"button3\"]\np2_start = [\"button3\"]\n";
+  // (Dash off it: one button, one control.)
+  std::ofstream(path) << "[joystick]\np1_start = [\"button3\"]\np2_start = [\"button3\"]\np1_dash = [\"button4\"]\n"
+                         "p2_dash = [\"button4\"]\n";
   HostInput in;
   in.set_control_set(Set::Players);
   std::string error;
@@ -597,6 +599,53 @@ TEST_CASE("a control's inputs can be set at once (the button layouts)") {
   CHECK(again.bindings(Kind::Gamepad, again.find_control("p1_shoot")) == Names{"b"});
 }
 
+TEST_CASE("each control's defaults are known whatever is bound (the button layouts' Custom)") {
+  const fs::path path = temp_file("layout_defaults.toml");
+  HostInput in;
+  in.set_control_set(HostInput::ControlSet::Players);
+  std::string error;
+  REQUIRE_MESSAGE(in.load(path.string(), &error), error);
+  // Player 2's whole pad bound anew: every control but the passes and the
+  // shot differs from the defaults, which stay known.
+  for (std::size_t c = 0; c < in.cabinet_control_count(); ++c) {
+    const std::string name = in.control_name(c);
+    if (name.rfind("p2_", 0) != 0) continue;
+    CHECK(in.default_bindings(Kind::Gamepad, c) == in.bindings(Kind::Gamepad, c));
+    if (name == "p2_short_pass" || name == "p2_long_pass" || name == "p2_shoot") continue;
+    in.set_bindings(Kind::Gamepad, c, {"guide"});
+  }
+  const std::size_t through = in.find_control("p2_keeper_out"), dash = in.find_control("p2_dash");
+  CHECK(in.bindings(Kind::Gamepad, through) == Names{"guide"});
+  CHECK(in.default_bindings(Kind::Gamepad, through) == Names{"y"});
+  CHECK(in.default_bindings(Kind::Gamepad, dash) == Names{"righttrigger"});  // FIFA style: RT sprint
+  CHECK(in.default_bindings(Kind::Gamepad, in.find_control("p1_switch_player")) == Names{"leftshoulder"});
+  CHECK(in.default_bindings(Kind::Keyboard, in.find_control("p2_short_pass")) == Names{"B"});
+  CHECK(in.default_bindings(Kind::Gamepad, in.control_count()).empty());
+  // A pad's inputs named as it prints them (no pad connected: Xbox's names).
+  CHECK(in.binding_labels(Kind::Gamepad, in.find_control("p1_dash")) == Names{"RT"});
+  CHECK(in.binding_labels(Kind::Gamepad, in.find_control("p1_switch_player")) == Names{"LB"});
+  CHECK(in.binding_labels(Kind::Gamepad, in.find_control("p1_lever_x")) == Names{"Left stick L/R"});
+  CHECK(in.binding_labels(Kind::Gamepad, in.find_control("p1_tactics_up")) == Names{"D-pad left"});
+}
+
+TEST_CASE("a button on two of a player's controls is set anew on loading: the pad's PES style") {
+  const fs::path path = temp_file("twice.toml");
+  std::ofstream(path) << "[gamepad]\np2_long_pass = [\"b\"]\np2_shoot = [\"b\"]\np2_keeper_out = [\"y\"]\n"
+                         "p1_tactics_up = [\"dpleft\"]\np1_menu_left = [\"dpleft\"]\np1_keeper_out = [\"y\"]\n";
+  HostInput in;
+  in.set_control_set(HostInput::ControlSet::Players);
+  std::string error;
+  REQUIRE(in.load(path.string(), &error));
+  CHECK(error.find("Player 2's gamepad buttons") != std::string::npos);
+  CHECK(error.find("Player 1") == std::string::npos);  // the line-up's directions share the d-pad: no fault
+  for (std::size_t c = 0; c < in.cabinet_control_count(); ++c)
+    if (std::string(in.control_name(c)).rfind("p2_", 0) == 0)
+      CHECK(in.bindings(Kind::Gamepad, c) == in.layout_bindings(HostInput::Layout::Pes, Kind::Gamepad, c));
+  CHECK(in.bindings(Kind::Gamepad, in.find_control("p2_shoot")) == Names{"x"});
+  CHECK(in.bindings(Kind::Gamepad, in.find_control("p2_dash")) == Names{"rightshoulder"});
+  CHECK(in.bindings(Kind::Gamepad, in.find_control("p1_shoot")) == Names{"b"});
+}
+
 TEST_CASE("every player's control: changed on each device, saved, read back, set back to the defaults") {
   const fs::path path = temp_file("every_player_control.toml");
   HostInput in;
@@ -617,7 +666,11 @@ TEST_CASE("every player's control: changed on each device, saved, read back, set
     // (Keys move the lever by its four directions: the menu has no key for an axis.)
     if (!axis)
       in.set_bindings(Kind::Keyboard, c, {c < 26 ? std::string(1, static_cast<char>('A' + c)) : "F" + std::to_string(c - 25)});
-    in.set_bindings(Kind::Gamepad, c, {axis ? (c % 2 ? "-righty" : "rightx") : (c % 2 ? "a" : "dpup")});
+    // (A pad button of its own within each player's block: one button, one control.)
+    static const char* const kButtons[] = {"a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick", "leftshoulder",
+                                           "rightshoulder", "dpup", "dpdown", "dpleft", "dpright", "misc1", "touchpad",
+                                           "paddle1", "paddle2", "paddle3"};
+    in.set_bindings(Kind::Gamepad, c, {axis ? (c % 2 ? "-righty" : "rightx") : kButtons[c % std::size(kButtons)]});
     in.set_bindings(Kind::Joystick, c, {axis ? "axis" + std::to_string(c % 6) : "button" + n});
     for (const Kind kind : kinds)
       if (kind != Kind::Keyboard || !axis) CHECK_MESSAGE(in.bindings(kind, c).size() == 1, std::string(in.control_name(c)));

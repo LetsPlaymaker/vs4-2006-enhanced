@@ -47,6 +47,11 @@ inline constexpr gekko::u32 kSegaText = kStadiumText + 0x800;
 // After the league's fixtures' texts (to kLeagueText + 0x4400), 0x100 bytes
 // for the match clock's football time (patches.cpp).
 inline constexpr gekko::u32 kClockText = kLeagueText + 0x4400;
+// After it, 0x100 bytes for the suspensions after a red card (patches.cpp).
+inline constexpr gekko::u32 kSuspensions = kClockText + 0x100;
+// At kLeagueText + 0x8000, 0x30000 bytes: the instant replay's 30 seconds,
+// its ring and the same laid out for the replay (patches.cpp).
+inline constexpr gekko::u32 kReplayRing = kLeagueText + 0x8000;
 
 // At start-up: the pictures read from the disc (and Virtua Striker 2002's).
 void prepare(gekko::u8* base, const disc::Image& disc);
@@ -61,5 +66,8 @@ void before_update(::ppc::Context& ctx, gekko::u8* base);
 // A line of text is drawn (fn_800882F8): true if it is in the top row of a
 // screen made nicer (it is then drawn yellow).
 bool heading(const gekko::u8* base);
+// The arcade's bracket (screen 24, fn_8017D3A4 has drawn it): the new
+// teams' flags over the game's (it has none for them: Latvia's showed).
+void bracket_flags(::ppc::Context& ctx, gekko::u8* base);
 
 }  // namespace vs4_menus

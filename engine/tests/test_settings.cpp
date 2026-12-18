@@ -57,6 +57,10 @@ TEST_CASE("settings: save and load round trip") {
   s.marker_size = 25;
   s.best_replays = true;
   s.ball_trail = false;
+  s.hud_names = false;
+  s.hud_scoreboard = false;
+  s.hud_gauge = false;
+  s.replay_videos = false;
   s.button_hints = false;
   s.shirt_names = true;
   s.music = 2;
@@ -236,6 +240,10 @@ TEST_CASE("settings: --set KEY=VALUE for one start") {
   CHECK(s.fullscreen);
   CHECK(app::set_setting("ball=\"telstar\"", &s, &error));
   CHECK(s.ball == 3);
+  CHECK(app::set_setting("ball=\"telstar_inv\"", &s, &error));
+  CHECK(s.ball == 4);
+  CHECK(app::set_setting("ball=\"roteiro\"", &s, &error));
+  CHECK(s.ball == app::kBallCount - 1);
   CHECK(app::set_setting("time_of_day=night", &s, &error));
   CHECK(s.time_of_day == 3);
   CHECK(app::set_setting("button_hints=off", &s, &error));

@@ -10,8 +10,10 @@ high resolutions, free play, screens that wait for you, longer matches and the p
 Since 1.1: a main menu with a **league** of 2 to 8 teams, **15 more countries** and **save states**.
 Since 1.2: **faster and smoother** (less work per frame, no more hitches) and better on a Steam Deck.
 Since 1.3: **exhibition, penalties, tournament and the SEGA Cup** in the main menu, extra time and penalties,
-**line-up and substitutions** as in football, a **through pass**, one-two and player switch, offside on or off
-(see [CHANGELOG.md](CHANGELOG.md)).
+**line-up and substitutions** as in football, a **through pass**, one-two and player switch, offside on or off.
+Since 1.4: an **in-match menu** with **instant replay** (free camera), **replays saved as videos**, abandon match,
+**suspensions**, a high through pass, each player's **overall** on the line-ups, the match display's parts on or off and
+**FIFA / PES button layouts** (see [CHANGELOG.md](CHANGELOG.md)).
 
 The game's code is recompiled into a native PC program. The game is built from **your** disc image on **your** computer:
 nothing from the game is part of this package, and nothing from your image leaves your computer.
@@ -79,7 +81,7 @@ for every program, possibly in AppData, and have no setting to move it.
 
 ## Download
 
-The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.3-windows-x64.zip`.
+The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.4-windows-x64.zip`.
 
 **Updating from 1.0 or 1.1:** unpack the new package over your old folder (overwrite the files). Your
 settings, controls, names (`user/`) and the downloaded compiler stay; the launcher builds the game

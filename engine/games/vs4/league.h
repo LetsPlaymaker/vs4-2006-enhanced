@@ -64,7 +64,9 @@ void state(hw::StateIO& io);
 // shot): the game takes it from the person of a certain side only (the
 // goal's scorer's, fn_800774B8; the winner's, PMD_GoalRush, fn_80070210),
 // which in the league, where it counts a COM's side as a person's too, can be
-// the COM's. A league's match takes it from any person playing:
+// the COM's, and elsewhere is the COM's after its goal (a person could not
+// skip its replay: the Sega Cup, v1.4). Every match (any mode; the title's
+// demo has no person) takes it from any person playing:
 // person_skips(), the game's check true; skip_buttons(), the buttons the
 // persons pressed (pressed for each player during GoalRush's update).
 bool person_skips(const gekko::u8* base);

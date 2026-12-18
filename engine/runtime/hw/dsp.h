@@ -41,6 +41,9 @@ class DspUcode {
     io(boot_iram_addr_);
     io(boot_iram_size_);
   }
+  // Work it still has under way finished, before a state is taken or
+  // put back (its mails then go into the state).
+  virtual void settle() {}
 
   // Set when this microcode handed the DSP to another task: it sends
   // DSP_RESUME when it is booted again.
@@ -161,6 +164,11 @@ class DspDevice : public Device {
   u64 audio_block_ticks_ = 0;
   u64 audio_buffer_end_ = 0;
   Hardware::EventId audio_event_ = 0;
+  // A mail's interrupt still to come (push_mail's delay) and the AID's
+  // as a buffer starts: in a state taken meanwhile they are raised at once
+  // (a lost one left the game waiting for the DSP for good, its last sound
+  // buffer playing on as a tone); put back, the ones under way are dropped.
+  Hardware::EventId mail_event_ = 0, aid_event_ = 0;
   // The game's handling of the last AID: acknowledged (its bit cleared), and
   // the handler that did it finished; when it was raised, and the guest's
   // host work until then; and whether a buffer has ended and waits for that

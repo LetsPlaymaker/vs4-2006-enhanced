@@ -73,6 +73,11 @@ struct Game {
   // The ball's trail in replays (Settings::ball_trail; Virtua Striker 4): at
   // start-up and from the menu.
   std::function<void(u8* base, bool on)> set_ball_trail;
+  // The match display's parts shown (Settings::hud_*; Virtua Striker 4): 1
+  // names, 2 tactics, 4 radar, 8 scoreboard, 16 the players' markers, 32 the
+  // power gauge over a name. At start-up and from the menu
+  // (at once).
+  std::function<void(u8* base, int shown)> set_hud;
   // The button hints at set pieces (Settings::button_hints; Virtua Striker
   // 4): at start-up and from the menu.
   std::function<void(u8* base, bool on)> set_button_hints;
@@ -125,6 +130,10 @@ struct Game {
   // The matches' stadium (Settings::stadium; Virtua Striker 4): at start-up
   // and from the menu (from the next match).
   std::function<void(u8* base, int stadium)> set_stadium;
+  // What the game shows now, a word or two for the log's [perf] lines
+  // ("play", "corner", "goal replay", "menus"; Virtua Striker 4): asked each
+  // frame from the frames' loop, a string that lives on.
+  std::function<const char*(const u8* base)> scene;
   // RAM after the game's own, which the game is not told about (see
   // Machine::set_spare_memory): for VS4 v.2006 Enhanced's own use by the game's hooks.
   u32 spare_memory = 0;
@@ -154,6 +163,38 @@ struct Game {
   // Whether the player has chosen to quit in the game's own menu (e.g. a
   // main menu's QUIT), read each frame: the program ends as from its menu.
   std::function<bool(const u8* base)> quit_wanted;
+  // The options of a match (VS4 v.2006 Enhanced 1.4): while one is played,
+  // the menu's card offers the match's own choices, and a person playing it
+  // opens the menu with Start too (not the game's then). Read from guest
+  // memory each frame; the choices are taken by the game at its next frame
+  // (any thread).
+  struct MatchOptions {
+    bool in_match = false;        // a match is played (in play or stopped)
+    bool person[2] = {};          // each side's player is a person
+    bool change_players = false;  // CHANGE PLAYERS can be wished now
+    bool change_wished = false;   // ... is wished (choosing it again takes it back)
+    bool instant_replay = false;  // an instant replay can be played now
+    bool replaying = false;       // the instant replay has the controls
+  };
+  std::function<MatchOptions(const u8* base)> match_options;
+  // CHANGE PLAYERS at the next stoppage for a player (0, 1), or the wish taken back.
+  std::function<void(int player)> change_players;
+  // Plays the instant replay, or leaves it when it plays.
+  std::function<void()> instant_replay;
+  // Whether the game asked for a screenshot (once a request; the instant
+  // replay's Y), taken as F12's.
+  std::function<bool()> screenshot_asked;
+  // The replays' videos: whether a replay of the game's is shown now (0 none,
+  // 1 the game's own, 2 the instant replay), and whether the save key was
+  // pressed during one (once a press).
+  std::function<int()> replay_shown;
+  std::function<bool()> replay_save_asked;
+  // Leaves the match for the main menu (what it counts as is the game's).
+  std::function<void()> quit_match;
+  // The marker (F8, or a controller's right stick pressed): the game writes
+  // what it kept of the last moments to this folder (VS4 v.2006 Enhanced:
+  // games/vs4/patches.cpp); the launcher puts the screenshot there.
+  std::function<void(const std::string& folder)> mark;
   // The cabinet has a lever and buttons for each player (Virtua Striker 4):
   // the player's devices fill triforce::Controls::players.
   bool player_controls = false;
