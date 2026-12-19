@@ -1,5 +1,12 @@
 # Changes
 
+## 1.41 (1.4.1, hotfix)
+
+- **The game builds again**: in 1.4, building the game failed at the end on the player's PC
+  ("The game could not be built: linking failed", `undefined symbol: MFCreateMemoryBuffer` and
+  more). The replay videos use Windows' Media Foundation, and its libraries were missing from
+  the build the installer does. Nothing else changed from 1.4.
+
 ## 1.4
 
 ### New

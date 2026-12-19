@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # Virtua Striker 4 Ver.2006 on a PC, with the engine in engine/. The player's
 # own disc image is built into the game on their computer; nothing from the
 # game is in the package.
-project(VS4Enhanced VERSION 1.4 LANGUAGES C CXX)
+project(VS4Enhanced VERSION 1.4.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

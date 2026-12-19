@@ -78,7 +78,8 @@ exclude = [\"*/aarch64-w64-mingw32/*\", \"*/armv7-w64-mingw32/*\", \"*/i686-w64-
   set(cxx_candidates)
   set(link_flags -static)
   set(system_libs -ldbghelp -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -lws2_32 -liphlpapi
-                  -luuid -ladvapi32 -lsetupapi -ldxgi -lshell32 -ldinput8 -lpowrprof)
+                  -luuid -ladvapi32 -lsetupapi -ldxgi -lshell32 -ldinput8 -lpowrprof
+                  -lmfplat -lmfreadwrite -lmfuuid)
   set(executable_suffix .exe)
   set(library_suffix .dll)
   set(link_group true)

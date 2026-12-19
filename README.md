@@ -81,7 +81,7 @@ for every program, possibly in AppData, and have no setting to move it.
 
 ## Download
 
-The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.4-windows-x64.zip`.
+The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.4.1-windows-x64.zip`.
 
 **Updating from 1.0 or 1.1:** unpack the new package over your old folder (overwrite the files). Your
 settings, controls, names (`user/`) and the downloaded compiler stay; the launcher builds the game
