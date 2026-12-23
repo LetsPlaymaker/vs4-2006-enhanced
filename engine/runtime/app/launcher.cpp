@@ -1241,7 +1241,11 @@ int run(const Game& game, int argc, char** argv) {
       if (status_s > 0) wake = std::min(wake, clock::now() + std::chrono::seconds(status_s));
       std::this_thread::sleep_until(wake);
       if (clock::now() >= deadline) {
-        if (g_finish_video) g_finish_video();
+        // No g_finish_video here: the main thread may be finishing or
+        // starting the replay's recording right now, and finishing it from
+        // this thread too joined its writer twice (std::system_error, a
+        // crash at the timeout during goal replays). A replay cut off by the
+        // timeout is not worth keeping.
         print_status("timeout");
         stop_link();
         restore_refresh_rate();

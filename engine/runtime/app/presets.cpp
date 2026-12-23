@@ -253,15 +253,20 @@ namespace {
 
 // Graphics cards by name (lower case, the first match counts, so the longer
 // names first), as fast as an RTX 3060 = 100: public benchmarks' rough
-// relative frame rates, which for this game's fragment work hold well enough.
+// relative frame rates, which for this game's fragment work hold well enough,
+// except for the RTX 50 cards: this game's pixels are mostly integer
+// arithmetic (the TEV stages, bit-exact), which those do on every shader
+// unit. Measured (night scene, 8x, no frame cap): RTX 3060 ~21 ms a frame,
+// RTX 5070 Ti 6.1 ms, 345 rather than the benchmarks' 210; the other RTX 50
+// cards by the same factor (1.64).
 struct CardScore {
   const char* name;
   int score;
 };
 constexpr CardScore kCards[] = {
     // NVIDIA
-    {"rtx 5090", 380}, {"rtx 5080", 260}, {"rtx 5070 ti", 210}, {"rtx 5070", 165}, {"rtx 5060 ti", 130},
-    {"rtx 5060", 115}, {"rtx 5050", 85},
+    {"rtx 5090", 625}, {"rtx 5080", 425}, {"rtx 5070 ti", 345}, {"rtx 5070", 270}, {"rtx 5060 ti", 215},
+    {"rtx 5060", 190}, {"rtx 5050", 140},
     {"rtx 4090", 300}, {"rtx 4080", 230}, {"rtx 4070 ti", 180}, {"rtx 4070", 150}, {"rtx 4060 ti", 120},
     {"rtx 4060", 105}, {"rtx 4050", 80},
     {"rtx 3090", 190}, {"rtx 3080 ti", 180}, {"rtx 3080", 170}, {"rtx 3070 ti", 140}, {"rtx 3070", 130},
@@ -316,13 +321,16 @@ PcEstimate estimate_pc(const std::string& card, u64 dedicated_memory, bool integ
     const u64 gb = dedicated_memory >> 30;
     e.score = integrated ? 10 : gb >= 16 ? 160 : gb >= 12 ? 120 : gb >= 8 ? 90 : gb >= 6 ? 70 : gb >= 4 ? 40 : 25;
   }
-  // 4x at a score of 100 (an RTX 3060 drops frames at 6x in play, and
-  // still a few at 5x by the touchline at night); the pixels (the work) grow
-  // with the square.
-  const double scale = 4.0 * std::sqrt(static_cast<double>(e.score) / 100.0);
+  // The highest scale whose frame the card draws in ~6.5 ms (of 16.7): the
+  // pixels (the work) grow with the square of the scale, and an RTX 3060
+  // (100) needs ~21 ms at 8x, so 8x from a score of 330. An RTX 3060 gets 4x
+  // (5x, 8 ms, dropped a few frames in play by the touchline at night), an
+  // RTX 2060 3x, an RTX 5070 Ti (6.1 ms at 8x, measured) 8x.
+  const double scale = 8.0 * std::sqrt(static_cast<double>(e.score) / 330.0);
   const u32 limit = static_cast<u32>(std::clamp(scale, 1.0, 8.0));
   e.auto_limit = limit >= 8 ? 0 : limit;
   e.id = steam_deck ? "Steam Deck" : card;
+  e.mark = steam_deck || card.empty() ? e.id : card + ", estimate 2";
   if (steam_deck) {
     e.summary = "Steam Deck" + (card.empty() ? std::string() : " (" + card + ")");
   } else if (!card.empty()) {
@@ -340,7 +348,7 @@ void apply_preset(Preset preset, Settings* settings, const PcEstimate& pc) {
 }
 
 std::string adapt_to_pc(Settings* s, const PcEstimate& pc) {
-  if (pc.id.empty() || s->adapted_to == pc.id) return {};
+  if (pc.id.empty() || s->adapted_to == pc.mark) return {};
   const bool unknown_before = s->adapted_to.empty();  // settings from before 1.2
   const bool deck_before = s->adapted_to == "Steam Deck";
   const u32 old_limit = s->auto_resolution_limit;
@@ -355,8 +363,9 @@ std::string adapt_to_pc(Settings* s, const PcEstimate& pc) {
                          : "This PC (" + pc.id + "): the Recommended preset is set, Auto up to " +
                                std::to_string(s->auto_resolution_limit ? s->auto_resolution_limit : 8) + "x.";
   } else {
-    // Another graphics card in a PC (or settings from before 1.2): the
-    // player's settings stay, Auto's limit becomes this card's.
+    // Another graphics card in a PC (or the same one, adapted by an earlier
+    // estimate, or settings from before 1.2): the player's settings stay,
+    // Auto's limit becomes this card's.
     if (pc.score) {
       u32 limit = pc.auto_limit;
       // Lowered here by the game itself (missed frames): kept, when lower.
@@ -373,7 +382,7 @@ std::string adapt_to_pc(Settings* s, const PcEstimate& pc) {
                  std::to_string(s->auto_resolution_limit ? s->auto_resolution_limit : 8) + "x";
     if (!changed.empty()) said = "Graphics card " + pc.id + ": " + changed + ".";
   }
-  s->adapted_to = pc.id;
+  s->adapted_to = pc.mark;
   return said;
 }
 

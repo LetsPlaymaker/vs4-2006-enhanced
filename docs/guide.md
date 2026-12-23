@@ -31,7 +31,7 @@ anisotropic filtering (4×); see [Steam Deck](#steam-deck).
 |---|---|---|
 | Aspect ratio | the window's (widescreen) | 4:3 |
 | Display | full screen (exclusive) | as you had it |
-| Resolution | automatic, at most 4× (lower when the graphics card does not keep up) | 1× (the cabinet's) |
+| Resolution | automatic, as far as your graphics card goes (lower when it does not keep up) | 1× (the cabinet's) |
 | Anisotropic filtering | 16× | off |
 | Free play | on | off (coins) |
 | Time limits | off: choosing screens and your set pieces wait | as at the cabinet |
@@ -134,8 +134,10 @@ the match* (Game page): *Auto* shows it; *With Start* does not, and Start during
 the half time's CHANGE PLAYERS instead (PRESS START TO SWITCH PLAYERS at the bottom).
 
 **Overall**: every line-up (LINE UP, CHANGE PLAYERS) shows each player's overall right of his
-strong foot (R/L): 10 to 99, the mean of his ability values in the game's data times 11 (a
-goalkeeper's: his goalkeeping values); green from 80, red under 60. His cards follow his name.
+strong foot (R/L): 10 to 99, from his ability values in the game's data, weighted by what the
+position needs (a defender's defending, a forward's shooting and heading, a midfielder's passing and
+playmaking; a goalkeeper's: his goalkeeping values only). It is the overall for the place the line
+stands on: a goalkeeper put up front shows a low one. Green from 80, red under 60. His cards follow his name.
 
 **Squads**: *Complete* puts every player of a team's squad on the bench (most teams have 29
 players, so 18 substitutes; Japan has 16), the COM's too. CHANGE PLAYERS shows five substitutes at a
@@ -205,7 +207,8 @@ Changing one of these makes the preset **Custom**.
 - **Aspect ratio**: *Auto* follows the window's shape (widescreen on a widescreen display); *4:3* is
   the cabinet's picture.
 - **Resolution**: how sharply the game draws, as a multiple of the cabinet's 640×528. *Auto* takes
-  the window's size (3× on a 1440p display, 4× on 4K), at most 4×. It watches the graphics card
+  the window's size (3× on a 1440p display, 5× on 4K), at most what your graphics card manages
+  ("Auto (up to 4× here)": an RTX 3060 4×, an RTX 5070 Ti 8×, a Steam Deck 2×). It watches the graphics card
   while you play: when the card falls behind for 20 seconds, Auto goes one step lower (not below
   2×), says so, and keeps that limit for the next starts ("Auto (up to 3× here)"; `auto_resolution_limit`
   in the settings file, 0 to measure again). If the game stutters, lower it yourself first.
@@ -231,7 +234,7 @@ the game's own **test menu** (F2, or *Test menu* in the menu): see below.
 ## Exhibition and league
 
 After Start on the title the main menu offers **ARCADE CUP**, **SEGA CUP**, **EXHIBITION**,
-**PENALTIES**, **TOURNAMENT**, **LEAGUE** and **QUIT** (ends the program).
+**RANDOM SELECTION**, **SCENARIOS**, **PENALTIES**, **TOURNAMENT**, **LEAGUE** and **QUIT** (ends the program).
 
 **SEGA Cup** is the Arcade Cup's INTERNATIONAL CUP of 16 teams without its play-off: you choose
 your team as for the Arcade Cup, the game draws the other 15 and the cup begins at its bracket's
@@ -258,6 +261,39 @@ COM's level) and a country, as in the league, then the match-ups come and the ma
 player against the COM and the COM against the COM (to watch) all work. A draw is decided as
 *Draws* says; the stadium and time of day are those of the settings. After the match the main menu
 comes back; cancelling the team choice goes back to it too.
+
+**Random selection** is one match of two squads drawn from the world's players. You choose each
+side as for an exhibition (PLAYER or COM, the COM's level, a country): the country gives the side
+its kit, flag and name only. Then each side sets its filters, in two columns (side 1 left): a person
+sets their own column; against the COM player 1 sets the COM's column after their own; COM against
+COM player 1 sets both. Lever up/down chooses a line, left/right its value:
+
+- **FILTER** SET or RANDOM: RANDOM shows "?" on every line and draws them with the squads.
+- **FORMATION**: any of the game's 63 (it starts at the country's own). Each side keeps its own,
+  also with the same country on both sides (side 2 then plays in its away kit).
+- **POOL 1** to **POOL 4**: ANY, a continent or a country. A pass on the line opens the flags of
+  all countries (columns as in the team select): a pass takes one, a shot goes back. A shot on a
+  POOL line sets it to ANY.
+- **ATTRIBUTE**: ANY, SPEED, SHOOTING, PASSING, TECHNIQUE, DEFENCE, HEADING, STAMINA.
+- **BUILD**: ANY, TALL, SHORT, STRONG, SLIM.
+- **READY** (a pass; a shot takes it back).
+
+With both READY, a squad of 23 is drawn for each side (no player in both; when a pool has too few
+players it is widened), its best eleven start in the formation, and MATCH UPS announces a SPECIAL
+MATCH. At the walk-on each team is shown on its own, with its **superstar**: his overall and
+"???", then his name and position, then his celebration. After the match the main menu comes back.
+
+**Scenarios** are famous matches of 2004 to 2008, taken up in their second half. The list (lever
+up/down; a pass plays, a shot goes back to the main menu) shows each scenario's goals reached
+(0/3 white, 1/3 bronze, 2/3 silver, 3/3 gold); the right side tells its story, its three goals and
+its difficulty; bottom left, the goals reached over all scenarios. You play the scenario's side
+against the COM. The match starts at the scenario's minute and score, with its situation: a
+kick-off, a corner, a free kick or a penalty, taken by the player who took it. On the pitch are the
+players who played at that minute (after the substitutions and sendings-off until then), as far as
+the game's 2006 squads have them: a player missing from them is stood in for by the squad's own
+player of that place. The match must be won before the final whistle; a draw is not enough. Then
+its result: the goals reached (a pass plays it again, a shot goes back to the list). The goals
+reached are kept in `user\scenarios_vs4.toml`.
 
 **Penalties** is a penalty shoot-out only: the teams are chosen as for an exhibition, then the
 shoot-out begins at once (no huddles or kick-off): five each, then one each until there is a winner.
@@ -403,6 +439,10 @@ names back; `names_edited.example.toml` says how to write the file;
 glyph for), players given twice and players left out. The game uses the file with "Players'
 names: Edited data" (Recommended), from the next team selection. On the command line,
 `vs4-2006-enhanced.exe --check-names user\names_edited.toml` does the same check.
+
+A player's line can also give him the head (face, hair, skin) of another player of his team,
+`face = <index>`, where the names put players in other places than the game has their heads. The
+names that come with the program swap Germany's Lehmann and Kahn this way.
 
 The same file can rename the stadiums and change their capacity, one section each, named as for
 *Stadium* in `settings_vs4.toml`:

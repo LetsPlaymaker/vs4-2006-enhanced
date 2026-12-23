@@ -8,10 +8,14 @@
 //   [team.49]            # the team's number (0-63, as in the game's tables)
 //   0 = "K.Navas"        # a player's index in the team (0-28) = the name
 //   9 = { name = "P.Wanchope", shirt = "WANCHOPE" }
+//   0 = { name = "J. Lehmann", shirt = "LEHMANN", face = 11 }
 //
 // "shirt" (optional) is a short name for the back of the shirt. The game has
 // no lettering there (its shirts carry the country's name): it is read and
 // checked by the same rules, for later, and not used yet.
+// "face" (optional) is the index of a player of the same team whose head
+// (face, hair, skin) this player gets in place of his own, as the game has
+// it: e.g. Germany's 0 and 11 swapped (each names the other).
 //
 // A name has room for 19 characters. The game's lettering (the line-up and the
 // match's name caption alike) has the printable ASCII characters
@@ -46,6 +50,7 @@ struct EditedName {
   int team = 0, index = 0;
   std::string name;   // as the game stores it (checked: fits, known characters)
   std::string shirt;  // the same, or empty (not given, or left out with a warning)
+  int face = -1;      // the head of this index of the team (as the game has it), or -1: his own
 };
 
 // A stadium's own name and capacity (Virtua Striker 4), from a section

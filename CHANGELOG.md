@@ -1,5 +1,68 @@
 # Changes
 
+## 1.5
+
+### New
+
+- **RANDOM SELECTION** (main menu): a match of two squads drawn from the world's players. For each
+  side you choose PLAYER or COM (with the COM's level) and a country, whose kit, flag and name the
+  side plays in. Then each side sets its filters:
+  - **FORMATION**: any of the game's 63.
+  - **POOL 1-4**: ANY, a continent (EUROPE, AFRICA, ASIA, NORTH AMERICA, SOUTH AMERICA, OCEANIA)
+    or countries. A pass on a POOL line opens a grid of flags; a shot on it sets ANY again.
+  - **ATTRIBUTE**: ANY, SPEED, SHOOTING, PASSING, TECHNIQUE, DEFENCE, HEADING or STAMINA.
+  - **BUILD**: ANY, TALL, SHORT, STRONG or SLIM.
+  - **FILTER RANDOM** hides all of them ("?"); they are drawn only with the squads, for a full
+    surprise (meant for the COM's side, open to yours too).
+  - With both sides READY, two squads of 23 are drawn (no player twice), the best eleven start, and
+    the match is announced as a SPECIAL MATCH.
+  - Each side plays its own formation, also with the same country chosen twice.
+  - At the walk-on each team's **superstar** is shown on his own: SUPERSTAR, his overall and "???",
+    then his name and position, then his celebration. Players with their real faces in the game
+    are preferred as superstars.
+- **SCENARIOS** (main menu): 19 famous matches of 2004 to 2008, taken up in the second half. Each
+  starts at its minute with its score and its situation (a kick-off, a corner, a free kick or a
+  penalty, with its taker). The players on the pitch are those who were really on it at that
+  minute, after the substitutions and sendings-off until then, as far as the game's 2006 squads have
+  them. A close-up shows one player of each side first; MATCH UPS shows the real stadium and
+  crowd.
+  - You must win before the final whistle (a draw is not enough).
+  - Each scenario has **three goals** (win; a score; a scorer). The list shows how many you have
+    reached: 0/3 white, 1/3 bronze, 2/3 silver, 3/3 gold; below it, the sum over all scenarios.
+  - The scenarios: EURO 2004 final Portugal - Greece, France - England, Netherlands - Czech
+    Republic, Portugal - Greece (opener), France - Greece; World Cup 2006 Brazil - France,
+    Australia - Japan, Italy - Australia, Germany - Poland, England - Ecuador, Spain - France;
+    England - Argentina 2005; Ivory Coast - Cameroon and Cameroon - Egypt (World Cup qualifiers
+    2005); Egypt - Senegal (Africa Cup 2006); Australia - Uruguay (play-off 2005); Turkey - Czech
+    Republic and Germany - Turkey (EURO 2008); Egypt - Cameroon (Africa Cup final 2008).
+  - Your progress is kept in `user\scenarios_vs4.toml`.
+
+### Changed
+
+- **Overall by position**: a player's overall now weighs what his position needs (a defender's
+  defending, a forward's shooting and heading, a midfielder's passing and playmaking; a goalkeeper
+  only his goalkeeping). It is shown for the place he stands on in the line-up: a goalkeeper put up
+  front shows a low value there. Values at a player's own position are a little higher than in 1.4.
+- **The announcer** calls RANDOM SELECTION a "Special Match" and the league a "VS4 Championship".
+- **Heads by name**: a line of `names_edited.toml` can give a player the head (face, hair, skin) of
+  another player of his team: `face = <index>`. The names that come with the program swap Germany's
+  Lehmann and Kahn this way, who had each other's heads. **Updating:** your own `names_edited.toml`
+  stays as it is; to have the swap there, change the two lines of team 4 as
+  `names_edited.example.toml` shows.
+- **Auto's resolution fits strong graphics cards**: how far Auto may go on your card was estimated
+  too low for fast cards. Measured at night (the heaviest scene): an RTX 5070 Ti draws 8× in 6 ms a
+  frame, about 3.4 times as fast as an RTX 3060 (the RTX 50 cards are much faster at this game's
+  pixel work than games' benchmarks say). Now: RTX 5070 Ti, 5080, 5090 up to 8×, RTX 4090 and
+  5070 7×, RTX 3070 and 4070 5×; an RTX 3060 stays at 4×, an RTX 2060 at 3×, a Steam Deck at 2×.
+  Auto no longer stops at 4× on its own (on a 4K display it can take 5×, where the card has room).
+  **Updating:** settings made by 1.2 to 1.41 get the new limit once at the first start (the
+  launcher says so); everything else of yours stays.
+
+### Fixed
+
+- Test runs only (`--timeout`): ending a run during a goal's replay crashed (the replay's video was
+  finished twice at once). Not reachable when playing.
+
 ## 1.41 (1.4.1, hotfix)
 
 - **The game builds again**: in 1.4, building the game failed at the end on the player's PC

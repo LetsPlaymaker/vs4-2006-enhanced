@@ -18,7 +18,7 @@ inline void apply_preset_here(Preset preset, Settings* settings) { apply_preset(
 // The settings of a first start here: this PC's preset (machine_preset).
 inline void apply_first_start_preset(Settings* settings) {
   apply_preset_here(machine_preset(this_pc()), settings);
-  settings->adapted_to = this_pc().id;
+  settings->adapted_to = this_pc().mark;
 }
 
 // Checked at each start (the launcher's, and the game's without it): when

@@ -316,8 +316,9 @@ std::string settings_text(const Settings& s, const SettingsParts& parts) {
          "# it by itself when the graphics card does not keep up; set 0 to measure again.\n"
          "auto_resolution_limit = "
       << s.auto_resolution_limit
-      << "\n# The computer these settings were made for (its graphics card, or \"Steam Deck\"). On another\n"
-         "# one the game adapts them at start: the preset (Recommended, Steam Deck) and Auto's limit.\n"
+      << "\n# The computer these settings were made for (its graphics card and the estimate's revision,\n"
+         "# or \"Steam Deck\"). On another one the game adapts them at start: the preset (Recommended,\n"
+         "# Steam Deck) and Auto's limit.\n"
          "adapted_to = "
       << quoted(s.adapted_to) << "\nvsync = " << (s.vsync ? "true" : "false")
       << "\n"

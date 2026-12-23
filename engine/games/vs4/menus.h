@@ -30,7 +30,8 @@ class Image;
 namespace vs4_menus {
 
 // The spare memory this needs, after the shirts' and the teams'.
-inline constexpr gekko::u32 kSpareMemory = 1u << 20;
+// (Its last 0x20000 bytes the SCENARIOS' flags, menus.cpp kBigFlagsAt.)
+inline constexpr gekko::u32 kSpareMemory = (1u << 20) + 0x20000;
 // In it, 0x1000 bytes for the league's texts (league.h), guest address
 // (menus.cpp: ours begin after the game's 24 MiB, the shirts' 8 and the
 // teams' 1; the pictures take up to 0x61000).
@@ -39,7 +40,11 @@ inline constexpr gekko::u32 kLeagueText = 0x80000000u + 0x01800000u + (8u << 20)
 // game's own so that a complete squad's every player has his face.
 inline constexpr gekko::u32 kFaceMemory = 3u << 20;
 inline constexpr gekko::u32 kFaceHeaps = 0x80000000u + 0x01800000u + (8u << 20) + (1u << 20) + kSpareMemory;
-// After them, 0x800 bytes for the stadiums' names and capacities from the
+// After them, kRandomMemory bytes for RANDOM SELECTION's screens' texts
+// (random_menu.h; Game::spare_memory counts them).
+inline constexpr gekko::u32 kRandomMemory = 0x8000;
+inline constexpr gekko::u32 kRandomText = kFaceHeaps + kFaceMemory;
+// After the league's, 0x800 bytes for the stadiums' names and capacities from the
 // names file (names.h).
 inline constexpr gekko::u32 kStadiumText = kLeagueText + 0x1000;
 // After them, 0x400 bytes for the SEGA CUP's list (league.h).
@@ -66,6 +71,8 @@ void before_update(::ppc::Context& ctx, gekko::u8* base);
 // A line of text is drawn (fn_800882F8): true if it is in the top row of a
 // screen made nicer (it is then drawn yellow).
 bool heading(const gekko::u8* base);
+// The whole picture black (queued with the 2D pictures).
+void cover(::ppc::Context& ctx, gekko::u8* base, int opacity);  // 1-7
 // The arcade's bracket (screen 24, fn_8017D3A4 has drawn it): the new
 // teams' flags over the game's (it has none for them: Latvia's showed).
 void bracket_flags(::ppc::Context& ctx, gekko::u8* base);

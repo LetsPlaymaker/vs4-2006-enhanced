@@ -27,6 +27,9 @@
 #include "menus.h"
 #include "music.h"
 #include "names.h"
+#include "random_menu.h"
+#include "scenario.h"
+#include "random_selection.h"
 #include "shirts.h"
 #include "teams.h"
 #include "titles.h"
@@ -499,7 +502,9 @@ PPC_FUNC(fn_8016A688) {
 // move left by kBannerShift: the number where the position was, the line
 // in line with the country.
 constexpr double kBannerNumberX[2] = {481.0, 53.0}, kBannerNameX[2] = {496.0, 68.0}, kBannerShift = 26.0;
+extern bool g_walk_on_rows_hidden;  // below
 PPC_FUNC(fn_8008A688) {
+  if (g_walk_on_rows_hidden && ctx.lr == 0x80174808u) return;  // the walk-on's teams' names, while a superstar is shown
   if (const gekko::u32 from = static_cast<gekko::u32>(ctx.lr); from > 0x801677B8u && from <= 0x80167A74u) {
     const double x = ctx.fpr[1].d0();
     if (x == kBannerNumberX[0] || x == kBannerNumberX[1] || x == kBannerNameX[0] || x == kBannerNameX[1])
@@ -556,7 +561,11 @@ PPC_FUNC(fn_800DDD38) {
   base[kStatsMinutes + 0x20 * side + 0x10 * half + before] = static_cast<gekko::u8>(std::min(minute, 255));
 }
 
+// A walk-on's list rows left out while a superstar is shown (fn_80174304's
+// numbers 80174554, names 80174584, positions 80174598; below).
+bool g_walk_on_rows_hidden = false;
 PPC_FUNC(fn_80166E70) {
+  if (g_walk_on_rows_hidden && static_cast<gekko::u32>(ctx.lr) == 0x80174558u) return;
   if (static_cast<gekko::u32>(ctx.lr) == kStatsNumber && football_clock()) {
     const gekko::u32 side = static_cast<gekko::u32>(ctx.gpr[23]) & 1u, half = ctx.gpr[20] ? 1u : 0u;
     const gekko::u32 goal = static_cast<gekko::u32>(ctx.gpr[22]) & 0xFu;
@@ -564,6 +573,11 @@ PPC_FUNC(fn_80166E70) {
       ctx.gpr[3] = minute;
   }
   __imp__fn_80166E70(ctx, base);
+}
+
+PPC_FUNC(fn_80173E34) {
+  if (g_walk_on_rows_hidden && static_cast<gekko::u32>(ctx.lr) == 0x8017459Cu) return;
+  __imp__fn_80173E34(ctx, base);
 }
 
 bool power_gauge_hidden(gekko::u32 from);  // below
@@ -652,7 +666,12 @@ void apply_draws(gekko::u8* base) {
                                                                          : g_draws.load(std::memory_order_relaxed);
   const gekko::u32 mode = ppc::load_be<gekko::u32>(base + kMode);
   gekko::u8* bytes = base + settings + kDrawSettings;
-  if (draws != 0 && ppc::load_be<gekko::u32>(base + kPlayState) != kNoPlayState && mode != kTitleMode &&
+  if (vs4_scenario::no_draw_rules() && ppc::load_be<gekko::u32>(base + kPlayState) != kNoPlayState) {
+    // SCENARIO: a draw stays a draw (not cleared): no golden goal, no shoot-out.
+    for (gekko::u32 kind = 0; kind < 2; ++kind) bytes[kind] = 0, bytes[2 + kind] = 0;
+    g_draws_put = true;
+    g_extra_time = false;
+  } else if (draws != 0 && ppc::load_be<gekko::u32>(base + kPlayState) != kNoPlayState && mode != kTitleMode &&
       (mode != kGhostLeague || vs4_league::exhibition() || vs4_league::tournament())) {
     for (gekko::u32 kind = 0; kind < 2; ++kind) {
       const gekko::u32 time_set = std::min<gekko::u32>(base[settings + 8 + kind], kMatchTimeCount - 1);
@@ -839,6 +858,15 @@ void league_skip(::ppc::Context& ctx, gekko::u8* base) {
     for (int i = 0; i < n; ++i)
       if (const gekko::u32 name = vs4_teams::name_call(base, teams[i])) call(name, kChampionCallAt + kChampionCallGap * static_cast<gekko::u32>(i));
   }
+  // SCENARIO's screens (scenario.h): the table instead of the team choice,
+  // the league's first screen for a new run.
+  if (const gekko::u32 screen = vs4_scenario::screen_due(base)) {
+    const ::ppc::Context saved = ctx;
+    ctx.gpr[3] = screen;
+    fn_80051CD0(ctx, base);
+    ctx = saved;
+    std::fprintf(stderr, "[vs4] scenario: screen %u asked for\n", screen);
+  }
   const vs4_league::Skip skip = vs4_league::com_button(base);
   if (skip == vs4_league::Skip::none) return;
   if (skip == vs4_league::Skip::leave) {
@@ -952,6 +980,24 @@ PPC_HOOK(Vs4TableEndText) { ctx.gpr[3] = table_end_text(ctx, base, static_cast<g
 // The tournament's table is its bracket (league.h): the line below as the
 // table's, then the bracket's cells in place of the table's.
 PPC_FUNC(fn_80161620) {
+  // RANDOM SELECTION's screens there (random_menu.h): their cells.
+  std::vector<vs4_random_menu::Cell> random_cells;
+  if (vs4_random_menu::layout(base, &random_cells, nullptr, nullptr)) {
+    const ::ppc::Context saved = ctx;
+    for (const vs4_random_menu::Cell& c : random_cells) {
+      ctx.gpr[3] = static_cast<gekko::u32>(c.x);
+      ctx.gpr[4] = static_cast<gekko::u32>(c.y);
+      ctx.gpr[5] = c.text;
+      ctx.gpr[6] = c.lit ? 1 : 0;
+      ctx.gpr[7] = c.frame ? 1 : 0;
+      ctx.gpr[8] = static_cast<gekko::u32>(c.w);
+      ctx.gpr[9] = static_cast<gekko::u32>(c.h);
+      ctx.lr = 0;
+      fn_80189D78(ctx, base);
+    }
+    ctx = saved;
+    return;
+  }
   // The exhibition's (and PENALTIES') table of its one match is passed at
   // once (league.cpp): not drawn for the frames it is up.
   if (vs4_league::exhibition()) return;
@@ -1018,8 +1064,9 @@ bool in_replay_display(const ::ppc::Context& ctx) { return ctx.lr > kReplayDispl
 // power gauge over a name (fn_801058C4 from fn_8016BEC4).
 std::atomic<int> g_hud{63};
 void vs4_set_hud(gekko::u8*, int shown) { g_hud.store(shown, std::memory_order_relaxed); }
-bool hud_hidden(int part) { return (g_hud.load(std::memory_order_relaxed) & part) == 0; }
 constexpr int kHudNames = 1, kHudTactics = 2, kHudRadar = 4, kHudScoreboard = 8, kHudMarkers = 16, kHudGauge = 32;
+bool star_showing();  // a RANDOM SELECTION superstar shown: his close-up without the scoreboard (round 18)
+bool hud_hidden(int part) { return (g_hud.load(std::memory_order_relaxed) & part) == 0 || (part == kHudScoreboard && star_showing()); }
 constexpr gekko::u32 kPlayDisplay = 0x8016FDC4, kPlayDisplayEnd = 0x801704DC;
 // A node of the match display's layout by its animation: the part it is
 // of (0: none of them). Left out as it is drawn (fn_80237420).
@@ -1098,14 +1145,74 @@ PPC_FUNC(fn_8016D688) {
   lower_panels_off(ctx, base);
 }
 
+// Those panels as they were before a superstar's show switched them off (the
+// match display's set-up, fn_80173A94, starts some once: 0x34, 0x35 - the
+// tactics' and the name's backgrounds - so they stayed off after it). An
+// animation of a layout (the layouts at r13+0x46C, 0x40 each, the match
+// display's number at 0x8042D388 + 4 * 0xC + 1; its animations at +8, 0x80
+// each, +0xC of them) runs while its +8 is set, its sequence at +6; started
+// again as fn_8011BE20 starts it (r5 that sequence, r6 4: as given).
+constexpr gekko::u32 kPanelScene = kR13 + 0x46C, kPanelLayouts = 0x8042D388u;
+constexpr gekko::u32 kLowerPanels[] = {0x17u, 0x18u, 0x19u, 0x1Au, 0x1Bu, 0x26u, 0x27u, 0x28u, 0x29u, 0x2Au, 0x2Bu,
+                                       0x2Cu, 0x2Du, 0x2Eu, 0x2Fu, 0x34u, 0x35u, 0x36u, 0x37u, 0x38u, 0x39u};
+struct PanelBefore {
+  bool on = false;
+  gekko::u8 sequence = 0;
+};
+PanelBefore g_panels_before[std::size(kLowerPanels)];
+bool g_panels_kept = false;
+
+gekko::u32 panel_animation(const gekko::u8* base, gekko::u32 animation) {
+  const gekko::u32 layouts = ppc::load_be<gekko::u32>(base + kPanelScene);
+  if (!layouts) return 0;
+  const gekko::u32 layout = layouts + 0x40u * base[kPanelLayouts + 4 * 0xC + 1];
+  const gekko::u32 animations = ppc::load_be<gekko::u32>(base + layout + 8);
+  if (!animations || animation >= ppc::load_be<gekko::u32>(base + layout + 0xC)) return 0;
+  return animations + 0x80u * animation;
+}
+
+void keep_lower_panels(const gekko::u8* base) {
+  if (g_panels_kept) return;
+  g_panels_kept = true;
+  for (std::size_t i = 0; i < std::size(kLowerPanels); ++i) {
+    const gekko::u32 a = panel_animation(base, kLowerPanels[i]);
+    g_panels_before[i] = {a && ppc::load_be<gekko::u32>(base + a + 8) != 0, a ? base[a + 6] : gekko::u8{0}};
+  }
+}
+
+void lower_panels_back(::ppc::Context& ctx, gekko::u8* base) {
+  if (!g_panels_kept) return;
+  g_panels_kept = false;
+  const ::ppc::Context saved = ctx;
+  for (std::size_t i = 0; i < std::size(kLowerPanels); ++i) {
+    const gekko::u32 a = panel_animation(base, kLowerPanels[i]);
+    if (!g_panels_before[i].on || !a || ppc::load_be<gekko::u32>(base + a + 8)) continue;
+    ctx.lr = 0, ctx.gpr[3] = 4, ctx.gpr[4] = kLowerPanels[i], ctx.gpr[5] = g_panels_before[i].sequence, ctx.gpr[6] = 4;
+    fn_8011BE20(ctx, base);
+  }
+  ctx = saved;
+}
+
 // After a goal (PMD_Goal, 13), while the players celebrate, the match display
 // (fn_801704DC: the scoreboard, then from 801707C8 the lower part,
 // fn_8016FDC4: tactics, names, radar) shows only the scoreboard, as a replay
 // does: the lower part is left out and its panels switched off.
+// RANDOM SELECTION's superstars at the kick-off (below) the same: their
+// lines instead.
 constexpr gekko::u32 kGoal = 13;
+bool star_show_on(const gekko::u8* base);
+void star_show_lines(::ppc::Context& ctx, gekko::u8* base);
 PPC_FUNC(fn_8016FDC4) {
+  if (ctx.lr == 0x801707CCu)
+    if (const int cover = vs4_scenario::cover_due(base)) vs4_menus::cover(ctx, base, cover);
   if (ctx.lr == 0x801707CCu && ppc::load_be<gekko::u32>(base + kPlayState) == kGoal) {
     lower_panels_off(ctx, base);
+    return;
+  }
+  if (ctx.lr == 0x801707CCu && star_show_on(base)) {
+    keep_lower_panels(base);
+    lower_panels_off(ctx, base);
+    star_show_lines(ctx, base);
     return;
   }
   __imp__fn_8016FDC4(ctx, base);
@@ -1435,9 +1542,13 @@ bool set_piece_held(const gekko::u8* base) {
 // the bracket's screen (24) is up: its heap is free after it.
 constexpr gekko::u32 kVersusShown = 2, kBracketScreen = 24;
 bool g_versus_waits = false;
+bool scenario_intro(::ppc::Context& ctx, gekko::u8* base);  // below (SCENARIOS' opening)
 
 PPC_FUNC(fn_80075EE4) {
   vs4_league::before_match_frame(base);
+  vs4_scenario::match_frame(ctx, base);
+  scenario_intro(ctx, base);
+  if (const int cover = vs4_scenario::cover_due(base)) vs4_menus::cover(ctx, base, cover);  // (the first frame's too: no display drawn yet)
   {
     const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
     const gekko::u32 request = ppc::load_be<gekko::u32>(base + kPlayRequest);
@@ -2380,6 +2491,20 @@ PPC_FUNC(fn_8006AE20) {
   if (const gekko::u32 table = ppc::load_be<gekko::u32>(base + 0x80683F60u)) vs4_names::on_table_loaded(base, table);
 }
 
+// RANDOM SELECTION (random_selection.h): a side's team copied into the
+// match's squads (fn_800523D8 side r3, team r4; fn_80192178 for a line-up
+// made anew, whose copy fn_8018ACF0 is the first to read) gets the side's
+// drawn squad instead.
+PPC_FUNC(fn_800523D8) {
+  const int side = static_cast<gekko::s8>(ctx.gpr[3]);
+  __imp__fn_800523D8(ctx, base);
+  vs4_random_selection::after_copy(base, side);
+}
+PPC_FUNC(fn_8018ACF0) {
+  if (static_cast<gekko::u32>(ctx.lr) == 0x801921E8u) vs4_random_selection::after_copy(base, static_cast<gekko::s8>(ctx.gpr[3]));
+  __imp__fn_8018ACF0(ctx, base);
+}
+
 // The coin display, drawn every frame (and the first thing to show credits):
 // free play is put in place before it (see apply_free_play).
 PPC_FUNC(fn_8002FD1C) {
@@ -2490,6 +2615,7 @@ PPC_FUNC(fn_80189A3C) {
 // The box beside it (fn_801BB344, "Normal COM, level %d." from 801BB628, r29
 // the chooser): for RANDOM its own line.
 PPC_FUNC(fn_80088260) {
+  if (g_walk_on_rows_hidden && ctx.lr == 0x80174828u) return;  // (the same: its text)
   if (static_cast<gekko::u32>(ctx.lr) == 0x801BB62Cu &&
       ppc::load_be<gekko::u32>(base + static_cast<gekko::u32>(ctx.gpr[29]) + 0x14AC) == 6) {
     static constexpr char kLine[] = "Random COM level,\nnew for each match.\n";
@@ -2665,10 +2791,13 @@ PPC_FUNC(fn_8017BFE0) {
 
 // The bracket's update (screen 24, fn_80054AE0) goes on at a button
 // (fn_80077288 from 80054AEC): not while the SEGA CUP's list is open.
+bool circle_skipped(gekko::u8* base);  // below, RANDOM SELECTION's circle
 PPC_FUNC(fn_80077288) {
   const bool list = static_cast<gekko::u32>(ctx.lr) == 0x80054AF0u && vs4_league::sega_list_shown();
+  const bool circle = static_cast<gekko::u32>(ctx.lr) == 0x800750B0u || static_cast<gekko::u32>(ctx.lr) == 0x80074A10u;
   __imp__fn_80077288(ctx, base);
   if (list) ctx.gpr[3] = 0;
+  if (circle && static_cast<gekko::s8>(ctx.gpr[3]) && circle_skipped(base)) ctx.gpr[3] = 0;
 }
 
 // Changing players before the kick-off: while the teams line up on the
@@ -3055,6 +3184,10 @@ PPC_FUNC(fn_80191C8C) {
 // forwards, the eighth for defenders) and a goalkeeper's 3 (the first three
 // nibbles at +0x2B; 7-9 for keepers, 1-2 for the others). The overall is
 // their mean times 11 (10-99): Ronaldinho 85, Zidane 82, Buffon 99.
+// v1.5: the overall of the position the row plays (its place's code, +0x10:
+// 0 the keeper, a formation's place, else the bench: his own position),
+// each position weighing its own values more (random_squads.h
+// position_overall): Buffon in goal 99, in the attack 38.
 // Its y: the row's less 6 (centred on it). Dimmed as the row's number is
 // (r6 set: the game's colour at r2-0x1E10; a side not choosing, one who may
 // not play), else white.
@@ -3072,9 +3205,12 @@ double g_row_x = 0.0;  // the row's side's x (fn_801967D8 r4)
 // its width measured in its lettering (fn_80087B34 r3 0, r4 the text: f1),
 // for the cards after it (fn_801058C4 above). -1: none known.
 double g_name_end = -1.0;
+bool star_name(::ppc::Context& ctx, gekko::u8* base);  // below, the walk-on's superstar
 PPC_FUNC(fn_80167510) {
   const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  if (g_walk_on_rows_hidden && from == 0x80174588u) return;
   const ::ppc::Context entry = ctx;
+  if (star_name(ctx, base)) return;
   __imp__fn_80167510(ctx, base);
   if (from != 0x80192040u && from != 0x80192054u) return;
   g_name_end = -1.0;
@@ -3097,23 +3233,35 @@ PPC_FUNC(fn_80167510) {
   fn_80087B34(measure, base);
   g_name_end = static_cast<gekko::s16>(entry.gpr[4]) + measure.fpr[1].d0();
 }
-int player_overall(const gekko::u8* base, gekko::u32 record) {
-  if (record < 0x80000000u || record >= 0x81800000u - 0x4C) return -1;
-  const bool keeper = (base[record + 0x17] & 3) == 0;
-  int sum = 0, count = 0;
-  const gekko::u32 from = keeper ? 0x2B : 0x23;
-  const int nibbles = keeper ? 3 : 16;
-  for (int i = 0; i < nibbles; ++i, ++count) {
-    const gekko::u8 b = base[record + from + static_cast<gekko::u32>(i / 2)];
-    sum += i % 2 ? (b & 0xF) : (b >> 4);
+int code_spot(const gekko::u8* base, int code);  // below, with the formations
+// The line a squad place plays (0 GK, 1 DF, 2 MF, 3 FW; -1: the bench or
+// none, his own): its code's row (0 the front: FW; 1-3 MF; 4-6 DF).
+int place_line(const gekko::u8* base, gekko::u32 place) {
+  static int spots[64];
+  static bool made = false;
+  const int code = base[place + 0x10];
+  if (code == 0) return 0;
+  if (code >= 64) return -1;
+  if (!made) {
+    for (int c = 0; c < 64; ++c) spots[c] = code_spot(base, c);
+    made = true;
   }
-  return std::clamp(static_cast<int>(std::lround(11.0 * sum / count)), 10, 99);
+  const int spot = spots[code];
+  if (spot == 0xFF) return -1;
+  const int row = spot / 8;
+  return row == 0 ? 3 : row <= 3 ? 2 : 1;
+}
+int row_overall(const gekko::u8* base, gekko::u32 place) {
+  const gekko::u32 record = ppc::load_be<gekko::u32>(base + place + 8);
+  if (record < 0x80000000u || record >= 0x81800000u - 0x4C) return -1;
+  const int line = place_line(base, place);
+  return vs4_random_selection::overall_at(base + record, line >= 0 ? line : (base[record + 0x17] & 3));
 }
 PPC_FUNC(fn_801967D8) {
   const ::ppc::Context entry = ctx;
   const gekko::u32 place = static_cast<gekko::u32>(entry.gpr[3]);
   const bool known = place >= 0x80000000u && place < 0x81800000u;
-  const int overall = known ? player_overall(base, ppc::load_be<gekko::u32>(base + place + 8)) : -1;
+  const int overall = known ? row_overall(base, place) : -1;
   g_overall_row = overall >= 0;
   g_row_x = static_cast<gekko::s16>(entry.gpr[4]);
   __imp__fn_801967D8(ctx, base);
@@ -3178,8 +3326,10 @@ constexpr gekko::u32 kArcadeLineUp = 25, kVersusLineUp = 34, kLeagueLineUp = 42;
 constexpr gekko::u32 kLineUpNote = 0x80263988, kLineUpNoteRoom = 0x5E;  // "UNDER SUSPENSION. ..."
 constexpr gekko::u32 kSigningIn[2] = {0x80263968, 0x80263948}, kSigningInRoom = 0x1E;  // "P1 IS SIGNING IN. ..."
 
+// (Not in RANDOM SELECTION: its squads stay unseen until the walk-on's
+// superstar shows, v1.5 round 18; nor CHANGE PLAYERS on Start in its walk-on.) Nor in SCENARIO (fixed teams).
 bool pre_match_line_up(const gekko::u8* base) {
-  return !line_up_on_start() && !vs4_league::penalties() && (human(base, 0) || human(base, 1));
+  return !line_up_on_start() && !vs4_league::penalties() && !vs4_random_menu::on() && !vs4_scenario::on() && (human(base, 0) || human(base, 1));
 }
 
 bool pre_line_up_on(const gekko::u8* base) {
@@ -3448,7 +3598,9 @@ int code_spot(const gekko::u8* base, int code) {
 void fit_starters(gekko::u8* base, int side, bool always) {
   const gekko::u32 record = side_record(base, side);
   if (!record || base[record + kRecordShape] >= kShapes || base[record + kRecordDefence] >= kFormations / kShapes) return;
-  const gekko::u32 shape = base[record + kRecordShape], defence = base[record + kRecordDefence];
+  gekko::u32 shape = base[record + kRecordShape], defence = base[record + kRecordDefence];
+  // A drawn side's own (two sides in one kit share the record).
+  if (gekko::u8 s = 0, d = 0; vs4_random_selection::side_formation(side, &s, &d)) shape = s, defence = d;
   std::vector<std::pair<int, gekko::u32>> starters;  // (spot, info)
   std::vector<std::pair<int, int>> places;           // (spot, code)
   for (int x = 0; x < kRows; ++x)
@@ -3509,6 +3661,36 @@ void show_formations(gekko::u8* base, int side, gekko::u32 record) {
     ppc::store_be<gekko::u32>(base + tactics + kTacticSize * t + 4, tactic);
     if (tactic < kFormations) base[formations + 1 + t] = static_cast<gekko::u8>(tactic % kShapes), base[formations + 5 + t] = static_cast<gekko::u8>(tactic / kShapes);
   }
+  vs4_random_selection::side_formations(base);  // a drawn side's own (two in one kit)
+}
+
+// The match's set-up of both sides' formations and tactics from their
+// records (fn_800E73E0): a drawn side's own after it (random_selection.h).
+// Two drawn sides in one kit share its record (v1.5 way A): whatever asks a
+// side's team (fn_800609C8, side r3: the match's set-up of the sides'
+// formations, fn_800E73E0, fn_800E42C0, each side in turn; the screens and
+// the match's display, each side's before its formation) finds that side's
+// own formation in the record then (random_selection.h side_formation).
+// The record is the kit's team's again as the squads are given up.
+PPC_FUNC(fn_800609C8) {
+  const int side = static_cast<gekko::s8>(ctx.gpr[3]);
+  __imp__fn_800609C8(ctx, base);
+  if (side < 0 || side > 1 || !vs4_random_selection::active(side)) return;
+  gekko::u8 shape = 0, defence = 0;
+  if (!vs4_random_selection::side_formation(side, &shape, &defence)) return;
+  if (const gekko::u32 record = side_record(base, side)) base[record + kRecordShape] = shape, base[record + kRecordDefence] = defence;
+}
+
+// The match-ups read a side's first formation's name as they are set up
+// (fn_80170928, from r13-0x568): a drawn side's own there too.
+PPC_FUNC(fn_80170928) {
+  vs4_random_selection::side_formations(base);
+  __imp__fn_80170928(ctx, base);
+}
+
+PPC_FUNC(fn_800E73E0) {
+  __imp__fn_800E73E0(ctx, base);
+  vs4_random_selection::side_formations(base);
 }
 
 // A team's line-up kept for its next match: as a person's side's line-up
@@ -3529,7 +3711,8 @@ int side_team(const gekko::u8* base, int side) {
 
 void keep_team_line_up(const gekko::u8* base, int side) {
   const gekko::u32 record = side_record(base, side);
-  if (!human(base, side) || !record) return;
+  // A RANDOM SELECTION's drawn squad is not its kit's team's (random_selection.h).
+  if (!human(base, side) || !record || vs4_random_selection::active(side)) return;
   TeamLineUp& line_up = g_team_line_ups[side_team(base, side)];
   std::memcpy(line_up.formation, base + record + kRecordShape, sizeof line_up.formation);
   line_up.starters = side_starters(base, side);
@@ -3539,7 +3722,7 @@ void give_team_line_ups(ppc::Context& ctx, gekko::u8* base) {
   for (int side = 0; side < 2; ++side) {
     const gekko::u32 record = side_record(base, side);
     const auto kept = g_team_line_ups.find(side_team(base, side));
-    if (!human(base, side) || !record || kept == g_team_line_ups.end()) continue;
+    if (!human(base, side) || !record || kept == g_team_line_ups.end() || vs4_random_selection::active(side)) continue;
     const TeamLineUp& line_up = kept->second;
     if (std::memcmp(base + record + kRecordShape, line_up.formation, sizeof line_up.formation) != 0) {
       FormationKeep& keep = g_formation_keep[side];
@@ -3566,6 +3749,8 @@ bool change_formation(gekko::u8* base, int side) {
   if (!(lever & (kLeverLeft | kLeverRight))) return false;
   const gekko::u32 record = side_record(base, side);
   if (!record || base[record + kRecordShape] >= kShapes || base[record + kRecordDefence] >= kFormations / kShapes) return false;
+  // A drawn side's own (the record may have the other side's: one kit).
+  if (gekko::u8 s = 0, d = 0; vs4_random_selection::side_formation(side, &s, &d)) base[record + kRecordShape] = s, base[record + kRecordDefence] = d;
   FormationKeep& keep = g_formation_keep[side];
   if (!keep.record && g_formation_keep[side ^ 1].record != record) {
     keep.record = record;
@@ -3586,6 +3771,7 @@ bool change_formation(gekko::u8* base, int side) {
   const gekko::u32 first = list[(lever & kLeverRight) ? (at + 1) % n : (at + n - 1) % n];
   base[record + kRecordShape] = static_cast<gekko::u8>(first % kShapes);
   base[record + kRecordDefence] = static_cast<gekko::u8>(first / kShapes);
+  vs4_random_selection::set_side_formation(side, base[record + kRecordShape], base[record + kRecordDefence]);
   for (gekko::u32 t = 0; t < kTactics; ++t) {
     const gekko::u8 tactic = team.bytes[kTacticsAt + t];
     base[record + kRecordTactics + t] = (tactic == first && first != team_first) ? static_cast<gekko::u8>(team_first) : tactic;
@@ -5093,6 +5279,7 @@ PPC_FUNC(fn_800E42C0) {
   const bool match = from == kMatchTakesFormation[0] || from == kMatchTakesFormation[1];
   if (match) fit_changed_sides(base);
   __imp__fn_800E42C0(ctx, base);
+  vs4_random_selection::side_formations(base);  // a drawn side's own (two in one kit)
 }
 // (fn_8006C7A0: below, with the kick-off's places.)
 
@@ -5890,7 +6077,7 @@ void lineup_frame(gekko::u8* base) {
     ppc::store_be<gekko::u32>(base + kPreLineUpNext, 0);
     g_line_up_starters[0].reset(), g_line_up_starters[1].reset();
   }
-  if (lineup == kLineupNone && walk_on(base) && !vs4_league::penalties() && line_up_on_start()) {
+  if (lineup == kLineupNone && walk_on(base) && !vs4_league::penalties() && line_up_on_start() && !vs4_random_menu::on() && !vs4_scenario::on()) {
     for (int player = 0; player < 2; ++player)
       if (human(base, player) && (pressed(base, player) & kStart)) {
         lineup = static_cast<gekko::u32>(player) + 1;
@@ -6456,13 +6643,878 @@ void hint_line(::ppc::Context& ctx, gekko::u8* base, const char* text, double y,
   ctx = saved;
 }
 
+// RANDOM SELECTION's superstars (v1.5). The star of a drawn side: of its
+// ten field starters the best by the overall at his place (never the
+// keeper); one with his own face among the best three is taken first
+// (kOriginalFaces, the names as the records have them).
+// In the walk-on's circle each drawn side's list (fn_80174304: eleven rows,
+// each name by fn_80167510 from 80174584, r3 the record) shows its star as
+// "???". At the first kick-off after it, before the whistle, each star is
+// shown in the goal's close-up (the camera's kind 9, fn_80023770; its
+// player the match's +0x8C, an index into the 22 on the pitch at r13-0x998,
+// 0-10 the first side, each his squad place at +0x1630), the first side's
+// first, the kick-off's timer (r13-0xCD4) held meanwhile. Over it, where
+// the match's lower display is (left out, as after a goal), big SUPERSTAR,
+// his name - "???" first, then written over letter by letter - and his
+// position and overall. A person's pass or shot shows the name at once;
+// another goes on to the next.
+constexpr gekko::u32 kStarNameFrom = 0x80174588u;
+constexpr gekko::u32 kStateTimer = kR13 - 0xCD4, kScorer = 0x8C, kPlayerPlace = 0x1630;
+constexpr gekko::u32 kMatchBlock = kR13 - 0xE38, kTheBall = kR13 - 0xED8;
+// "???" a third of a second, then the whole name within kStarSpell (its
+// letters' pace from its length): written before the close-up's camera
+// can come round to his back, its name on the shirt (v1.5 round 16).
+// Held a second longer since round 18 (160 -> 220 frames); round 18's
+// second look: "???" half a second, the name within another half.
+constexpr int kStarHidden = 30, kStarSpell = 30, kStarHold = 220, kStarAfterSkip = 50;  // frames
+// Of `letters`, those shown `f` frames into the close-up.
+int star_letters(int f, int letters) {
+  if (f < kStarHidden) return 0;
+  return std::min(letters, (f - kStarHidden) * letters / kStarSpell + 1);
+}
+// The user's list (Spielerliste_Originalgesichter.txt, v1.5 round 20): team
+// and place in the game's table of players (0x80683F60, 33 records of 0x4C
+// a team). A drawn record is known by its name as the table has it now (the
+// game's or Edited data's, whichever the draw took).
+constexpr std::pair<int, int> kOriginalFaces[] = {
+    {1, 0},  {1, 8},  {1, 9},   // Buffon, Totti, Vieri
+    {2, 4},  {2, 10},           // Roberto Carlos, Adriano
+    {4, 11},                    // Kahn
+    {5, 9},  {5, 10},           // Rooney, Owen
+    {7, 5},  {7, 8},  {7, 9},   // Vieira, Zidane, Henry
+    {10, 7},                    // Figo
+    {13, 9},                    // Larsson
+    {26, 7},                    // Recoba
+};
+constexpr gekko::u32 kPlayerTableAt = 0x80683F60, kTableRecord = 0x4C, kTableTeam = 33 * kTableRecord;
+struct Star {
+  gekko::u32 record = 0, info = 0;
+  bool revealed = false;  // shown in his close-up: his name in the lists from then on
+};
+Star g_stars[2];
+gekko::u32 g_stars_frame = 0;  // the walk-on's frame they were last looked at
+bool g_show_pending = false;   // chosen in a walk-on, not shown yet
+// The walk-on's circle (below) in RANDOM SELECTION: -1 not ours, 0 the
+// first team shown, 1 its star's close-up shown (the second team's turn),
+// 2 both shown.
+int g_circle_stage = -1;
+gekko::u32 g_circle_calls[2] = {};  // held back: "versus" and the second team's name
+struct Show {
+  int side = -1;  // the star shown, -1 none
+  gekko::u32 start = 0, timer = 0, revealed_at = 0;
+  bool revealed = false;
+  bool single = false;  // this star alone (the walk-on's), else the next after him
+  gekko::u32 state = 3; // the match's state it runs in (the kick-off's, or a walk-on's)
+};
+// In a walk-on the camera (r13-0xEC8: 0x8046B354, to the next data the game
+// knows, 0x8046C050) runs a script (its kind 7, fn_801202FC: +0x11B the
+// set, +0x11C the shot) over the teams' turns: kept as it was before a
+// close-up and put back after it, the script goes on where it was. At the
+// kick-off its own (kind 2, fn_80074280's) after.
+constexpr gekko::u32 kStarCamera = 0x8046B354u, kStarCameraSize = 0x8046C050u - kStarCamera;
+std::vector<gekko::u8> g_camera_kept;
+constexpr float kStarCameraSpot[3] = {1.37f, 1.0f, 3.8f}, kStarChest = 1.2f;
+// Never a still picture (round 18's second look, the user's): over the
+// show the camera goes slowly round him (kStarSweep, one way for the first
+// star, the other for the second), comes a little closer and higher, from
+// about the close-up's own spot (kStarCameraSpot) on; frame by frame, his
+// place as it is (it follows his celebration). Its view's height (+0x60, in
+// degrees) held at the close-up's first (the game's would zoom in to 13).
+constexpr float kStarSweep = 0.75f, kStarFar = 4.3f, kStarNear = 3.7f, kStarHigher = 0.4f, kStarView = 19.2f, kStarSwing = 0.6f;
+extern bool g_intro;  // below: SCENARIOS' opening
+// SCENARIOS' opening: its camera's path round the player shown, chosen as
+// he is shown (intro_camera_path): from his facing turned by g_intro_turn,
+// going round g_intro_way.
+float g_intro_turn = 0.0f;
+int g_intro_way = 1;
+// The camera's place at `frame` of a close-up (from him: x, height, z).
+void star_camera_offset(const gekko::u8* base, gekko::u32 player, int frame, int way, float out[3]) {
+  const float run = static_cast<float>(frame) / static_cast<float>(kStarHidden + kStarSpell + kStarHold), t = std::min(1.3f, run);
+  // After the first sweep (a long celebration, round 18) on round him and
+  // back, as fast where it turns into it: never still.
+  const float sweep = run <= 1.0f ? run : 1.0f + kStarSwing * std::sin((run - 1.0f) / kStarSwing);
+  // (SCENARIOS' opening: he is not turned - in a set piece's state, its
+  // update left out, his figure would stretch: in front of him as he faces,
+  // his heading +0x14, 0x10000 a turn, 0 facing +z.)
+  const float facing = g_intro ? static_cast<float>(ppc::load_be<gekko::u16>(base + player + 0x14)) * 6.2831853f / 65536.0f + g_intro_turn
+                               : std::atan2(kStarCameraSpot[0], kStarCameraSpot[2]);
+  if (g_intro) way = g_intro_way;
+  const float angle = facing + static_cast<float>(way) * kStarSweep * sweep;
+  const float distance = kStarFar + (kStarNear - kStarFar) * t;
+  out[0] = distance * std::sin(angle), out[1] = kStarCameraSpot[1] + kStarHigher * t, out[2] = distance * std::cos(angle);
+}
+void star_camera_spot(gekko::u8* base, gekko::u32 player, int frame = 0, int way = 1) {
+  const float x = load_float(base + player + 0x1C), z = load_float(base + player + 0x24);
+  float spot[3];
+  star_camera_offset(base, player, frame, way, spot);
+  // The camera's each frame (fn_800207F0) takes its eye, +4, from +0x154 to
+  // +0x174 (+0x10 a copy) and its look, +0x1C, from +0x160 to +0x180, and
+  // its view from how far: all of them ours (before it and after it).
+  for (gekko::u32 eye : {4u, 0x10u, 0x154u, 0x174u}) {
+    store_float(base + kStarCamera + eye, x + spot[0]);
+    store_float(base + kStarCamera + eye + 4, spot[1]);
+    store_float(base + kStarCamera + eye + 8, z + spot[2]);
+  }
+  for (gekko::u32 look : {0x1Cu, 0x160u, 0x180u}) {
+    store_float(base + kStarCamera + look, x);
+    store_float(base + kStarCamera + look + 4, kStarChest);
+    store_float(base + kStarCamera + look + 8, z);
+  }
+  store_float(base + kStarCamera + 0x60, kStarView);
+}
+Show g_show;
+
+// The star's celebration in his close-up: one of the game's own goal
+// celebrations (its scripts at 0x80421270, 0x10 bytes a step: who, the
+// motion, the step's kind; the scorer's alone, those standing - no dive,
+// slide or lying down, the close-up's camera is at his chest). Its motions
+// are asked for as the game's scripts ask (fn_800B25F8: player, motion,
+// 0x40000000, 1, 1.0, 1.0; started by fn_800B256C the next frame), the
+// first after kCelebrateAt frames, each next once the one before has played
+// to its end (its frame +0x100 at its length +0x108, the scripts' step kind
+// 0x0B: round 18, a dance was cut short by the next step and the show's
+// end); the show waits for the last (celebration_over), up to about 13 s
+// (2603: 735 frames). Its steps as the scripts have them, repeats too. Until
+// it starts he faces the camera (the goal's close-up, the camera's kind 9,
+// stands at +1.37/+3.8 of him in x/z whatever his heading, +0x14 and its
+// copy +0x142, 0 facing +z: atan2 of it 0x0E10); the kick-off's own
+// turning him is undone. As the show ends each star is put back as he was
+// (his place, heading, motion), for the kick-off.
+constexpr int kCelebrationSteps = 5;
+constexpr gekko::u16 kCelebrations[][kCelebrationSteps] = {
+    {2358},       {2357},       {2343}, {2604, 2607, 2607, 2607, 2607}, {2608},
+    {2603},       {2614},       {2605, 2602, 2602, 2602}, {2613}, {2340, 2341, 2341, 2342}, {2609, 2610, 2610, 2610, 2611},
+    {2335},       {2333},       {2355}, {2359}, {2302},
+    {2298},       {2297},       {2243}, {2323}, {2327},
+    {2326},       {2377, 2376}, {2246, 2245}, {2398},
+};
+constexpr int kCelebrationCount = static_cast<int>(std::size(kCelebrations));
+// (He starts once his name is whole: some celebrations turn him round, his
+// name on his back, round 18.) A step whose motion has not come in
+// kCelebrateLost frames ends it; the show ends kCelebrateAfter after it.
+constexpr int kCelebrateAt = kStarHidden + kStarSpell, kCelebrateLost = 20, kCelebrateAfter = 20, kStarLongest = 1000;  // frames
+constexpr gekko::u32 kMotionFrame = 0x100, kMotionLength = 0x108;  // a player's motion: its frame, its length (floats)
+constexpr gekko::u16 kFaceCamera = 0x0E10;
+// Standing at ease, arms down (round 19: the kick-off's ready stance, 7,
+// looked twisted in the close-up, its elbows out; 3 the same).
+constexpr gekko::u16 kStandMotion = 1;
+constexpr gekko::u32 kPlayerHeading = 0x14, kPlayerPlaceAt = 0x1C, kPlayerHeadingCopy = 0x142, kPlayerMotion = 0xF0;
+struct Celebrating {
+  gekko::u32 player = 0;  // 0 none
+  int celebration = 0;
+  gekko::u8 pose[0x14], copy[0x10];  // +0x14 to +0x27, +0x140 to +0x14F as he was
+  gekko::u16 motion = 0;
+  int step = 0;                            // the celebration's step going
+  gekko::u32 asked_at = 0, done_at = 0;    // show frames: its motion asked for, the last ended (0 not yet)
+};
+Celebrating g_celebrating[2];
+// SCENARIOS' opening (scenario.h): the same close-ups, a player of each
+// side, as the announcer calls the teams; no celebration, his country and
+// his name below him (scenario_intro).
+bool g_intro = false;
+constexpr gekko::u32 kIntroHold = 170;  // frames a close-up
+
+void ask_motion(::ppc::Context& ctx, gekko::u8* base, gekko::u32 player, gekko::u16 motion) {
+  const ::ppc::Context saved = ctx;
+  ctx.lr = 0, ctx.gpr[3] = player, ctx.gpr[4] = motion, ctx.gpr[5] = 0x40000000u, ctx.gpr[6] = 1;
+  ctx.fpr[1].fill(1.0);
+  ctx.fpr[2].fill(1.0);
+  fn_800B25F8(ctx, base);
+  ctx = saved;
+}
+
+// The same motion started at once, as fn_800B256C starts those asked for
+// (fn_800B2094: player, motion, 0x40000000, f1 1.0, f2 1.0, 1), not a frame
+// later: the close-up's first frame shows him in it.
+void start_motion_now(::ppc::Context& ctx, gekko::u8* base, gekko::u32 player, gekko::u16 motion) {
+  const ::ppc::Context saved = ctx;
+  ctx.lr = 0, ctx.gpr[3] = player, ctx.gpr[4] = motion, ctx.gpr[5] = 0x40000000u, ctx.gpr[6] = 1;
+  ctx.fpr[1].fill(1.0);
+  ctx.fpr[2].fill(1.0);
+  fn_800B2094(ctx, base);
+  ctx = saved;
+}
+
+// In a walk-on the camera comes from elsewhere (the teams' pictures): he
+// faces where it is (its eye, +4 and +0xC), never with his back to it.
+bool g_face_live_camera = false;
+constexpr gekko::u32 kWalkOnCamera = 0x8046B354u;  // r13-0xEC8's
+void face_camera(gekko::u8* base, gekko::u32 player) {
+  gekko::u16 heading = kFaceCamera;
+  if (g_face_live_camera) {
+    const float dx = load_float(base + kWalkOnCamera + 4) - load_float(base + player + 0x1C);
+    const float dz = load_float(base + kWalkOnCamera + 0xC) - load_float(base + player + 0x24);
+    if (dx != 0.0f || dz != 0.0f)
+      heading = static_cast<gekko::u16>(static_cast<int>(std::lround(std::atan2(dx, dz) * 65536.0 / (2.0 * 3.14159265358979))) & 0xFFFF);
+  }
+  ppc::store_be<gekko::u16>(base + player + kPlayerHeading, heading);
+  ppc::store_be<gekko::u16>(base + player + kPlayerHeadingCopy, heading);
+}
+
+void start_celebrating(gekko::u8* base, int side, gekko::u32 player) {
+  static std::mt19937 rng{std::random_device{}()};
+  Celebrating& c = g_celebrating[side];
+  c.player = player;
+  std::memcpy(c.pose, base + player + kPlayerHeading, sizeof c.pose);
+  std::memcpy(c.copy, base + player + 0x140, sizeof c.copy);
+  c.motion = ppc::load_be<gekko::u16>(base + player + kPlayerMotion);
+  // Never the one before (the other star's, shown just before).
+  static int last = -1;
+  do c.celebration = std::uniform_int_distribution<int>(0, kCelebrationCount - 1)(rng);
+  while (c.celebration == last);
+  last = c.celebration;
+  if (!g_intro) face_camera(base, player);
+  std::fprintf(stderr, "[vs4] superstar of side %d celebrates: motion %u\n", side, kCelebrations[c.celebration][0]);
+}
+
+// The close-ups show the star alone: every other figure on the pitch (the
+// 27 at r13-0x998: 22 players, the referees) is under the pitch meanwhile
+// (its height, +0x20 and its copy +0x148, -30 each frame after the
+// kick-off's own moves), its height put back as the show ends.
+constexpr gekko::u32 kFigures = 27, kPlayerHeight = 0x20, kPlayerHeightCopy = 0x148;
+struct Hidden {
+  gekko::u32 figure = 0, height = 0, height_copy = 0;
+};
+Hidden g_hidden[kFigures];
+
+void hide_others(gekko::u8* base, gekko::u32 star) {
+  const gekko::u32 figures = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  if (!figures) return;
+  const float under = -30.0f;
+  gekko::u32 word;
+  std::memcpy(&word, &under, sizeof word);
+  for (gekko::u32 i = 0; i < kFigures; ++i) {
+    const gekko::u32 figure = ppc::load_be<gekko::u32>(base + figures + 4 * i);
+    Hidden& h = g_hidden[i];
+    if (!figure || figure == star) continue;
+    if (!h.figure) {  // its height as it was (the first star's: as he is hidden for the second)
+      h.figure = figure;
+      h.height = ppc::load_be<gekko::u32>(base + figure + kPlayerHeight);
+      h.height_copy = ppc::load_be<gekko::u32>(base + figure + kPlayerHeightCopy);
+    }
+    ppc::store_be<gekko::u32>(base + figure + kPlayerHeight, word);
+    ppc::store_be<gekko::u32>(base + figure + kPlayerHeightCopy, word);
+  }
+}
+
+void show_others(gekko::u8* base) {
+  for (Hidden& h : g_hidden) {
+    if (!h.figure) continue;
+    ppc::store_be<gekko::u32>(base + h.figure + kPlayerHeight, h.height);
+    ppc::store_be<gekko::u32>(base + h.figure + kPlayerHeightCopy, h.height_copy);
+    h = Hidden{};
+  }
+}
+
+// Each frame of a star's close-up.
+void celebrate_step(::ppc::Context& ctx, gekko::u8* base, int side, gekko::u32 frame) {
+  Celebrating& c = g_celebrating[side];
+  if (!c.player) return;
+  if (!g_intro) hide_others(base, c.player);  // (SCENARIOS: in the set piece, all of them as they stand)
+  if (g_intro) return;  // as he stands
+  if (frame < static_cast<gekko::u32>(kCelebrateAt)) {
+    face_camera(base, c.player);
+    return;
+  }
+  if (c.done_at) return;
+  const gekko::u16* steps = kCelebrations[c.celebration];
+  if (frame == static_cast<gekko::u32>(kCelebrateAt)) {
+    c.step = 0, c.asked_at = frame;
+    ask_motion(ctx, base, c.player, steps[0]);
+    return;
+  }
+  // The step's motion going (it starts the frame after it is asked for: a
+  // repeat's own end not taken for the new one's): the next when it has
+  // played to its end, as the scripts' 0x0B steps.
+  if (frame <= c.asked_at + 2) return;
+  const bool playing = ppc::load_be<gekko::u16>(base + c.player + kPlayerMotion) == steps[c.step];
+  const bool ended = playing && load_float(base + c.player + kMotionFrame) >= load_float(base + c.player + kMotionLength);
+  const bool lost = !playing && frame - c.asked_at > static_cast<gekko::u32>(kCelebrateLost);  // never started, or the game took him over
+  if (!ended && !lost) return;
+  if (!lost && c.step + 1 < kCelebrationSteps && steps[c.step + 1]) {
+    ++c.step, c.asked_at = frame;
+    ask_motion(ctx, base, c.player, steps[c.step]);
+    return;
+  }
+  c.done_at = frame;
+}
+
+// Whether the shown star's celebration has played out (and a moment after).
+bool celebration_over(int side, gekko::u32 frame) {
+  const Celebrating& c = g_celebrating[side];
+  return !c.player || (c.done_at && frame >= c.done_at + static_cast<gekko::u32>(kCelebrateAfter));
+}
+
+void end_celebrating(::ppc::Context& ctx, gekko::u8* base) {
+  show_others(base);
+  for (Celebrating& c : g_celebrating) {
+    if (!c.player) continue;
+    std::memcpy(base + c.player + kPlayerHeading, c.pose, sizeof c.pose);
+    std::memcpy(base + c.player + 0x140, c.copy, sizeof c.copy);
+    if (!g_intro) ask_motion(ctx, base, c.player, c.motion);  // (the opening's: never changed)
+    c = Celebrating{};
+  }
+}
+
+// A record's name in its characters ("\ddd" one character).
+std::vector<std::string> name_units(const gekko::u8* base, gekko::u32 record) {
+  std::vector<std::string> units;
+  for (gekko::u32 i = 0; i < 0x14 && base[record + i];) {
+    const gekko::u8* c = base + record + i;
+    const gekko::u32 n = c[0] == '\\' && i + 3 < 0x14 && c[1] && c[2] && c[3] ? 4 : 1;
+    units.emplace_back(reinterpret_cast<const char*>(c), n);
+    i += n;
+  }
+  return units;
+}
+char unit_char(const std::string& u) {
+  return u.size() == 4 ? static_cast<char>(((u[1] - '0') << 6) + ((u[2] - '0') << 3) + (u[3] - '0')) : u[0];
+}
+
+bool original_face(const gekko::u8* base, gekko::u32 record) {
+  const gekko::u32 table = ppc::load_be<gekko::u32>(base + kPlayerTableAt);
+  if (!table) return false;
+  const auto name_at = [base](gekko::u32 at) {
+    return std::string(reinterpret_cast<const char*>(base + at), strnlen(reinterpret_cast<const char*>(base + at), 0x14));
+  };
+  const std::string name = name_at(record);
+  if (name.empty()) return false;
+  for (const auto& [team, place] : kOriginalFaces)
+    if (name == name_at(table + static_cast<gekko::u32>(team) * kTableTeam + static_cast<gekko::u32>(place) * kTableRecord)) return true;
+  return false;
+}
+
+void choose_stars(gekko::u8* base) {
+  g_show_pending = false;
+  for (int side = 0; side < 2; ++side) {
+    g_stars[side] = Star{};
+    if (!vs4_random_selection::active(side)) continue;
+    std::vector<std::pair<int, gekko::u32>> field;  // (overall, info)
+    for (gekko::u32 place = 0; place < kSquadInfoCount; ++place) {
+      const gekko::u32 info = squad_info(base, side, place);
+      if (!info || !(base[info + 0xC] & 0x80u) || base[info + 0x10] == 0) continue;
+      if (const int overall = row_overall(base, info); overall >= 0) field.emplace_back(overall, info);
+    }
+    if (field.empty()) continue;
+    std::stable_sort(field.begin(), field.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    gekko::u32 star = field[0].second;
+    bool own_face = false;
+    for (std::size_t i = 0; i < std::min<std::size_t>(3, field.size()); ++i)
+      if (original_face(base, ppc::load_be<gekko::u32>(base + field[i].second + 8))) {
+        star = field[i].second;
+        own_face = true;
+        break;
+      }
+    const gekko::u32 star_record = ppc::load_be<gekko::u32>(base + star + 8);
+    std::fprintf(stderr, "[vs4] superstar of side %d: %.20s%s\n", side, reinterpret_cast<const char*>(base + star_record),
+                 own_face ? " (his own face)" : "");
+    g_stars[side].info = star;
+    g_stars[side].record = ppc::load_be<gekko::u32>(base + star + 8);
+    g_show_pending = true;
+  }
+}
+
+// In the walk-on's list: the star's name as "???".
+bool star_name(::ppc::Context& ctx, gekko::u8* base) {
+  if (static_cast<gekko::u32>(ctx.lr) != kStarNameFrom || !vs4_random_menu::on()) return false;
+  const gekko::u32 record = static_cast<gekko::u32>(ctx.gpr[3]);
+  const gekko::u32 now = ppc::load_be<gekko::u32>(base + kFrameCount);
+  if (g_circle_stage < 0 && (now - g_stars_frame > 30 || now < g_stars_frame)) choose_stars(base);  // a new walk-on
+  g_stars_frame = now;
+  for (const Star& s : g_stars) {
+    if (!s.record || s.record != record || s.revealed) continue;
+    gekko::u8 kept[0x14];
+    std::memcpy(kept, base + record, sizeof kept);
+    std::memset(base + record, 0, sizeof kept);
+    std::memcpy(base + record, "???", 3);
+    __imp__fn_80167510(ctx, base);
+    std::memcpy(base + record, kept, sizeof kept);
+    return true;
+  }
+  return false;
+}
+
+void star_camera(::ppc::Context& ctx, gekko::u8* base, gekko::u32 kind) {
+  const ::ppc::Context saved = ctx;
+  // (SCENARIOS' opening at a free kick or a penalty: the camera in its set
+  // piece's kind, 4 or 5, fn_80023770 takes no other; it is set back with
+  // the camera kept, star_show_end.)
+  if (g_intro)
+    if (const gekko::u32 camera = ppc::load_be<gekko::u32>(base + kCamera); camera && (base[camera] == 4 || base[camera] == 5)) base[camera] = 0;
+  ctx.lr = 0, ctx.gpr[3] = kind, ctx.gpr[4] = ppc::load_be<gekko::u32>(base + kTheBall);
+  fn_80023770(ctx, base);
+  ctx = saved;
+}
+
+// SCENARIOS' opening (round 23: another player crossed the view): the
+// camera's path chosen so that no other figure (the 27 on the pitch, as
+// they stand: the set piece waits) comes between it and him over the
+// close-up: turned from his facing by little first, either way round; the
+// one least in the way if none is clear.
+constexpr gekko::u32 kIntroHoldFrames = 170;  // (kIntroHold, below)
+void intro_camera_path(const gekko::u8* base, gekko::u32 player) {
+  const gekko::u32 figures = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  const float x = load_float(base + player + 0x1C), z = load_float(base + player + 0x24);
+  float best_turn = 0.0f;
+  int best_way = 1, best = 1 << 30;
+  for (float turn : {0.0f, 0.2f, -0.2f, 0.4f, -0.4f, 0.6f, -0.6f, 0.9f, -0.9f, 1.2f, -1.2f, 1.5f, -1.5f}) {  // (his face in view first; his side at most)
+    for (int way : {1, -1}) {
+      if (std::fabs(turn) > 0.7f && (turn > 0.0f) == (way > 0)) continue;  // round further away: his back
+      g_intro_turn = turn, g_intro_way = way;
+      int blocked = 0;
+      for (gekko::u32 f = 0; f <= kIntroHoldFrames; f += 10) {
+        float spot[3];
+        star_camera_offset(base, player, static_cast<int>(f), way, spot);
+        const float cx = x + spot[0], cz = z + spot[2];
+        for (gekko::u32 i = 0; figures && i < kFigures; ++i) {
+          const gekko::u32 other = ppc::load_be<gekko::u32>(base + figures + 4 * i);
+          if (!other || other == player) continue;
+          const float ox = load_float(base + other + 0x1C) - cx, oz = load_float(base + other + 0x24) - cz;
+          const float dx = x - cx, dz = z - cz, length = dx * dx + dz * dz;
+          if (length <= 0.0f) continue;
+          const float along = (ox * dx + oz * dz) / length;  // 0 the camera, 1 him
+          if (along < -0.1f || along > 0.95f) continue;
+          // in the corridor to him, or near the camera in its view (a cone:
+          // close by, a figure fills the picture's side)
+          const float across = std::fabs(ox * dz - oz * dx) / std::sqrt(length), ahead = along * std::sqrt(length);
+          if (across < 0.7f || (along < 0.5f && ahead > 0.2f && across < 0.4f * ahead)) ++blocked;
+        }
+      }
+      if (blocked < best) best = blocked, best_turn = turn, best_way = way;
+      if (best == 0) break;
+    }
+    if (best == 0) break;
+  }
+  g_intro_turn = best_turn, g_intro_way = best_way;
+  std::fprintf(stderr, "[vs4] scenario: the close-up's camera turned %.1f, way %d (%d in the way)\n", best_turn, best_way, best);
+}
+
+// The close-up of the star of `side` or after it (false: none left).
+bool star_close_up(::ppc::Context& ctx, gekko::u8* base, int side) {
+  const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers), match = ppc::load_be<gekko::u32>(base + kMatchBlock);
+  for (; side < 2; ++side) {
+    if (!g_stars[side].record || g_stars[side].revealed || !players || !match) continue;
+    for (gekko::u32 i = 0; i < 22; ++i) {
+      const gekko::u32 player = ppc::load_be<gekko::u32>(base + players + 4 * i);
+      if (!player || ppc::load_be<gekko::u32>(base + player + kPlayerPlace) != g_stars[side].info) continue;
+      base[match + kScorer] = static_cast<gekko::u8>(i);
+      g_show.state = ppc::load_be<gekko::u32>(base + kPlayState);
+      g_face_live_camera = g_show.state != kKickOffState;
+      start_celebrating(base, side, player);
+      if (g_show.state == kKickOffState) g_camera_kept.clear();
+      else if (g_camera_kept.empty()) g_camera_kept.assign(base + kStarCamera, base + kStarCamera + kStarCameraSize);  // (the camera before the first of a row of close-ups)
+      star_camera(ctx, base, 9);
+      // In a walk-on the close-up's camera would come from the teams'
+      // pictures, round his back (his name on the shirt): put at once where
+      // it goes (its eye +4 and +0x10, kStarCameraSpot from him; its look
+      // +0x1C, his chest).
+      if (g_intro) intro_camera_path(base, player);
+      if (g_show.state != kKickOffState) star_camera_spot(base, player);
+      // He turns to it at once (the second team's picture has him with his
+      // back to where it now is; the next frame would show his name).
+      if (!g_intro) face_camera(base, player);
+      // Standing (the kick-off's motion, 7): the circle's would turn him
+      // round meanwhile, the picture's has him crouching.
+      if (g_show.state != kKickOffState && !g_intro) {
+        start_motion_now(ctx, base, player, kStandMotion);
+        face_camera(base, player);  // (again: in case the motion set his heading)
+      }
+      g_show.side = side;
+      g_show.start = ppc::load_be<gekko::u32>(base + kFrameCount);
+      g_show.revealed = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+void star_show_end(::ppc::Context& ctx, gekko::u8* base) {
+  if (g_show.side >= 0) g_stars[g_show.side].revealed = true;
+  g_show.side = -1;
+  ppc::store_be<gekko::u32>(base + kStateTimer, g_show.timer);
+  if (const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatchBlock)) base[match + kScorer] = 0xFE;  // none, as the kick-off had it
+  end_celebrating(ctx, base);
+  lower_panels_back(ctx, base);
+  if (g_camera_kept.size() == kStarCameraSize) std::memcpy(base + kStarCamera, g_camera_kept.data(), kStarCameraSize);
+  else star_camera(ctx, base, 2);  // the kick-off's own (fn_80074280's)
+  g_camera_kept.clear();
+}
+
+bool star_showing() { return g_show.side >= 0; }
+bool star_show_on(const gekko::u8* base) { return g_show.side >= 0 && ppc::load_be<gekko::u32>(base + kPlayState) == g_show.state; }
+
+// The close-up camera's each frame (fn_800207F0): ours over it while a star
+// is shown (above).
+PPC_FUNC(fn_800207F0) {
+  __imp__fn_800207F0(ctx, base);
+  if (g_show.side < 0 || !g_celebrating[g_show.side].player || !star_show_on(base)) return;
+  const gekko::u32 now = ppc::load_be<gekko::u32>(base + kFrameCount);
+  star_camera_spot(base, g_celebrating[g_show.side].player, static_cast<int>(now - g_show.start), g_show.side ? -1 : 1);
+}
+
+// Each frame of the kick-off while a star is shown.
+void star_show_step(::ppc::Context& ctx, gekko::u8* base) {
+  ppc::store_be<gekko::u32>(base + kStateTimer, g_show.timer);
+  const gekko::u32 now = ppc::load_be<gekko::u32>(base + kFrameCount);
+  // (The camera takes its new place over a frame or two after its kind; from
+  // the walk-on's circle it would fly round from behind him, his name on his
+  // back: put in front of him at once, round 18; then going slowly round him
+  // all through the show, star_camera_spot, here and after fn_800207F0.)
+  if (g_celebrating[g_show.side].player)
+    star_camera_spot(base, g_celebrating[g_show.side].player, static_cast<int>(now - g_show.start), g_show.side ? -1 : 1);
+  celebrate_step(ctx, base, g_show.side, now - g_show.start);
+  bool pressed = false;
+  for (int player = 0; player < 2; ++player)
+    pressed = pressed || (ppc::load_be<gekko::u16>(base + kPressed + 0x14u * static_cast<gekko::u32>(player)) & 0x700u);
+  const gekko::u32 full = static_cast<gekko::u32>(kStarHidden + kStarSpell + kStarHold);
+  bool next = false;
+  if (g_intro) {  // the opening's: its time, a press the next at once
+    next = pressed || now - g_show.start >= kIntroHold;
+    if (next && (g_show.single || !star_close_up(ctx, base, g_show.side + 1))) star_show_end(ctx, base);
+    return;
+  }
+  if (pressed && !g_show.revealed) g_show.revealed = true, g_show.revealed_at = now;
+  else if (pressed) next = true;
+  // (Not before his celebration has played out, round 18: kStarLongest the
+  // most, in case.)
+  if (g_show.revealed ? now - g_show.revealed_at >= kStarAfterSkip
+                      : (now - g_show.start >= full && celebration_over(g_show.side, now - g_show.start)) || now - g_show.start >= static_cast<gekko::u32>(kStarLongest))
+    next = true;
+  if (next) std::fprintf(stderr, "[vs4] superstar of side %d shown %u frames\n", g_show.side, now - g_show.start);
+  if (next && (g_show.single || !star_close_up(ctx, base, g_show.side + 1))) star_show_end(ctx, base);
+}
+
+// A big line in the lettering of the teams' names (font 2), centred at x, y,
+// its size `scale`: its width (fn_80087B34 r3 0, r4 the text: f1, in the
+// lettering and size set).
+double star_line(::ppc::Context& ctx, gekko::u8* base, const std::string& text, double y, double scale, gekko::u32 colour, int font = -1,
+                 double x = 320.0, bool draw = true) {
+  std::memset(base + kLineupHint, 0, 0x30);
+  std::memcpy(base + kLineupHint, text.data(), std::min<std::size_t>(text.size(), 0x2F));
+  ppc::store_be<gekko::u32>(base + kCaptionColour, colour);
+  const ::ppc::Context saved = ctx;
+  auto call = [&](void (*fn)(::ppc::Context&, gekko::u8*)) {
+    ctx.lr = 0;
+    fn(ctx, base);
+  };
+  call(fn_8008A8C0);
+  // Font 2, the match display's; in a walk-on (its own fonts loaded) its
+  // teams' bar's, 3.
+  ctx.gpr[3] = font >= 0 ? static_cast<gekko::u32>(font) : ppc::load_be<gekko::u32>(base + kPlayState) == kKickOffState ? 2 : 3;
+  call(fn_8008A878);
+  ctx.gpr[3] = kCaptionColour;
+  call(fn_8008A84C);
+  ctx.fpr[1].fill(scale);
+  ctx.fpr[2].fill(scale);
+  call(fn_8008A808);
+  ctx.gpr[3] = 0x80000000u;
+  call(fn_8008A7D0);
+  // In front, as the walk-on's lists set it (fn_80174304: fn_8008A7F8 with
+  // r2-0x26B8); the match's display needs none.
+  ctx.fpr[1].fill(load_float(base + static_cast<gekko::u32>(saved.gpr[2]) - 0x26B8));
+  call(fn_8008A7F8);
+  call(fn_8008A784);
+  ctx.gpr[3] = 1;
+  call(fn_8008A7C0);
+  ctx.gpr[3] = 0, ctx.gpr[4] = kLineupHint;
+  call(fn_80087B34);
+  const double width = ctx.fpr[1].d0();
+  if (!draw) {
+    ctx = saved;
+    return width;
+  }
+  ctx.fpr[1].fill(x);
+  ctx.fpr[2].fill(y);
+  call(fn_8008A688);
+  ctx.gpr[3] = kLineupHint;
+  call(fn_800882F8);
+  ctx = saved;
+  return width;
+}
+
+// Where the match's lower display is: SUPERSTAR, his name, his line.
+constexpr double kStarLinesY = 366.0;  // below his chest (v1.5 round 14: lower)
+constexpr double kStarNumberScale = 1.7, kStarNumberGap = 14.0;
+constexpr int kStarLinesAfter = 4;  // frames
+void star_show_lines(::ppc::Context& ctx, gekko::u8* base) {
+  const Star& s = g_stars[g_show.side];
+  const gekko::u32 now = ppc::load_be<gekko::u32>(base + kFrameCount);
+  const std::vector<std::string> units = name_units(base, s.record);
+  if (g_intro) {  // SCENARIOS' opening: his country, his name (the match display's font, 2)
+    std::string name;
+    for (const std::string& u : units) name += unit_char(u);
+    star_line(ctx, base, vs4_scenario::intro_team(base, g_show.side), kStarLinesY, 1.6, 0xFFD228FFu, 2);
+    star_line(ctx, base, name, kStarLinesY + 40.0, 1.4, 0xFFFFFFFFu, 2);
+    return;
+  }
+  const int f = static_cast<int>(now - g_show.start);
+  // In a walk-on its first frames still show the picture's or the circle's
+  // shot (the others, their names on their backs): nothing said over it yet.
+  if (g_show.state != kKickOffState && f < kStarLinesAfter) return;
+  // (In a walk-on its dark bands are left out meanwhile, round 19: where
+  // at the kick-off; before, above the bottom one, its edge through them.)
+  const double top = kStarLinesY;
+  const int letters = g_show.revealed ? static_cast<int>(units.size()) : star_letters(f, static_cast<int>(units.size()));
+  std::string name, marks;
+  for (int i = 0; i < std::min<int>(letters, static_cast<int>(units.size())); ++i) name += unit_char(units[static_cast<std::size_t>(i)]);
+  for (int i = letters; i < 3; ++i) marks += '?';
+  star_line(ctx, base, "SUPERSTAR", top, 1.6, 0xFFD228FFu);
+  // His overall before his name (round 18), from the start, in gold; the
+  // name's letters so far, then its "?"s. In a walk-on its own font (3) has
+  // no digits and no "?": those in font 1 there. All centred together.
+  const int small = ppc::load_be<gekko::u32>(base + kPlayState) == kKickOffState ? -1 : 1;
+  const double small_scale = small < 0 ? 1.4 : kStarNumberScale;
+  struct Part {
+    std::string text;
+    int font;
+    double scale, gap;
+    gekko::u32 colour;
+    double width = 0.0;
+  };
+  Part parts[] = {{std::to_string(row_overall(base, s.info)), small, small_scale, kStarNumberGap, 0xFFD228FFu},
+                  {name, -1, 1.4, 0.0, 0xFFFFFFFFu},
+                  {marks, small, small_scale, 0.0, 0xFFFFFFFFu}};
+  double total = 0.0;
+  for (Part& part : parts) {
+    if (part.text.empty()) continue;
+    part.width = star_line(ctx, base, part.text, 0.0, part.scale, 0, part.font, 320.0, false);
+    total += part.width + part.gap;
+  }
+  double x = 320.0 - total / 2.0;
+  for (const Part& part : parts) {
+    if (part.text.empty()) continue;
+    star_line(ctx, base, part.text, top + 40.0, part.scale, part.colour, part.font, x + part.width / 2.0);
+    x += part.width + part.gap;
+  }
+  if (letters >= static_cast<int>(units.size())) {
+    static const char* const kLines[] = {"GK", "DF", "MF", "FW"};
+    const int line = place_line(base, s.info);
+    const std::string text = kLines[line >= 0 ? line : base[s.record + 0x17] & 3];
+    star_line(ctx, base, text, top + 74.0, 1.0, 0xFFFFFFFFu);
+  }
+}
+
+// The kick-off's each frame (PMD_KickOff's, fn_80074054).
+PPC_FUNC(fn_80074054) {
+  if (g_show.side >= 0) star_show_step(ctx, base);
+  __imp__fn_80074054(ctx, base);
+}
+
+// RANDOM SELECTION's superstars in the walk-on (v1.5 round 17): team A, its
+// star's close-up, team B, its star's, then on to the kick-off. The walk-on
+// is one of two, the game's choice: the circle (PMD_Circle, state 1; entry
+// fn_800750F4, each frame fn_80074EFC) or the teams' pictures
+// (PMD_VersusDisp, 2; fn_80074A50, fn_80074860). Each shows one team, then
+// the other: its timer (r13-0xCD4) from 0x1E0 down, at 0xF0 the players of
+// the team shown first marked (+0x11A6 1: the team not shown), at 0 on.
+// Its entry has the announcer say the first team's name (30 frames on),
+// "versus" (160) and the second's (235). Here: as the timer comes to 0xF0
+// the walk-on waits for the shown team's star, the two calls held back and
+// said as the second team's turn begins; as it comes to 1 it waits for the
+// second's. Meanwhile its update is left out (its camera, the referees'
+// places), its timer held; the lists' place shows the star's lines
+// (fn_80174304). A pass or a shot in a team's turn (fn_80077288 from the
+// update, which would end the walk-on) brings its star's close-up at once.
+constexpr gekko::u32 kCircleSwitch = 0xF0, kCircleEnd = 1;
+constexpr gekko::u32 kWalkOnCallsFrom[2][2] = {{0x8007527Cu, 0x80075288u}, {0x80074BD8u, 0x80074BE4u}};  // circle, pictures: versus, team B
+constexpr gekko::u32 kSecondTeamCallLater = 0xEB - 0xA0;
+constexpr gekko::u32 kPlayerSide = 0x8, kPlayerHidden = 0x11A6;
+
+// The side the walk-on shows now (-1 none).
+int circle_side(const gekko::u8* base) {
+  const gekko::u32 players = ppc::load_be<gekko::u32>(base + kPitchPlayers);
+  for (gekko::u32 i = 0; players && i < 22; ++i) {
+    const gekko::u32 player = ppc::load_be<gekko::u32>(base + players + 4 * i);
+    if (player && base[player + kPlayerHidden] == 1) return static_cast<int>(ppc::load_be<gekko::u32>(base + player + kPlayerSide) & 1) ^ 1;
+  }
+  return -1;
+}
+
+void circle_star(::ppc::Context& ctx, gekko::u8* base, int side) {
+  g_show.timer = ppc::load_be<gekko::u32>(base + kStateTimer);
+  g_show.single = true;
+  if (side >= 0 && side < 2 && !g_stars[side].revealed) star_close_up(ctx, base, side);
+  g_show.single = g_show.side >= 0;
+}
+
+// A walk-on's entry (before the game's).
+void walk_on_entry() {
+  g_circle_stage = vs4_random_menu::on() ? 0 : -1;
+  g_circle_calls[0] = g_circle_calls[1] = 0;
+}
+// After it.
+void walk_on_entered(gekko::u8* base) {
+  if (g_circle_stage < 0) return;
+  choose_stars(base);
+  g_stars_frame = ppc::load_be<gekko::u32>(base + kFrameCount);
+}
+// Each frame of a walk-on, before its update: true while it waits.
+bool walk_on_waits(::ppc::Context& ctx, gekko::u8* base) {
+  if (!((g_circle_stage >= 0 && g_circle_stage < 2) || g_show.side >= 0)) return false;
+  g_stars_frame = ppc::load_be<gekko::u32>(base + kFrameCount);  // (the lists are not drawn meanwhile)
+  const gekko::u32 state = ppc::load_be<gekko::u32>(base + kPlayState);
+  if (g_show.side >= 0 && g_show.state == state) {
+    star_show_step(ctx, base);
+    if (g_show.side >= 0) return true;
+    // The first star shown: the second team's turn, its calls.
+    if (g_circle_stage == 1)
+      for (int i = 0; i < 2; ++i) {
+        if (!g_circle_calls[i]) continue;
+        const ::ppc::Context saved = ctx;
+        ctx.lr = 0, ctx.gpr[3] = g_circle_calls[i], ctx.gpr[4] = i ? kSecondTeamCallLater : 0;
+        fn_8008EF0C(ctx, base);
+        ctx = saved;
+        g_circle_calls[i] = 0;
+      }
+    return false;
+  }
+  if (g_circle_stage < 0) return false;
+  const auto timer = static_cast<gekko::s32>(ppc::load_be<gekko::u32>(base + kStateTimer));
+  if (g_circle_stage == 0 && timer <= static_cast<gekko::s32>(kCircleSwitch)) {
+    g_circle_stage = 1;
+    circle_star(ctx, base, circle_side(base));
+  } else if (g_circle_stage == 1 && timer <= static_cast<gekko::s32>(kCircleEnd)) {
+    g_circle_stage = 2;
+    g_show_pending = false;
+    circle_star(ctx, base, circle_side(base));
+  }
+  return g_show.side >= 0;
+}
+
+
+// SCENARIOS' opening (scenario.h intro_due): as the set piece (or the
+// kick-off) is set up, the close-up of a player of the person's side as the
+// announcer calls its name (the walk-on's calls: a team's at 0x82012000 by
+// its code, the match's +0x1D a side, 0x18 apart; "versus" A902_2E), then
+// the other side's player, "versus" and its name. Meanwhile the match waits
+// (the set piece's update left out, below - the whole state machine left
+// out, the players' figures stretched; at the kick-off its own update holds
+// it, as for the superstars); a pass or a shot goes on to the next.
+constexpr gekko::u32 kTeamCalls = 0x82012000u, kVersusCall = 0xA9022E00u;
+int g_intro_side = -1;  // the side shown and called
+void intro_call(::ppc::Context& ctx, gekko::u8* base, int side) {
+  const gekko::u32 match = ppc::load_be<gekko::u32>(base + kMatch);
+  if (!match || ppc::g_mem1_size < (kTeamCalls & 0x0FFFFFFFu) + 0x400) return;
+  const gekko::u32 code = base[match + 0x18u * static_cast<gekko::u32>(side) + 0x1D];
+  const gekko::u32 call = code < 0x100 ? ppc::load_be<gekko::u32>(base + kTeamCalls + 4 * code) : 0;
+  const ::ppc::Context saved = ctx;
+  if (side == 1) {
+    ctx.lr = 0, ctx.gpr[3] = kVersusCall, ctx.gpr[4] = 0;
+    fn_8008EF0C(ctx, base);
+  }
+  if (call) {
+    ctx.lr = 0, ctx.gpr[3] = call, ctx.gpr[4] = side == 1 ? kSecondTeamCallLater : 0;
+    fn_8008EF0C(ctx, base);
+  }
+  ctx = saved;
+  std::fprintf(stderr, "[vs4] scenario: the opening's close-up of side %d (call %08X; state %u)\n", side, call,
+               ppc::load_be<gekko::u32>(base + kPlayState));
+}
+// Each frame before the state machine: the opening started, its calls; true
+// while it runs.
+bool scenario_intro(::ppc::Context& ctx, gekko::u8* base) {
+  if (!g_intro) {
+    if (!vs4_scenario::intro_due(base) || star_showing()) return false;
+    for (int side = 0; side < 2; ++side) {
+      gekko::u32 info = 0;
+      const gekko::u32 record = vs4_scenario::intro_player(base, side, &info);
+      g_stars[side] = Star{record, info, false};
+    }
+    g_intro = true;
+    g_intro_side = -1;
+    g_show.timer = ppc::load_be<gekko::u32>(base + kStateTimer);
+    g_show.single = false;
+    if (!star_close_up(ctx, base, 0)) {
+      g_intro = false;
+      return false;
+    }
+  }
+  if (g_show.side < 0) {  // shown: the match goes on
+    g_intro = false;
+    g_stars[0] = g_stars[1] = Star{};
+    return false;
+  }
+  if (g_show.side != g_intro_side) {
+    g_intro_side = g_show.side;
+    intro_call(ctx, base, g_intro_side);
+  }
+  return true;  // the show runs in the state's update (fn_80074054, set_piece_waits)
+}
+
+// The set pieces' updates (PMD_CornerKick, _FreeKick, _PenaltyKick): the
+// show instead while the opening runs.
+bool set_piece_waits(::ppc::Context& ctx, gekko::u8* base) {
+  if (!g_intro || g_show.side < 0 || !star_show_on(base)) return false;
+  star_show_step(ctx, base);
+  return true;
+}
+PPC_FUNC(fn_800730F4) {
+  if (!set_piece_waits(ctx, base)) __imp__fn_800730F4(ctx, base);
+}
+PPC_FUNC(fn_80073014) {
+  if (!set_piece_waits(ctx, base)) __imp__fn_80073014(ctx, base);
+}
+PPC_FUNC(fn_80072F5C) {
+  if (!set_piece_waits(ctx, base)) __imp__fn_80072F5C(ctx, base);
+}
+// (And the foul's, PMD_Foul: a free kick's opening runs in it, scenario.cpp.)
+PPC_FUNC(fn_80073744) {
+  if (!set_piece_waits(ctx, base)) __imp__fn_80073744(ctx, base);
+}
+
+PPC_FUNC(fn_800750F4) {
+  walk_on_entry();
+  __imp__fn_800750F4(ctx, base);
+  walk_on_entered(base);
+}
+PPC_FUNC(fn_80074A50) {
+  walk_on_entry();
+  __imp__fn_80074A50(ctx, base);
+  walk_on_entered(base);
+}
+PPC_FUNC(fn_80074EFC) {
+  if (walk_on_waits(ctx, base)) return;
+  __imp__fn_80074EFC(ctx, base);
+}
+PPC_FUNC(fn_80074860) {
+  if (walk_on_waits(ctx, base)) return;
+  __imp__fn_80074860(ctx, base);
+}
+
+// A pass or a shot in a walk-on (it would end it): on to the shown team's
+// star (the timer just above the stage's point: it comes there next frame).
+bool circle_skipped(gekko::u8* base) {
+  if (g_circle_stage < 0 || g_circle_stage >= 2) return false;
+  ppc::store_be<gekko::u32>(base + kStateTimer, (g_circle_stage == 0 ? kCircleSwitch : kCircleEnd) + 1);
+  return true;
+}
+
 // The walk-on's line-ups (fn_80174304 draws them in states 1 and 2): with the
 // line-up after Start, in a person's match the line about it in the band at
 // the bottom.
 PPC_FUNC(fn_80174304) {
+  // A superstar's close-up in a walk-on: the bar with the teams on, the list
+  // left out (its rows, its panel: layout 0x12's 1 and 2, the game's each
+  // frame), his lines instead.
+  if (star_show_on(base)) {
+    g_walk_on_rows_hidden = true;
+    __imp__fn_80174304(ctx, base);
+    g_walk_on_rows_hidden = false;
+    const ::ppc::Context saved = ctx;
+    for (gekko::u32 panel : {1u, 2u}) {
+      ctx.lr = 0, ctx.gpr[3] = 0x12, ctx.gpr[4] = panel;
+      fn_8011BDEC(ctx, base);
+    }
+    ctx = saved;
+    star_show_lines(ctx, base);
+    return;
+  }
   __imp__fn_80174304(ctx, base);
+  // SCENARIO (scenario.h): the scenario's title, minute and score below the walk-on's list.
+  if (walk_on(base))
+    if (const std::string caption = vs4_scenario::caption(base); !caption.empty()) hint_line(ctx, base, caption.c_str(), 412.0, 320.0, 0xFFD040FFu);
   if (line_up_on_start() && ppc::load_be<gekko::u32>(base + kLineup) == kLineupNone && walk_on(base) &&
-      !vs4_league::penalties() && (human(base, 0) || human(base, 1)))
+      !vs4_league::penalties() && !vs4_random_menu::on() && !vs4_scenario::on() && (human(base, 0) || human(base, 1)))
     hint_line(ctx, base, "PRESS START TO SWITCH PLAYERS", 412.0);
 }
 
@@ -6484,6 +7536,8 @@ PPC_FUNC(fn_80198AA4) {
 }
 
 PPC_FUNC(fn_80074280) {
+  // SCENARIOS (scenario.h): no walk-on, the kick-off's entry as after it.
+  if (vs4_scenario::walk_on_skipped()) ppc::store_be<gekko::u32>(base + kPreviousState, kVersusState);
   if (ppc::load_be<gekko::u32>(base + kLineup) == kLineupKickOff) {
     ppc::store_be<gekko::u32>(base + kPreviousState, kVersusState);
     ppc::store_be<gekko::u32>(base + kLineup, kLineupNone);
@@ -6493,6 +7547,43 @@ PPC_FUNC(fn_80074280) {
     ppc::store_be<gekko::u32>(base + kPreviousState, kMemberChange);
   __imp__fn_80074280(ctx, base);
   extra_time_kick_off(base);
+  // RANDOM SELECTION's superstars, after the walk-on (above).
+  // (In the circle both are shown before: here only one it missed.)
+  g_circle_stage = -1;
+  if (g_show_pending && vs4_random_menu::on()) {
+    g_show_pending = false;
+    g_show.timer = ppc::load_be<gekko::u32>(base + kStateTimer);
+    g_show.single = false;
+    star_close_up(ctx, base, 0);
+  }
+}
+
+// SCENARIOS' stadium (scenario.h venue_name): the stadium's name
+// (fn_800DC80C, r3 its slot or -1 the match's: a pointer to it) and its
+// capacity (fn_800DC7C4: the number), as the match-ups' box (fn_80177744)
+// shows them; its spectators the match's record's (r13-0x930, +0xC) before
+// it is drawn.
+PPC_FUNC(fn_800DC80C) {
+  if (static_cast<gekko::s32>(ctx.gpr[3]) == -1)
+    if (const gekko::u32 name = vs4_scenario::venue_name(base)) {
+      ctx.gpr[3] = name;
+      return;
+    }
+  __imp__fn_800DC80C(ctx, base);
+}
+PPC_FUNC(fn_800DC7C4) {
+  if (static_cast<gekko::s32>(ctx.gpr[3]) == -1)
+    if (const int capacity = vs4_scenario::venue_capacity(); capacity > 0) {
+      ctx.gpr[3] = static_cast<gekko::u32>(capacity);
+      return;
+    }
+  __imp__fn_800DC7C4(ctx, base);
+}
+PPC_FUNC(fn_80177744) {
+  if (const int spectators = vs4_scenario::venue_spectators(); spectators > 0)
+    if (const gekko::u32 record = ppc::load_be<gekko::u32>(base + kR13 - 0x930))
+      ppc::store_be<gekko::u32>(base + record + 0xC, static_cast<gekko::u32>(spectators));
+  __imp__fn_80177744(ctx, base);
 }
 
 PPC_FUNC(fn_80177100) {
@@ -6674,20 +7765,35 @@ PPC_FUNC(fn_80237E28) {
 // +0xC of them; a node's animation is its part (hud_part_of). Also the
 // statistics board's codes of the new teams (teams.h).
 constexpr gekko::u32 kLayoutSlots = 0x8042D388, kLayoutsTable = kR13 + 0x46C;
-int layout4_animation(const gekko::u8* base, gekko::u32 node) {
+int layout_animation(const gekko::u8* base, gekko::u32 node, gekko::u32 layout) {
   const gekko::u32 table = ppc::load_be<gekko::u32>(base + kLayoutsTable);
   if (!table) return -1;
-  const gekko::u32 slot = table + 64u * base[kLayoutSlots + 4 * 12 + 1];
+  const gekko::u32 slot = table + 64u * base[kLayoutSlots + layout * 12 + 1];
   const gekko::u32 animations = ppc::load_be<gekko::u32>(base + slot + 8), count = ppc::load_be<gekko::u32>(base + slot + 0xC);
   const gekko::u32 a = ppc::load_be<gekko::u32>(base + node + 4);
   if (!animations || a < animations || a >= animations + 0x80u * count || (a - animations) % 0x80u) return -1;
   return static_cast<int>((a - animations) / 0x80u);
 }
+int layout4_animation(const gekko::u8* base, gekko::u32 node) { return layout_animation(base, node, 4); }
+// A superstar's close-up in a walk-on (round 18): the bar at the top with
+// the teams (the walk-on's layout, 0x12: its animations 3 to 8, the bars,
+// "VS" and the flags; their names left out where drawn, fn_8008A688 and
+// fn_80088260 from 80174804 and 80174824) left out as the scoreboard; and
+// its dark bands at the top and the bottom (its 0, round 19: "the grey
+// behind" disturbing too).
+constexpr gekko::u32 kWalkOnLayout = 0x12;
+constexpr int kWalkOnBands = 0, kWalkOnBarFirst = 3, kWalkOnBarLast = 8;
+bool star_show_on(const gekko::u8* base);
+bool walk_on_bar_hidden(const gekko::u8* base, gekko::u32 node) {
+  if (!star_show_on(base)) return false;
+  const int animation = layout_animation(base, node, kWalkOnLayout);
+  return animation == kWalkOnBands || (animation >= kWalkOnBarFirst && animation <= kWalkOnBarLast);
+}
 PPC_FUNC(fn_80237420) {
   {
     const int animation = layout4_animation(base, static_cast<gekko::u32>(ctx.gpr[3]));
     const int part = animation >= 0 ? hud_part_of(animation) : 0;
-    g_hud_last_hidden = g_hud_parent_hidden || (part && hud_hidden(part));
+    g_hud_last_hidden = g_hud_parent_hidden || (part && hud_hidden(part)) || walk_on_bar_hidden(base, static_cast<gekko::u32>(ctx.gpr[3]));
     if (g_hud_last_hidden) return;
   }
   vs4_teams::before_node_drawn(base, static_cast<gekko::u32>(ctx.gpr[3]), ctx.fpr[1].d0());
@@ -6921,9 +8027,20 @@ bool last_touch_keeper(const gekko::u8*) { return g_live_touch >= 0 && g_live_to
 gekko::u32 g_match_up_sooner = 0;
 PPC_FUNC(fn_8008EF0C) {
   const gekko::u32 from = static_cast<gekko::u32>(ctx.lr);
+  // The circle's "versus" and second team, held back (fn_80074EFC above).
+  if (g_circle_stage == 0)
+    for (const auto& calls : kWalkOnCallsFrom)
+      for (int i = 0; i < 2; ++i)
+        if (from == calls[i]) {
+          g_circle_calls[i] = static_cast<gekko::u32>(ctx.gpr[3]);
+          return;
+        }
   // The instant replay says nothing (its start's "So close", "Nice save").
   if (g_ir != Ir::idle) return;
   if (from == kMatchUpsCall) g_match_up_sooner = 0;
+  // SCENARIOS: after "Match ups" and its round, the stadium is not called
+  // (its box shows the scenario's own, below).
+  if (vs4_scenario::on() && from > kExhibitionCallFrom && from < kMatchUpCallsEnd) return;
   if (from == kExhibitionCallFrom) {
     ctx.gpr[3] = vs4_league::match_up_call(base);
     if (!ctx.gpr[3]) g_match_up_sooner = kExhibitionCallRoom;
@@ -7104,5 +8221,13 @@ PPC_FUNC(fn_800AFF4C) {
 }  // namespace guest
 
 namespace guest {
+// SCENARIOS: the set pieces' takers a side's (fn_800DEB6C, r3 the side) as
+// chosen, the scenario's then put in (scenario.h takers_chosen).
+PPC_FUNC(fn_800DEB6C) {
+  const int side = static_cast<gekko::s16>(ctx.gpr[3]);
+  __imp__fn_800DEB6C(ctx, base);
+  vs4_scenario::takers_chosen(base, side);
+}
 }  // namespace guest
 
+bool vs4_scenario::intro_showing() { return guest::g_intro; }

@@ -24,6 +24,11 @@
 # "shirt" is optional and follows the same rules (19 characters, the same
 # letters). With "Names on shirts" on, it is the name on the back of the
 # shirt (else the surname).
+# "face" (optional) gives a player the head (face, hair, skin) of another
+# of the same team, by its index, where the names put the players in other
+# places than the game has their heads (each names the other):
+#   0 = { name = "J. Lehmann", shirt = "LEHMANN", face = 11 }
+#   11 = { name = "O. Kahn", shirt = "KAHN", face = 0 }
 #
 # Stadiums: a section per stadium, [stadium.<name>] with the names used for
 # "stadium" in settings_vs4.toml (st_read, nou_esperanza, sun_light, grand,

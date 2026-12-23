@@ -157,3 +157,7 @@ add_test(NAME crash_reports
          COMMAND ${CMAKE_COMMAND} -DPROBE=$<TARGET_FILE:crash_probe> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/crash_reports
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_crash.cmake)
 set_tests_properties(crash_reports PROPERTIES ENVIRONMENT "VS4E_NO_CRASH_DIALOG=1")
+
+add_executable(test_random_squads test_random_squads.cpp ../games/vs4/random_squads.cpp)
+target_link_libraries(test_random_squads PRIVATE doctest vs4e_warnings)
+add_test(NAME random_squads COMMAND test_random_squads)

@@ -847,12 +847,13 @@ address = 0x8016166C
 function = "Vs4TableEndText"
 skip = true
 
-# v1.3 main menu with seven entries (league.h): ARCADE CUP, FREE CUP,
-# EXHIBITION, PENALTIES, TOURNAMENT, LEAGUE, QUIT (FREE CUP: shown as SEGA CUP). The start menu's entries (16 bytes each: text,
-# help, a mode or -1, what choosing it calls) are read from a table of seven in
+# v1.3 main menu with nine entries (league.h; v1.5 RANDOM SELECTION, SCENARIO): ARCADE
+# CUP, FREE CUP, EXHIBITION, RANDOM SELECTION, SCENARIO, PENALTIES, TOURNAMENT, LEAGUE,
+# QUIT (FREE CUP: shown as SEGA CUP). The start menu's entries (16 bytes each: text,
+# help, a mode or -1, what choosing it calls) are read from a table of nine in
 # our spare memory (vs4_menus::kLeagueText + 0x800 = 0x82180800, league.cpp
 # puts it there) instead of the game's three at 8025AC74: its drawing
-# (fn_800FC88C) draws seven, its update (fn_800FCA54) moves the cursor over seven.
+# (fn_800FC88C) draws nine, its update (fn_800FCA54) moves the cursor over nine.
 [[patch]]
 address = 0x800FC8DC
 value = 0x3C608218  # lis r3, 0x8218; was 0x8026
@@ -861,13 +862,13 @@ address = 0x800FC8E4
 value = 0x3BE30800  # addi r31, r3, 0x800; was -0x538C
 [[patch]]
 address = 0x800FCA20
-value = 0x281D0007  # cmplwi r29, 7; was 3
+value = 0x281D0009  # cmplwi r29, 9; was 3
 [[patch]]
 address = 0x800FCAC8
-value = 0x28000006  # cmplwi r0, 6; was 2
+value = 0x28000008  # cmplwi r0, 8; was 2
 [[patch]]
 address = 0x800FCACC
-value = 0x38800006  # li r4, 6; was 2
+value = 0x38800008  # li r4, 8; was 2
 [[patch]]
 address = 0x800FCAF0
 value = 0x3C608218  # lis r3, 0x8218

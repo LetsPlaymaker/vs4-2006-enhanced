@@ -115,8 +115,14 @@ TEST_CASE("a PC's graphics card sets how far Recommended's Auto resolution goes"
   CHECK(rtx3060.summary == "NVIDIA GeForce RTX 3060, 12 GB: Auto up to 4x");
   CHECK(app::estimate_pc("NVIDIA GeForce RTX 3060 Ti", 8 * kGb, false).score == 115);  // not the 3060's
   CHECK(app::estimate_pc("NVIDIA GeForce RTX 2060", 6 * kGb, false).auto_limit == 3);
-  CHECK(app::estimate_pc("NVIDIA GeForce RTX 4090", 24 * kGb, false).auto_limit == 6);
-  CHECK(app::estimate_pc("NVIDIA GeForce RTX 5090", 32 * kGb, false).auto_limit == 7);
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 4090", 24 * kGb, false).auto_limit == 7);
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 5090", 32 * kGb, false).auto_limit == 0);  // up to 8x
+  // Measured: 8x at 60 fps at night, 6.1 ms a frame.
+  const app::PcEstimate rtx5070ti = app::estimate_pc("NVIDIA GeForce RTX 5070 Ti", 16 * kGb, false);
+  CHECK(rtx5070ti.auto_limit == 0);
+  CHECK(rtx5070ti.summary == "NVIDIA GeForce RTX 5070 Ti, 16 GB: Auto up to 8x");
+  CHECK(rtx5070ti.mark == "NVIDIA GeForce RTX 5070 Ti, estimate 2");
+  CHECK(app::estimate_pc("NVIDIA GeForce RTX 5070", 12 * kGb, false).auto_limit == 7);
   CHECK(app::estimate_pc("AMD Custom GPU 0405", 1 * kGb, true).auto_limit == 2);       // Steam Deck
   // The Steam Deck by any of its names (the OLED's, Proton's), or told by the
   // system whatever the card says.
@@ -126,6 +132,7 @@ TEST_CASE("a PC's graphics card sets how far Recommended's Auto resolution goes"
     CHECK(e.steam_deck);
     CHECK(e.auto_limit == 2);
     CHECK(e.id == "Steam Deck");
+    CHECK(e.mark == "Steam Deck");
     CHECK(app::machine_preset(e) == Preset::SteamDeck);
   }
   CHECK(app::estimate_pc("AMD Radeon Graphics", 8 * kGb, false, true).auto_limit == 2);
@@ -133,7 +140,7 @@ TEST_CASE("a PC's graphics card sets how far Recommended's Auto resolution goes"
   CHECK(app::machine_preset(app::estimate_pc("NVIDIA GeForce RTX 3060", 12 * kGb, false)) == Preset::Recommended);
   CHECK(app::estimate_pc("Intel(R) UHD Graphics 630", 128 << 20, true).auto_limit == 1);
   // Unknown cards: by their memory.
-  CHECK(app::estimate_pc("Some Future GPU", 8 * kGb, false).auto_limit == 3);
+  CHECK(app::estimate_pc("Some Future GPU", 8 * kGb, false).auto_limit == 4);
   CHECK(app::estimate_pc("Some Built-in GPU", 0, true).auto_limit == 1);
 
   app::Settings s;
@@ -206,7 +213,7 @@ TEST_CASE("settings copied to another computer are adapted to it at start") {
   CHECK(e.marker_size == 25);
   CHECK(e.internal_resolution == 0);
   CHECK(e.auto_resolution_limit == small.auto_limit);
-  CHECK(e.adapted_to == small.id);
+  CHECK(e.adapted_to == small.mark);
 
   // Before 1.2 on the same PC: a limit the game lowered by itself stays.
   app::Settings old;
@@ -215,5 +222,24 @@ TEST_CASE("settings copied to another computer are adapted to it at start") {
   old.adapted_to = "";
   app::adapt_to_pc(&old, pc);
   CHECK(old.auto_resolution_limit == 4);
-  CHECK(old.adapted_to == "NVIDIA GeForce RTX 3060");
+  CHECK(old.adapted_to == "NVIDIA GeForce RTX 3060, estimate 2");
+
+  // Adapted by the estimate before 1.5 (the card's bare name): Auto's limit
+  // again, the player's settings stay; then not again.
+  const app::PcEstimate fast = app::estimate_pc("NVIDIA GeForce RTX 5070 Ti", 16 * kGb, false);
+  app::Settings f;
+  app::apply_preset(Preset::Recommended, &f, fast);
+  f.auto_resolution_limit = 5;
+  f.marker_size = 25;
+  f.adapted_to = "NVIDIA GeForce RTX 5070 Ti";
+  CHECK(app::adapt_to_pc(&f, fast) == "Graphics card NVIDIA GeForce RTX 5070 Ti: Auto up to 8x.");
+  CHECK(f.auto_resolution_limit == 0);
+  CHECK(f.marker_size == 25);
+  CHECK(f.adapted_to == fast.mark);
+  CHECK(app::adapt_to_pc(&f, fast).empty());
+  // The Steam Deck's mark is as before: nothing to do there.
+  app::Settings g;
+  app::apply_preset(Preset::SteamDeck, &g, deck);
+  g.adapted_to = "Steam Deck";
+  CHECK(app::adapt_to_pc(&g, deck).empty());
 }

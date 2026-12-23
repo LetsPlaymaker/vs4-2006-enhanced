@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "menus.h"
+#include "random_menu.h"
+#include "scenario.h"
 #include "os/utf8.h"
 #include "ppc/memory.h"
 #include "teams.h"
@@ -182,24 +184,32 @@ int g_skip_score[2] = {0, 0};
 // 16 bytes each: text, help, a mode or -1, what choosing it calls) and our
 // texts for EXHIBITION. The game's own three stay at 8025AC74.
 constexpr u32 kMenuEntries = vs4_menus::kLeagueText + 0x800;
-constexpr u32 kExhibitionText = kMenuEntries + 0x80, kExhibitionHelp = kMenuEntries + 0xA0;
-constexpr u32 kPenaltiesText = kMenuEntries + 0xE0, kPenaltiesHelp = kMenuEntries + 0x100;
-constexpr u32 kTournamentText = kMenuEntries + 0x140, kTournamentHelp = kMenuEntries + 0x160;
-constexpr u32 kFreeCupText = kMenuEntries + 0x1A0, kFreeCupHelp = kMenuEntries + 0x1C0;  // to +0x200
+// (v1.5 SCENARIO: nine entries, 0x90 bytes; the texts after them.)
+constexpr u32 kExhibitionText = kMenuEntries + 0xC0, kExhibitionHelp = kMenuEntries + 0xE0;
+constexpr u32 kPenaltiesText = kMenuEntries + 0x120, kPenaltiesHelp = kMenuEntries + 0x140;
+constexpr u32 kTournamentText = kMenuEntries + 0x180, kTournamentHelp = kMenuEntries + 0x1A0;
+constexpr u32 kFreeCupText = kMenuEntries + 0x1E0, kFreeCupHelp = kMenuEntries + 0x200;  // to +0x240
+constexpr u32 kRandomText = kMenuEntries + 0x240, kRandomHelp = kMenuEntries + 0x260;    // to +0x2C0
+constexpr u32 kScenarioText = kMenuEntries + 0x2C0, kScenarioHelp = kMenuEntries + 0x2E0;  // to +0x340
 constexpr u32 kSegaLevelAt = vs4_menus::kLeagueText + 0x7FC;  // the lever's cursor (a word, sega_level_at)
 constexpr u32 kGameMenuEntries = 0x8025AC74, kMenuEntrySize = 0x10;
-constexpr u32 kMenuCursor = 0x80684310;  // the main menu's entry (a byte, 0-6)
+constexpr u32 kMenuCursor = 0x80684310;  // the main menu's entry (a byte, 0-8)
 constexpr u32 kExhibitionCall = 0xA9021400;  // "Exhibition match" (A902_14)
 constexpr u32 kPkMatchCall = 0xA9026200;     // "PK match" (A902_62)
 constexpr u32 kChampionshipCall = 0xA9022800;  // "VS4 championship" (A902_28)
 constexpr u32 kSpecialMatchCall = 0xA9022900;  // "Special match" (A902_29)
-constexpr u8 kFreeCupEntry = 1, kExhibitionEntry = 2, kPenaltiesEntry = 3, kTournamentEntry = 4, kLeagueEntry = 5, kQuitEntry = 6;
+constexpr u8 kFreeCupEntry = 1, kExhibitionEntry = 2, kRandomEntry = 3, kScenarioEntry = 4, kPenaltiesEntry = 5, kTournamentEntry = 6,
+             kLeagueEntry = 7, kQuitEntry = 8;
 // Exhibition: one match, two teams chosen as in the league (each a player
 // or the COM). It is the league's own run with two teams: its first screen
 // (38: row +4, 3 the league; +8 the number of teams) is passed at once with
 // two, the table (40) goes on to the match by itself, and once it is played
 // the main menu comes back.
 bool g_exhibition = false;
+// RANDOM SELECTION (random_menu.h): its screens are done, the table told to go on.
+bool g_random_done = false, g_random_pressed = false;
+// SCENARIO (scenario.h): one chosen, the table told to go on.
+bool g_scenario_go = false;
 // Penalties: an exhibition whose match is a penalty shoot-out only (the
 // game's PMD_PK_Battle asked for as play begins; its shooters as REAL PK).
 bool g_penalties = false;
@@ -266,7 +276,8 @@ void put_texts(u8* base) {
   // The team choice's ghost column (recording a player's play needs the
   // arcade's card): its heading empty, its step skipped (after_step).
   ppc::store_be<u32>(base + kHeadings + 2 * 4, kNoText);
-  // The main menu's entries: ARCADE CUP, EXHIBITION (the league's), LEAGUE, QUIT.
+  // The main menu's entries: ARCADE CUP, FREE CUP, EXHIBITION, RANDOM
+  // SELECTION, SCENARIO, PENALTIES, TOURNAMENT (the league's), LEAGUE, QUIT.
   std::memset(base + kExhibitionText, 0, 0x180);
   auto text = [&](u32 at, const char* t) { std::memcpy(base + at, t, std::strlen(t)); };
   text(kExhibitionText, "EXHIBITION");
@@ -276,16 +287,24 @@ void put_texts(u8* base) {
   text(kTournamentText, "TOURNAMENT");
   text(kTournamentHelp, "A knock-out cup of 4 or 8 teams.");
   text(kFreeCupHelp, "16 teams, no play-off. Lever left/right: COM level.");
+  std::memset(base + kRandomText, 0, 0x80);
+  text(kRandomText, "RANDOM SELECTION");
+  text(kRandomHelp, "Squads drawn from the world's players.");
+  std::memset(base + kScenarioText, 0, 0x80);
+  text(kScenarioText, "SCENARIOS");
+  text(kScenarioHelp, "Play famous matches and situations.");
   auto entry = [&](u32 index, u32 game_index) {
     std::memcpy(base + kMenuEntries + index * kMenuEntrySize, base + kGameMenuEntries + game_index * kMenuEntrySize, kMenuEntrySize);
   };
   entry(0, 0);  // ARCADE CUP
   entry(1, 0);  // FREE CUP: the Arcade Cup's, our texts
   entry(2, 1);  // EXHIBITION: the league's, our texts
-  entry(3, 1);  // PENALTIES: the league's, our texts
-  entry(4, 1);  // TOURNAMENT: the league's, our texts
-  entry(5, 1);  // LEAGUE
-  entry(6, 2);  // QUIT
+  entry(3, 1);  // RANDOM SELECTION: the league's, our texts (random_menu.h)
+  entry(4, 1);  // SCENARIO: the league's, our texts (scenario.h)
+  entry(5, 1);  // PENALTIES: the league's, our texts
+  entry(6, 1);  // TOURNAMENT: the league's, our texts
+  entry(7, 1);  // LEAGUE
+  entry(8, 2);  // QUIT
   auto texts = [&](u32 index, u32 text_at, u32 help_at) {
     ppc::store_be<u32>(base + kMenuEntries + index * kMenuEntrySize, text_at);
     ppc::store_be<u32>(base + kMenuEntries + index * kMenuEntrySize + 4, help_at);
@@ -294,6 +313,8 @@ void put_texts(u8* base) {
   texts(kExhibitionEntry, kExhibitionText, kExhibitionHelp);
   texts(kPenaltiesEntry, kPenaltiesText, kPenaltiesHelp);
   texts(kTournamentEntry, kTournamentText, kTournamentHelp);
+  texts(kRandomEntry, kRandomText, kRandomHelp);
+  texts(kScenarioEntry, kScenarioText, kScenarioHelp);
 }
 
 
@@ -397,10 +418,20 @@ void exhibition_frame(u8* base) {
   } else if (screen == kTableScreen) {
     g_shoot_out_asked = false;
     const u32 table = ppc::load_be<u32>(base + league + kTable);
-    if (table && ppc::load_be<u32>(base + table + kAllPlayed)) ppc::store_be<u32>(base + kNextMode, kStartMenu);
+    // SCENARIO: its result and list there (the table played) instead.
+    if (vs4_scenario::on()) {
+      if (g_scenario_go && !g_random_pressed && !(table && ppc::load_be<u32>(base + table + kAllPlayed)))
+        press(0x200), g_random_pressed = true;
+    } else if (table && ppc::load_be<u32>(base + table + kAllPlayed)) {
+      ppc::store_be<u32>(base + kNextMode, kStartMenu);
+    }
     // Its one match's table is not shown: on to the match-ups at once (a
-    // short pass: play, or watch).
-    else if (g_table_frames == kExhibitionTableFrames) press(0x200);
+    // short pass: play, or watch). RANDOM SELECTION's screens first.
+    else if (vs4_random_menu::on()) {
+      if (g_random_done && !g_random_pressed) press(0x200), g_random_pressed = true;
+    } else if (g_table_frames == kExhibitionTableFrames) press(0x200);
+  } else if (screen != kTableScreen) {
+    g_random_pressed = false;
   }
 }
 
@@ -834,6 +865,12 @@ void on_frame(u8* base) {
     put_texts(base);
   }
   const u32 mode = ppc::load_be<u32>(base + kMode);
+  // RANDOM SELECTION's screens on the table take its buttons first.
+  if (mode == kLeague && vs4_random_menu::on()) g_random_done = vs4_random_menu::frame(base);
+  else if (mode == kStartMenu || mode == kTitle) vs4_random_menu::leave(base);
+  // SCENARIO's screens likewise (scenario.h).
+  if (mode == kLeague && vs4_scenario::on()) g_scenario_go = vs4_scenario::frame(base);
+  else if (mode == kStartMenu || mode == kTitle) vs4_scenario::leave(base);
   track_ports(base, mode);
   static u32 mode_before = 0;
   ++g_menu_frames;
@@ -859,21 +896,23 @@ void on_frame(u8* base) {
       // Each entry chosen says anew whether an exhibition follows.
       const u8 entry = base[kMenuCursor];
       g_menu_entry = entry;
-      g_exhibition = entry == kExhibitionEntry || entry == kPenaltiesEntry;
+      g_exhibition = entry == kExhibitionEntry || entry == kPenaltiesEntry || entry == kRandomEntry || entry == kScenarioEntry;
+      vs4_random_menu::choose(entry == kRandomEntry);
+      vs4_scenario::choose(entry == kScenarioEntry);
       g_penalties = entry == kPenaltiesEntry;
       g_shoot_out_asked = false;
       g_tournament = entry == kTournamentEntry;
       g_free_cup = entry == kFreeCupEntry;
       g_cup_set_up = false;
       // EXHIBITION: "Exhibition match" at once, as the match-up says it;
-      // PENALTIES "PK match", as the shoot-out's start may; TOURNAMENT
-      // "VS4 championship", LEAGUE "Special match" (as the game says
-      // it before a special match). The others have none.
-      g_menu_call = entry == kExhibitionEntry   ? kExhibitionCall
-                    : entry == kPenaltiesEntry  ? kPkMatchCall
-                    : entry == kTournamentEntry ? kChampionshipCall
-                    : entry == kLeagueEntry     ? kSpecialMatchCall
-                                                : 0;
+      // PENALTIES "PK match", as the shoot-out's start may; TOURNAMENT and
+      // LEAGUE "VS4 championship"; RANDOM SELECTION "Special match" (as the
+      // game says it before a special match). The others have none.
+      g_menu_call = entry == kExhibitionEntry                             ? kExhibitionCall
+                    : entry == kRandomEntry || entry == kScenarioEntry    ? kSpecialMatchCall
+                    : entry == kPenaltiesEntry                            ? kPkMatchCall
+                    : entry == kTournamentEntry || entry == kLeagueEntry ? kChampionshipCall
+                                                                          : 0;
     }
     if ((pressed & 0x100) && base[kMenuCursor] == kQuitEntry) {
       pressed = static_cast<gekko::u16>(pressed & ~0x100);
@@ -905,6 +944,8 @@ void on_frame(u8* base) {
   if (mode == kTitle) {
     g_menu_shown = false;
     g_exhibition = g_penalties = g_tournament = g_free_cup = false;
+    vs4_random_menu::choose(false);
+    vs4_scenario::choose(false);
   } else if (mode == kSelector && !g_menu_shown && ppc::load_be<u32>(base + kScreen) == kSelectCountry) {
     // The team selection has set up the players: on to the main menu.
     g_menu_shown = true;
@@ -953,6 +994,8 @@ ChoiceGrid choice_grid(int rows) {
 
 bool team_taken(u8* base, int team) {
   if (team < 0 || (team >= kRandomFirst && team <= kRandomLast) || !g_choice_steps) return false;
+  // RANDOM SELECTION: the team is only the kit (both sides may have it).
+  if (vs4_random_menu::on()) return false;
   const u32 rows = ppc::load_be<u32>(base + g_choice_steps + 0xC);
   const u32 current = ppc::load_be<u32>(base + g_choice_steps + 8);
   if (!rows || current >= 8) return false;
@@ -1428,6 +1471,8 @@ bool home_cells_only(const u8* base) {
 }
 
 float match_word_v(const u8* base) {
+  if (vs4_scenario::match_up_call() && ppc::load_be<u32>(base + kMode) == kLeague) return 172.5f;  // a scenario's final: FINALE
+  if (ppc::load_be<u32>(base + kMode) == kLeague && g_exhibition && (vs4_random_menu::on() || vs4_scenario::on())) return 228.5f;  // SPECIAL MATCH
   if (ppc::load_be<u32>(base + kMode) != kLeague || g_exhibition) return -1;
   if (!g_tournament) return 214.5f;  // DIVISION
   const u32 table = table_of(base);
@@ -1437,6 +1482,8 @@ float match_word_v(const u8* base) {
 
 u32 match_up_call(const u8* base) {
   constexpr u32 kRoundCalls[] = {0xA9021200, 0xA9021100, 0xA9021000, 0xA9020F00};  // final, semi, quarter, last 16
+  if (const u32 call = vs4_scenario::match_up_call(); call && ppc::load_be<u32>(base + kMode) == kLeague) return call;  // its round
+  if (ppc::load_be<u32>(base + kMode) == kLeague && g_exhibition && (vs4_random_menu::on() || vs4_scenario::on())) return kSpecialMatchCall;
   if (ppc::load_be<u32>(base + kMode) != kLeague || g_exhibition) return kExhibitionCall;
   if (!g_tournament) return 0;
   const u32 table = table_of(base);

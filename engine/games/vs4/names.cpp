@@ -34,6 +34,26 @@ gekko::u32 g_table = 0;                 // 0 until the game has loaded it
 std::atomic<bool> g_reapply{false};     // a save state was loaded: the names to be put in force again
 std::vector<std::array<char, kNameSize>> g_original;  // the game's names, once loaded
 std::vector<std::array<char, kNameSize>> g_applied;   // what this left in the table
+// The players' heads as the game has them (fn_800AFF4C builds a head from
+// +0x1B-0x1F and the skin, +0x20's top 3 bits; +0x20's others and +0x21 are
+// height and build, which stay), for the file's "face": taken as the table
+// is loaded (the disc's, the same in each run; not in save states: with
+// none taken the heads in memory stay as they are).
+constexpr gekko::u32 kLooks = 0x1B, kLooksSize = 5, kSkin = 0x20;
+constexpr gekko::u8 kSkinBits = 0xE0;
+using Looks = std::array<gekko::u8, kLooksSize + 1>;
+std::vector<Looks> g_original_looks;
+
+Looks looks_of(const gekko::u8* record) {
+  Looks l{};
+  std::memcpy(l.data(), record + kLooks, kLooksSize);
+  l[kLooksSize] = record[kSkin] & kSkinBits;
+  return l;
+}
+void set_looks(gekko::u8* record, const Looks& l) {
+  std::memcpy(record + kLooks, l.data(), kLooksSize);
+  record[kSkin] = static_cast<gekko::u8>((record[kSkin] & ~kSkinBits) | l[kLooksSize]);
+}
 // The file's names for the backs ("shirt"), by the name put in the table
 // (asked for from the drawing's thread: their own lock).
 std::mutex g_shirts_mutex;
@@ -92,6 +112,9 @@ void apply(gekko::u8* base) {
     g_shirts.clear();
     for (std::size_t i = 0; i < kRecords; ++i)
       std::memcpy(base + g_table + static_cast<gekko::u32>(i) * kRecordSize, g_original[i].data(), kNameSize);
+    if (g_original_looks.size() == kRecords)
+      for (std::size_t i = 0; i < kRecords; ++i)
+        set_looks(base + g_table + static_cast<gekko::u32>(i) * kRecordSize, g_original_looks[i]);
     remember(base);
   }
   apply_stadiums(base, {});
@@ -115,6 +138,14 @@ void apply(gekko::u8* base) {
     std::memcpy(p, n.name.data(), n.name.size());
     if (!n.shirt.empty()) g_shirts[n.name] = n.shirt;
   }
+  std::size_t faces = 0;
+  if (g_original_looks.size() == kRecords)
+    for (const app::EditedName& n : edited.names)
+      if (n.face >= 0 && n.face != n.index) {
+        set_looks(name_at(base, n.team, n.index), g_original_looks[static_cast<std::size_t>(n.team * 33 + n.face)]);
+        ++faces;
+      }
+  if (faces) std::fprintf(stderr, "[vs4] edited data: %zu players with another's head\n", faces);
   remember(base);
   std::fprintf(stderr, "[vs4] edited data: %zu names, %zu stadiums from %s\n", edited.names.size(), edited.stadiums.size(), path.c_str());
 }
@@ -141,6 +172,8 @@ void on_table_loaded(gekko::u8* base, gekko::u32 table) {
   g_original.resize(kRecords);
   for (std::size_t i = 0; i < kRecords; ++i)
     std::memcpy(g_original[i].data(), base + table + static_cast<gekko::u32>(i) * kRecordSize, kNameSize);
+  g_original_looks.resize(kRecords);
+  for (std::size_t i = 0; i < kRecords; ++i) g_original_looks[i] = looks_of(base + table + static_cast<gekko::u32>(i) * kRecordSize);
   apply(base);
 }
 

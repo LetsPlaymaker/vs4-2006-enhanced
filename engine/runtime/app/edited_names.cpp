@@ -145,15 +145,24 @@ EditedNames parse_edited_names(std::string_view text) {
       }
       // "name", or { name = "name", shirt = "short name" }.
       std::optional<std::string> name, shirt;
+      int face = -1;
       if (const toml::table* fields = player_node.as_table()) {
         name = (*fields)["name"].value<std::string>();
         if (fields->contains("shirt")) {
           shirt = (*fields)["shirt"].value<std::string>();
           if (!shirt) result.warnings.push_back(where + ": shirt is not a name in quotes");
         }
+        if (fields->contains("face")) {
+          const std::optional<std::int64_t> from = (*fields)["face"].value<std::int64_t>();
+          if (from && *from >= 0 && *from < kEditedPlayersPerTeam)
+            face = static_cast<int>(*from);
+          else
+            result.warnings.push_back(where + ": face is not a player's index from 0 to " +
+                                      std::to_string(kEditedPlayersPerTeam - 1));
+        }
         for (const auto& [field, value] : *fields)
-          if (field.str() != "name" && field.str() != "shirt")
-            result.warnings.push_back(where + ": " + std::string(field.str()) + " is not known (name, shirt)");
+          if (field.str() != "name" && field.str() != "shirt" && field.str() != "face")
+            result.warnings.push_back(where + ": " + std::string(field.str()) + " is not known (name, shirt, face)");
       } else {
         name = player_node.value<std::string>();
       }
@@ -165,7 +174,7 @@ EditedNames parse_edited_names(std::string_view text) {
         result.warnings.push_back(where + ": empty (the game's name stays)");
         continue;
       }
-      EditedName edited{team, index, {}, {}};
+      EditedName edited{team, index, {}, {}, face};
       if (!game_text(where, *name, &edited.name, &result)) continue;
       if (shirt && !shirt->empty() && !game_text(where + " shirt", *shirt, &edited.shirt, &result)) edited.shirt.clear();
       result.names.push_back(std::move(edited));

@@ -3,14 +3,17 @@
 #include "menus.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "disc/disc.h"
+#include "flags_big_data.h"
 #include "league.h"
 #include "panels.h"
+#include "random_menu.h"
 #include "ppc/memory.h"
 #include "shirts.h"
 #include "teams.h"
@@ -38,6 +41,7 @@ constexpr u32 kSpare = ppc::MEM1_CACHED | (0x01800000 + vs4_shirts::kSpareMemory
 constexpr u32 kRecord = kSpare;            // a sprite being queued (0x58 bytes)
 constexpr u32 kPanel = kSpare + 0x100;     // 8x8 RGB5A3, black at 5/7
 constexpr u32 kHeading = kSpare + 0x200;   // the heading's text (up to 0x40 bytes)
+constexpr u32 kBlack = kSpare + 0x800;     // 7 8x8 RGB5A3, black of opacity 1-7 (to 0xB80)
 constexpr u32 kStadium = kSpare + 0x1000;  // 256x256 RGB5A3 (0x20000 bytes)
 constexpr u32 kVs2002 = kSpare + 0x21000;  // a CMPR picture (bmp_league.tpl's: 640x448, 0x23000 bytes)
 constexpr u32 kVs2002Room = 0x23000;  // 640x448 CMPR
@@ -50,6 +54,12 @@ constexpr u32 kIA4 = 2;
 // 20x16 a cell, vs4_panels::atlas_cell).
 constexpr u32 kTints = kSpare + 0x300;     // kTintCount tiles, to 0x800
 constexpr u32 kFlags = kSpare + 0x5F000;   // 0x20000 bytes, up to the league's texts
+// SCENARIOS' flags at 60x40 (flags_big_data.h, RGB5A3), kBigFlagRoom each,
+// in our memory's last 0x20000 bytes (after the league's texts, the
+// replay's ring and the more numbers: to kLeagueText + 0x80000).
+constexpr u32 kBigFlagsAt = kSpare + 0x100000, kBigFlagRoom = 0x1400;
+static_assert(kBigFlagsAt >= vs4_menus::kLeagueText + 0x80000, "the big flags after the league's memory");
+static_assert(kBigFlagsAt + kBigFlagRoom * std::size(vs4_menus::kBigFlags) <= kSpare + vs4_menus::kSpareMemory, "the big flags in our memory");
 static_assert(kVs2002 + kVs2002Room <= kTitles && kTitles + kTitlesRoom <= kFlags && kFlags + 0x20000 <= kLeagueText,
               "the pictures in our spare memory");
 static_assert(kLeagueText == kSpare + 0x80000 && kVs2002 + kVs2002Room <= kLeagueText, "the league's texts in our spare memory");
@@ -62,7 +72,8 @@ struct Picture {
   u16 width = 0, height = 0;
   bool ok = false;
 };
-Picture g_stadium, g_vs2002, g_panel, g_flags, g_titles;
+Picture g_stadium, g_vs2002, g_panel, g_flags, g_titles, g_black[7];
+Picture g_big_flags[std::size(vs4_menus::kBigFlags)];
 // The tints (RGB5A3 0AAA RRRR GGGG BBBB): a row of every other one, player
 // 1's (red, as the game's P1), player 2's (blue), the others' persons
 // (green), the first's and the champion's (gold), the headings' (orange).
@@ -167,6 +178,11 @@ void prepare(u8* base, const disc::Image& disc) {
   // The panel: black, 5/7 opaque (RGB5A3 0AAA RRRR GGGG BBBB).
   for (u32 i = 0; i < 64; ++i) ppc::store_be<u16>(base + kPanel + 2 * i, 0x5000);
   g_panel = {kPanel, kRGB5A3, 8, 8, true};
+  for (u32 a = 1; a <= 7; ++a) {  // (RGB5A3 0AAA RRRR GGGG BBBB; 7 opaque: 1RRRRRGGGGGBBBBB)
+    const u32 at = kBlack + (a - 1) * 0x80;
+    for (u32 i = 0; i < 64; ++i) ppc::store_be<u16>(base + at + 2 * i, static_cast<u16>(a == 7 ? 0x8000 : a << 12));
+    g_black[a - 1] = {at, kRGB5A3, 8, 8, true};
+  }
   for (int t = 0; t < kTintCount; ++t) {
     const u32 at = kTints + static_cast<u32>(t) * 0x80;
     for (u32 i = 0; i < 64; ++i) ppc::store_be<u16>(base + at + 2 * i, kTintColours[t]);
@@ -179,6 +195,20 @@ void prepare(u8* base, const disc::Image& disc) {
       ppc::load_be<u32>(flags.data() + 0x2C) == kRGB5A3) {
     std::memcpy(base + kFlags, flags.data() + 0x40, 0x20000);
     g_flags = {kFlags, kRGB5A3, 256, 256, true};
+  }
+  // The big flags: RGB5A3 (opaque: 1 RRRRR GGGGG BBBBB) in 4x4 tiles.
+  for (std::size_t f = 0; f < std::size(vs4_menus::kBigFlags); ++f) {
+    const u32 at = kBigFlagsAt + static_cast<u32>(f) * kBigFlagRoom;
+    const auto* rgb = reinterpret_cast<const u8*>(vs4_menus::kBigFlags[f].rgb);
+    u32 o = at;
+    for (int ty = 0; ty < vs4_menus::kBigFlagHeight; ty += 4)
+      for (int tx = 0; tx < vs4_menus::kBigFlagWidth; tx += 4)
+        for (int y = ty; y < ty + 4; ++y)
+          for (int x = tx; x < tx + 4; ++x, o += 2) {
+            const u8* c = rgb + (y * vs4_menus::kBigFlagWidth + x) * 3;
+            ppc::store_be<u16>(base + o, static_cast<u16>(0x8000 | (c[0] >> 3) << 10 | (c[1] >> 3) << 5 | (c[2] >> 3)));
+          }
+    g_big_flags[f] = {at, kRGB5A3, static_cast<u16>(vs4_menus::kBigFlagWidth), static_cast<u16>(vs4_menus::kBigFlagHeight), true};
   }
   // The stadium: a TXBN file, its picture's size and format at +0x24/+0x28/
   // +0x2C, its texels from +0x40.
@@ -232,7 +262,7 @@ void before_update(::ppc::Context& ctx, u8* base) {
   switch (s) {
     case Screen::main_menu:
       panel(ctx, base, 36, 38, 146, 78);    // MAIN MENU
-      panel(ctx, base, 240, 76, 470, 266);  // its entries (seven, 25 apart; SEGA CUP < LEVEL n >)
+      panel(ctx, base, 240, 76, 470, 316);  // its entries (nine, 25 apart; SEGA CUP < LEVEL n >)
       panel(ctx, base, 60, 406, 580, 449);  // what the entry does
       break;
     case Screen::league_top:
@@ -261,6 +291,39 @@ void before_update(::ppc::Context& ctx, u8* base) {
       break;
     }
     case Screen::table: {
+      // RANDOM SELECTION's screens (random_menu.h).
+      std::vector<vs4_random_menu::Box> boxes;
+      std::vector<vs4_random_menu::Flag> flags;
+      if (vs4_random_menu::layout(base, nullptr, &boxes, &flags)) {
+        for (const vs4_random_menu::Box& b : boxes) {
+          if (b.tint == vs4_random_menu::kPanel) {
+            panel(ctx, base, b.x0, b.y0, b.x1, b.y1);
+            continue;
+          }
+          const Tint t = b.tint == vs4_random_menu::kHeadings ? kTintHeadings
+                         : b.tint == vs4_random_menu::kP1     ? kTintP1
+                         : b.tint == vs4_random_menu::kP2     ? kTintP2
+                         : b.tint == vs4_random_menu::kGold   ? kTintChampion
+                         : b.tint == vs4_random_menu::kGreen  ? kTintPerson
+                                                              : kRowShade;
+          queue(ctx, base, g_tints[t], b.x0, b.y0, b.x1, b.y1, 0.45f);
+        }
+        for (const vs4_random_menu::Flag& f : flags) {
+          // A big one where there is (SCENARIOS' teams), else the atlas's.
+          bool big = false;
+          for (std::size_t b = 0; b < std::size(vs4_menus::kBigFlags) && !big; ++b)
+            if (vs4_menus::kBigFlags[b].team == f.team && g_big_flags[b].ok) {
+              queue(ctx, base, g_big_flags[b], f.x0, f.y0, f.x1, f.y1, 0.4f);
+              big = true;
+            }
+          if (big) continue;
+          const int cell = f.team >= 0 && f.team < 64 ? f.team : f.team >= 72 ? 64 + (f.team - 72) : -1;
+          if (cell < 0) continue;
+          const vs4_panels::Cell c = vs4_panels::atlas_cell(cell);
+          queue(ctx, base, g_flags, f.x0, f.y0, f.x1, f.y1, 0.4f, c.u0, c.v0, c.u1, c.v1);
+        }
+        break;
+      }
       const u32 league_record = ppc::load_be<u32>(base + kLeagueRecord);
       // The tournament's bracket (league.h cup_bracket): a panel around it,
       // its headings' tint, each team's flag left of its name, a person's
@@ -375,6 +438,7 @@ void before_update(::ppc::Context& ctx, u8* base) {
   const bool cup = vs4_league::tournament();
   if (s == Screen::league_top) heading_text(ctx, base, cup ? "TOURNAMENT" : "LEAGUE");
   else if (s == Screen::team_choice) heading_text(ctx, base, "TEAM SELECT");
+  else if (s == Screen::table && vs4_random_menu::layout(base, nullptr, nullptr, nullptr)) heading_text(ctx, base, vs4_random_menu::heading());
   else if (s == Screen::table) {
     const int pages = cup ? 1 : vs4_league::table_pages(base), page = vs4_league::table_page(base);
     const bool stats = !cup && vs4_league::stats_page(base);
@@ -395,6 +459,11 @@ void before_update(::ppc::Context& ctx, u8* base) {
       heading_text(ctx, base, h.c_str());
     }
   }
+}
+
+void cover(::ppc::Context& ctx, u8* base, int opacity) {
+  if (opacity < 1 || opacity > 7) return;
+  queue(ctx, base, g_black[opacity - 1], -40.0f, -40.0f, 680.0f, 520.0f, 0.0f);
 }
 
 bool heading(const u8* base) {

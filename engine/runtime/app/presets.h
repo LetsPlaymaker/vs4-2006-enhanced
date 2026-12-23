@@ -37,14 +37,19 @@ Preset preset_of(const Settings& settings);
 // What this PC's graphics card is estimated to manage, from what it is (no
 // measuring): `score` relative to an RTX 3060 = 100 (known cards by name,
 // others by their memory), and the highest internal resolution Auto should
-// choose (0: no limit). An RTX 3060 keeps 60 fps at 6x, and the work grows
-// with the square of the scale. While playing, Auto lowers it further if
-// frames are missed (auto_resolution_limit).
+// choose (0: no limit). The graphics card's work grows with the square of
+// the scale; 8x from a score of 330 (see estimate_pc). While playing, Auto
+// lowers it further if frames are missed (auto_resolution_limit).
 struct PcEstimate {
   int score = 0;
   u32 auto_limit = 0;   // 1 to 7, or 0: up to 8x
   bool steam_deck = false;  // told by the system, or its graphics card's name
-  std::string id;       // what the settings were adapted to (Settings::adapted_to): the card, "Steam Deck"
+  std::string id;       // the machine: the card, "Steam Deck" (for the messages)
+  // What the settings were adapted to (Settings::adapted_to): "Steam Deck",
+  // or the card and this estimate's revision ("NVIDIA GeForce RTX 3060,
+  // estimate 2"), so that settings adapted by an earlier estimate (the card's
+  // bare name, before 1.5) get Auto's limit again.
+  std::string mark;
   std::string summary;  // for the launcher: "NVIDIA GeForce RTX 3060, 12 GB: Auto up to 6x"
 };
 PcEstimate estimate_pc(const std::string& card, u64 dedicated_memory, bool integrated, bool steam_deck = false);

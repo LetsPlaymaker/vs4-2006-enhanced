@@ -24,6 +24,7 @@
 #include "disc_files.h"
 #include "game_log.h"
 #include "league.h"
+#include "scenario.h"
 #include "menus.h"
 #include "music.h"
 #include "names.h"
@@ -100,6 +101,7 @@ int main(int argc, char** argv) {
   game.test_menu = arcade::test_menu_reboot;
   game.set_edited_data = [](gekko::u8* base, const std::string& user_dir, bool on) {
     vs4_league::set_user_dir(user_dir);  // the SEGA CUP's level kept there (league.h)
+    vs4_scenario::set_user_dir(user_dir);  // the scenarios cleared (scenario.h)
     vs4_names::set_edited_data(base, user_dir, on);
   };
   game.set_free_play = guest::vs4_set_free_play;
@@ -197,11 +199,11 @@ int main(int argc, char** argv) {
   };
   game.set_ad_boards = vs4_boards::apply;
   game.spare_memory = vs4_shirts::kSpareMemory + vs4_teams::kSpareMemory + vs4_menus::kSpareMemory +
-                      vs4_menus::kFaceMemory;
+                      vs4_menus::kFaceMemory + vs4_menus::kRandomMemory;
   game.presets = true;
-  // The uber-shader keeps up with at most 4x at 60 frames a second on a
-  // mid-range card (RTX 3060, 4K): "Auto" chooses no more for now.
-  game.max_auto_scale = 4;
+  // "Auto" chooses up to 8x: the graphics card's own limit (app::estimate_pc,
+  // lowered further when frames are missed) keeps it to what the card draws
+  // (an RTX 3060 4x, a Steam Deck 2x).
   // Its main loop needs 13 ms a frame (Ryzen 5 5600X), a third of it to
   // decode the graphics, and more in full scenes: decoded beside it.
   game.gx_thread = true;

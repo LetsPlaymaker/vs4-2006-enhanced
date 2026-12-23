@@ -13,7 +13,9 @@ Since 1.3: **exhibition, penalties, tournament and the SEGA Cup** in the main me
 **line-up and substitutions** as in football, a **through pass**, one-two and player switch, offside on or off.
 Since 1.4: an **in-match menu** with **instant replay** (free camera), **replays saved as videos**, abandon match,
 **suspensions**, a high through pass, each player's **overall** on the line-ups, the match display's parts on or off and
-**FIFA / PES button layouts** (see [CHANGELOG.md](CHANGELOG.md)).
+**FIFA / PES button layouts**.
+Since 1.5: **RANDOM SELECTION** (squads drawn from the world's players, with a superstar each) and
+**SCENARIOS** (19 famous matches of 2004 to 2008, taken up in the second half) (see [CHANGELOG.md](CHANGELOG.md)).
 
 The game's code is recompiled into a native PC program. The game is built from **your** disc image on **your** computer:
 nothing from the game is part of this package, and nothing from your image leaves your computer.
@@ -65,8 +67,9 @@ limits. **Steam Deck**: see [Steam Deck](docs/guide.md#steam-deck) in the guide 
 - A processor with at least 4 cores. As a guide (an estimate, measured on a Ryzen 5 5600X only): a
   Ryzen 5 3600 or Core i5-9400 and newer run the game smoothly; a Ryzen 5 2600 or Core i5-8400 should
   still keep up.
-- A graphics card with Vulkan (with a current driver). As a guide: an RTX 3060 runs the automatic resolution
-  (up to 4×) smoothly; other cards may need a lower resolution. No guarantee for other cards.
+- A graphics card with Vulkan (with a current driver). As a guide: the automatic resolution goes up to
+  4× on an RTX 3060 and up to 8× on an RTX 5070 Ti, and lower by itself if the card does not keep up.
+  No guarantee for other cards.
 - About 1 GB free for the compiler and the build.
 
 ## Portable
@@ -81,7 +84,7 @@ for every program, possibly in AppData, and have no setting to move it.
 
 ## Download
 
-The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.4.1-windows-x64.zip`.
+The package is on the [Releases](../../releases) page: `VS4-2006-Enhanced-v1.5-windows-x64.zip`.
 
 **Updating from 1.0 or 1.1:** unpack the new package over your old folder (overwrite the files). Your
 settings, controls, names (`user/`) and the downloaded compiler stay; the launcher builds the game

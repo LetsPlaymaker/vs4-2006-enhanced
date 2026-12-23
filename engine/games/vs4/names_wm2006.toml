@@ -165,7 +165,7 @@ capacity = 52000
 28 = { name = "L. Figueroa", shirt = "FIGUEROA" }
 
 [team.4]  # Germany
-0 = { name = "J. Lehmann", shirt = "LEHMANN" }
+0 = { name = "J. Lehmann", shirt = "LEHMANN", face = 11 }  # the game has Lehmann's head at 11, Kahn's at 0
 1 = { name = "A. Friedrich", shirt = "FRIEDRICH" }
 2 = { name = "P. Mertesacker", shirt = "MERTESACKER" }
 3 = { name = "P. Lahm", shirt = "LAHM" }
@@ -176,7 +176,7 @@ capacity = 52000
 8 = { name = "M. Ballack", shirt = "BALLACK" }
 9 = { name = "L. Podolski", shirt = "PODOLSKI" }
 10 = { name = "M. Klose", shirt = "KLOSE" }
-11 = { name = "O. Kahn", shirt = "KAHN" }
+11 = { name = "O. Kahn", shirt = "KAHN", face = 0 }
 12 = { name = "R. Huth", shirt = "HUTH" }
 13 = { name = "T. Borowski", shirt = "BOROWSKI" }
 14 = { name = "S. Kehl", shirt = "KEHL" }

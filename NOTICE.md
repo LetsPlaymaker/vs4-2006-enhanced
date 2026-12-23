@@ -25,6 +25,7 @@ Font License) and others.
 
 - The 15 added countries' flags (`engine/games/vs4/flags_data.h`) are scaled down from the national
   flags on Wikimedia Commons (public domain), each file named there.
+- The scenarios' flags (`engine/games/vs4/flags_big_data.h`) likewise, each file named there.
 - Their squads (`engine/games/vs4/new_teams.h`) and the players' names of 2006
   (`names_wm2006.toml`) are facts (names, positions, shirt numbers) from public squad lists (for the
   added countries: the tournaments' squads named in `CHANGELOG.md` and national-football-teams.com).
